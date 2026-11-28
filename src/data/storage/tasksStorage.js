@@ -834,5 +834,8 @@ export async function replaceTaskDayShardForSync(date, items) {
         return;
     return withWriteLock(async () => {
         await persistDayShardData(date, [...items]);
+        // getTasks() walks the day index, so a restored day must be indexed too. Not
+        // persistDayShard: that would echo the pulled shard back into the sync outbox.
+        await ensureDateInDayIndex(date);
     });
 }

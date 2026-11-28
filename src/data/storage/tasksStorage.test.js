@@ -152,6 +152,27 @@ describe('tasksStorage foundation', () => {
         expect(Object.keys(record.tasksById).filter((id) => id.startsWith('recurrence:r1:'))).toHaveLength(2);
     });
 });
+describe('tasksStorage cloud pull shards', () => {
+    beforeEach(async () => {
+        globalThis.__KAIRO_CHAOS__ = undefined;
+        jest.resetModules();
+        const mod = require('@react-native-async-storage/async-storage');
+        await (mod?.default ?? mod).clear();
+    });
+    it('indexes a day shard restored from the cloud so getTasks() returns it', async () => {
+        const mod = require('@react-native-async-storage/async-storage');
+        const AsyncStorage = mod?.default ?? mod;
+        const tasks = require('./tasksStorage');
+        await tasks.replaceTaskDayShardForSync('2026-10-05', [
+            { id: 'cloud-1', title: 'Restored reminder', done: false, createdAt: 1, sortIndex: 0 },
+        ]);
+        const titles = async () => (await tasks.getTasks()).map((t) => t.title);
+        expect(await titles()).toContain('Restored reminder');
+        expect(JSON.parse(await AsyncStorage.getItem(DAY_INDEX_KEY))).toContain('2026-10-05');
+        tasks.resetTasksStorageSessionStateForTests();
+        expect(await titles()).toContain('Restored reminder');
+    });
+});
 describe('tasksStorage session peek', () => {
     beforeEach(async () => {
         globalThis.__KAIRO_CHAOS__ = undefined;
