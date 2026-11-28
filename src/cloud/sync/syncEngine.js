@@ -89,11 +89,19 @@ export async function runInitialCloudRestore(user) {
     if (!applier)
         return;
     setSyncStatus('syncing');
-    await runWithPullGuard(async () => {
-        await pullCloudDataToLocal(user, applier);
-        await reconcileOutboxAfterPull(applier);
-    });
-    await pushOutboxToCloud(user);
+    try {
+        await runWithPullGuard(async () => {
+            await pullCloudDataToLocal(user, applier);
+            await reconcileOutboxAfterPull(applier);
+        });
+        await pushOutboxToCloud(user);
+    }
+    catch (e) {
+        logger.warn('cloud.sync.initialRestore.failed', { error: e });
+        setSyncStatus('offline');
+        // Re-throw: the fresh sign-in flow must not upload local snapshots over an unpulled cloud.
+        throw e;
+    }
     setSyncStatus('saved');
     setTimeout(() => setSyncStatus('idle'), 2000);
 }

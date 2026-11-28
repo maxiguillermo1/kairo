@@ -1,7 +1,8 @@
 /**
  * @fileoverview syncEngine retry and orchestration tests.
  */
-import { runSyncCycle, resetSyncEngineForTests, registerCloudPullApplier } from './syncEngine';
+import { runSyncCycle, runInitialCloudRestore, resetSyncEngineForTests, registerCloudPullApplier } from './syncEngine';
+import { getSyncStatus } from './syncStatusStore';
 import { restoreAuthSession } from '../auth/authService';
 import { pullCloudDataToLocal } from './cloudPull';
 import { pushOutboxToCloud } from './cloudPush';
@@ -50,5 +51,11 @@ describe('syncEngine', () => {
         await Promise.resolve();
         expect(restoreAuthSession).toHaveBeenCalledTimes(1);
         expect(pullCloudDataToLocal).toHaveBeenCalledTimes(2);
+    });
+    it('leaves "syncing" when the first cloud restore fails, and still stops the sign-in flow', async () => {
+        pullCloudDataToLocal.mockRejectedValueOnce(new Error('network down'));
+        await expect(runInitialCloudRestore({ id: 'user-1' })).rejects.toThrow('network down');
+        expect(getSyncStatus().status).toBe('offline');
+        expect(pushOutboxToCloud).not.toHaveBeenCalled();
     });
 });
