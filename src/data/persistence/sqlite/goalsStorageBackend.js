@@ -6,6 +6,7 @@ import { ensureKairoSqliteReady } from './database';
 import { countGoalsSqlite, importGoalsRecordToSqlite } from './goalsStore';
 import { readSqliteMeta, writeSqliteMeta } from './sqliteMeta';
 import { SQL_META_GOALS_BACKEND, SQL_META_GOALS_IMPORTED } from './schemaConstants';
+import { normalizeGoal } from '../../model/goal';
 const GOALS_STORAGE_KEY = 'kairo.goals';
 const BACKEND_FLAG_KEY = 'kairo.goals.backend';
 let resolvedBackend = null;
@@ -35,15 +36,24 @@ export async function resolveGoalsBackend(store) {
     resolvedBackend = 'async';
     return 'async';
 }
+/** Same normalization as runtime reads: fills timestamps that v1 goals lack (SQLite columns are NOT NULL). */
 function parseGoalsForImport(raw) {
     if (!raw)
         return null;
+    let parsed;
     try {
-        return JSON.parse(raw);
+        parsed = JSON.parse(raw);
     }
     catch {
         return null;
     }
+    const goalsById = {};
+    for (const [id, goalRaw] of Object.entries(parsed?.goalsById ?? {})) {
+        const goal = normalizeGoal({ ...goalRaw, id });
+        if (goal)
+            goalsById[goal.id] = goal;
+    }
+    return { version: 2, goalsById };
 }
 export async function ensureGoalsImportedFromAsyncStorage(store) {
     let db;

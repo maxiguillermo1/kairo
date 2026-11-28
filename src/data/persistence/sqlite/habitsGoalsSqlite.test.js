@@ -70,4 +70,22 @@ describe('sqlite habits and goals persistence', () => {
         expect(loaded.goalsById.g1?.history).toHaveLength(1);
         expect(await getAsyncStorage().getItem('kairo.goals.backend')).toBe('sqlite');
     });
+    it('imports v1 goals that lack timestamps with the same normalization as runtime reads', async () => {
+        // Older installs stored goals without updatedAt / history createdAt. SQLite requires both
+        // (NOT NULL); on a real device the raw insert failed and left persistence unwritable.
+        await getAsyncStorage().setItem('kairo.goals', JSON.stringify({
+            version: 1,
+            goalsById: { g1: { id: 'g1', title: 'Run', type: 'habit', history: [{ date: '2026-11-01', value: 1 }] } },
+        }));
+        const { ensureLocalPersistenceReady } = require('../bootstrap');
+        await ensureLocalPersistenceReady();
+        const { ensureKairoSqliteReady } = require('./database');
+        const db = await ensureKairoSqliteReady();
+        const goals = await db.getAllAsync('SELECT id, updated_at_ms FROM goals');
+        const progress = await db.getAllAsync('SELECT goal_id, created_at_ms FROM goal_progress');
+        expect(goals).toHaveLength(1);
+        expect(goals[0].updated_at_ms).toEqual(expect.any(Number));
+        expect(progress).toHaveLength(1);
+        expect(progress[0].created_at_ms).toEqual(expect.any(Number));
+    });
 });
