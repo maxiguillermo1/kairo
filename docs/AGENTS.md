@@ -2,7 +2,9 @@
 
 **This file is the primary onboarding and constitution for humans and AI agents.** Read it before writing code so changes stay aligned with product identity, architecture, data safety, and CI.
 
-**Cursor IDE:** shorter rules live in **`.cursor/rules/*.mdc`** — `kairo-core` (always on), `kairo-data-storage` (`src/data/**/*.ts`), `kairo-ui-screens` (`src/{screens,features,components,extensions}/**/*.tsx`). They echo the hard constraints here; **this document is the full source of truth.**
+**Cursor IDE:** shorter rules live in **`.cursor/rules/*.mdc`** — `kairo-core` (always on), `kairo-data-storage` (`src/data/**/*.js`), `kairo-ui-screens` (`src/{screens,features,components,extensions}/**/*.jsx`). They echo the hard constraints here; **this document is the full source of truth.**
+
+**Claude Code:** [`CLAUDE.md`](../CLAUDE.md) at the repo root is the short version, loaded every session. `.claude/settings.json` lints each edited file through a hook and makes release commands prompt. `npm run check:agent-docs` fails when this file or `CLAUDE.md` names a script or path that no longer exists.
 
 **Companion docs:** [`architecture.md`](./architecture.md) (layers, imports), [`CODEBASE_MAP.md`](./CODEBASE_MAP.md) (plain‑English map, **import aliases**, Mermaid diagrams), [`ZERO_COMPROMISE.md`](./ZERO_COMPROMISE.md) (quality bar), [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) (tokens, surfaces), [`DATA_ARCHITECTURE.md`](./DATA_ARCHITECTURE.md) + [`../src/data/DATA_CONTRACT.md`](../src/data/DATA_CONTRACT.md) (persistence), [`DAILY_ACTIVITY.md`](./DAILY_ACTIVITY.md) (composed cross-facet **read model**), [`INSIGHTS.md`](./INSIGHTS.md) (reflection engine + `insightsRepository`), [`NARRATIVE.md`](./NARRATIVE.md) (life timeline + `narrativeRepository`), [`SCALABILITY.md`](./SCALABILITY.md) (index of scale topics + cheat sheet), [`FEATURES.md`](./FEATURES.md) (feature map), [`ROADMAP.md`](./ROADMAP.md) (direction), [`TESTING.md`](./TESTING.md), [`PERFORMANCE.md`](./PERFORMANCE.md).
 
@@ -55,7 +57,7 @@ Kairo uses a **deliberate pre-1.0** product line so the repository stays honest 
 
 | Phase | What it means |
 |-------|----------------|
-| **v0.x** | **Foundation + refinement:** architecture still evolving where needed, systems stabilizing, UI/UX polish and **local-first** reliability hardening, navigation and scroll performance treated as product quality, accessibility and data safety deepened. **Current:** **v0.6** (semver **0.6.0** in `package.json` / `app.config.ts` / `APP_RELEASE_VERSION`). |
+| **v0.x** | **Foundation + refinement:** architecture still evolving where needed, systems stabilizing, UI/UX polish and **local-first** reliability hardening, navigation and scroll performance treated as product quality, accessibility and data safety deepened. **Current:** **v0.6** (semver **0.6.0** in `package.json` / `app.config.js` / `APP_RELEASE_VERSION`). |
 | **v1.x** | **Stable public platform:** long-term compatibility posture, export/import stability, documented recovery, cloud or sync only with explicit consent and architecture review, interaction systems considered “settled.” |
 | **v2.x+** | **Platform / ecosystem expansion:** optional AI-assisted insights, richer analytics, multi-device coordination, extensibility — **only after** v1 establishes trust and data ownership clarity. |
 
@@ -102,7 +104,7 @@ Human process overlap: [`CONTRIBUTING.md`](./CONTRIBUTING.md). **Agents should s
 2. **Storage boundaries** — UI imports **`src/storage`** only; never **`AsyncStorage`** or **`src/data/storage/*`** from screens, components, hooks, theme, navigation, app shells, or extensions.
 3. **Date keys** — Calendar identity uses local **`YYYY-MM-DD`** only; never `toISOString().slice(...)` for day keys (ESLint enforces this).
 4. **Logging** — No `console.*` in UI layers; use **`logger`** from **`src/security`** with **metadata only** (no journal text, full entries, or raw settings blobs).
-5. **Local data safety** — Forward-only schema rail; each migration step is preceded by an automatic **`kairo.migrationBackup.*`** snapshot (see **`docs/DATA_SAFETY.md`** + **`docs/DATA_ARCHITECTURE.md`**). Internal full-export envelope for tools/tests: **`src/data/persistence/localExport/kairoLocalExport.ts`**. New persisted keys require **`DATA_CONTRACT.md`** updates in the same PR.
+5. **Local data safety** — Forward-only schema rail; each migration step is preceded by an automatic **`kairo.migrationBackup.*`** snapshot (see **`docs/DATA_SAFETY.md`** + **`docs/DATA_ARCHITECTURE.md`**). Internal full-export envelope for tools/tests: **`src/data/persistence/localExport/kairoLocalExport.js`**. New persisted keys require **`DATA_CONTRACT.md`** updates in the same PR.
 6. **Accessibility & App Store readiness** — Ship only after **`docs/ACCESSIBILITY.md`** manual matrix (VoiceOver, Dynamic Type, Reduce Motion) on **physical devices** plus **`docs/RELEASE_CHECKLIST.md`** gates. Icon-only controls need labels; modals use **`accessibilityViewIsModal`** where implemented; respect **`a11y.reduceMotion`** for navigation and sheets.
 
 See also [`ZERO_COMPROMISE.md`](./ZERO_COMPROMISE.md) for PR blockers and engineering defaults.
@@ -113,12 +115,12 @@ See also [`ZERO_COMPROMISE.md`](./ZERO_COMPROMISE.md) for PR blockers and engine
 
 **Product:** A **single-day lens** that joins mood with *lightweight* context (habits, goals, reminders) so reflection and future insights can ask **“what else was true that day?”** — without turning Kairo into a productivity dashboard or overshadowing the **yearly mood color map**.
 
-**Engineering:** `dailyActivityRepository` (`src/data/repositories/dailyActivityRepository.ts`) exposes **`getDayActivity`**, **`getDayActivityRange`**, **`getTodayActivity`** and returns a stable **`DayActivity`** DTO (`src/types/dailyActivity.types.ts`). It is **read-only**: it never writes `kairo.entries`, habits, goals, or reminder shards. **Source of truth** stays in existing stores; Daily Activity is **derived** and safe to recompute anytime.
+**Engineering:** `dailyActivityRepository` (`src/data/repositories/dailyActivityRepository.js`) exposes **`getDayActivity`**, **`getDayActivityRange`**, **`getTodayActivity`** and returns a stable **`DayActivity`** DTO (`src/types/dailyActivity.types.js`). It is **read-only**: it never writes `kairo.entries`, habits, goals, or reminder shards. **Source of truth** stays in existing stores; Daily Activity is **derived** and safe to recompute anytime.
 
 - **Writes** remain domain-specific (`entriesRepository`, `extensionsRepository`, `goalsRepository`, `tasksRepository`, …).
 - **Date identity** is local **`YYYY-MM-DD`** only (same rule as calendar; never UTC string slicing for day keys).
 - **Performance:** range loads batch mood via one `getAllEntries`, habits via one selection snapshot, goals via one `getGoals`; per-day work is bounded (day reminder shards + in-memory assembly). See [`DAILY_ACTIVITY.md`](./DAILY_ACTIVITY.md) and [`DATA_ARCHITECTURE.md`](./DATA_ARCHITECTURE.md).
-- **Tests:** `src/data/repositories/dailyActivityRepository.test.ts` covers empty/single-facet/full days, invalid keys, range behavior, truncation, and “reads never call `upsertEntry`.”
+- **Tests:** `src/data/repositories/dailyActivityRepository.test.js` covers empty/single-facet/full days, invalid keys, range behavior, truncation, and “reads never call `upsertEntry`.”
 
 Screens are **not** required to adopt this API immediately; it exists so new logic can **centralize** day composition once instead of duplicating summaries across Today, Calendar, Journal, and Goals.
 
@@ -135,7 +137,7 @@ Goals are **long-horizon intentions** that sit **beside** the emotional timeline
 
 ### Goal types (implemented)
 
-Types are defined in `src/types/goals.types.ts` (`GoalType`). The **Goals** screen (`GoalsScreen.tsx`) labels them: **Habit**, **Daily target**, **Average**, **Project**.
+Types are defined in `src/types/goals.types.js` (`GoalType`). The **Goals** screen (`GoalsScreen.jsx`) labels them: **Habit**, **Daily target**, **Average**, **Project**.
 
 | Type | Intent (product) | Implementation notes |
 |------|------------------|----------------------|
@@ -146,7 +148,7 @@ Types are defined in `src/types/goals.types.ts` (`GoalType`). The **Goals** scre
 
 ### Progress, streaks, and completion
 
-- **Single engine**: `src/lib/goals/goalMath.ts` — **`canonicalizeGoalModel`** merges duplicate calendar days (latest `createdAt` wins), derives **`progress.currentValue` from `history` + `type`**, and feeds **`computeGoalProgress`** (percent, streak, `completedToday`, **`loggedDays`**, insight). Do not duplicate streak/percent math in UI.
+- **Single engine**: `src/lib/goals/goalMath.js` — **`canonicalizeGoalModel`** merges duplicate calendar days (latest `createdAt` wins), derives **`progress.currentValue` from `history` + `type`**, and feeds **`computeGoalProgress`** (percent, streak, `completedToday`, **`loggedDays`**, insight). Do not duplicate streak/percent math in UI.
 - **Streak** (`goalStreak`): consecutive **local `YYYY-MM-DD`** days with **`history.value > 0`** after merge, walking backward from the reference day.
 - **Percent** (`goalProgressPercent` / `computeGoalProgress`): with **`durationDays` as a positive number**, percent = distinct logged days / `durationDays`. **`durationDays: null`** (never-ending) → **0%** in math (UI still shows day-count copy). With **`durationDays` undefined**, percent uses derived **`currentValue / targetValue`** ( **`average`** = mean of daily values vs target; other types = sum of positive daily values vs target; clamped past 100%).
 - **Completion** (`addGoalProgress`): **`goalLoggedDayCount`** (distinct days with `value > 0`) vs **`durationDays`** when set as a positive number, else vs **`progress.targetValue`** when `durationDays` is undefined; never-ending (`durationDays === null`) does not auto-complete.
@@ -156,11 +158,11 @@ Types are defined in `src/types/goals.types.ts` (`GoalType`). The **Goals** scre
 
 ### Persistence & performance
 
-- **`kairo.goals`**: **`GoalsRecord`** at **`GOALS_RECORD_VERSION` 2** (`goalsStorage.ts`). Legacy **v1** payloads migrate on first read (idempotent), with a **`kairo.goals.migrate_backup.*`** snapshot of the pre-migrate JSON when upgrading from v1.
+- **`kairo.goals`**: **`GoalsRecord`** at **`GOALS_RECORD_VERSION` 2** (`goalsStorage.js`). Legacy **v1** payloads migrate on first read (idempotent), with a **`kairo.goals.migrate_backup.*`** snapshot of the pre-migrate JSON when upgrading from v1.
 - **List / Today previews**: use **`getGoalSummaries`** for full sorted summaries; **`getTodayGoalSummaries`** only materializes **active** goals (sorted by `updatedAt`, then title) up to the limit — avoid cloning full histories on Today.
 - Summary fields (**percent, streak, `completedToday`, `loggedDays`**) all come from **`computeGoalProgress`** so UI cannot drift from the canonical model.
 - **Insights**: `buildGoalInsight` / `computeGoalProgress` generate short **encouraging** strings — keep new copy in that spirit.
-- History is **capped** (`MAX_GOAL_HISTORY` in `goalsStorage.ts`); milestones capped (`MAX_GOAL_MILESTONES`).
+- History is **capped** (`MAX_GOAL_HISTORY` in `goalsStorage.js`); milestones capped (`MAX_GOAL_MILESTONES`).
 
 ### Goal reminders
 
@@ -187,7 +189,7 @@ Types are defined in `src/types/goals.types.ts` (`GoalType`). The **Goals** scre
 
 ### Recurrence engine
 
-- **`generateDueTaskRecurrences(anchorDate, maxTasks?)`** in `tasksStorage.ts` walks templates, updates **`lastGeneratedDate`**, and is **bounded** to avoid runaway generation (see tests + `DATA_CONTRACT.md`).
+- **`generateDueTaskRecurrences(anchorDate, maxTasks?)`** in `tasksStorage.js` walks templates, updates **`lastGeneratedDate`**, and is **bounded** to avoid runaway generation (see tests + `DATA_CONTRACT.md`).
 - **Restart safety**: persisted **`lastGeneratedDate`** prevents duplicate occurrences after app restarts.
 
 ### What to document vs build
@@ -268,9 +270,9 @@ Kairo should feel **responsive and tactile** — interaction quality is part of 
 
 | Concern | Location |
 |--------|----------|
-| App bootstrap | `App.tsx` → `src/App.tsx`, `src/app/RootApp.tsx` |
+| App bootstrap | `App.js` → `src/App.jsx`, `src/bootstrap/RootApp.jsx` |
 | Navigation | `src/navigation/` (`RootNavigator`, `FloatingTabBar`, stacks) |
-| Screens | `src/features/*/screens/` (barrel: `src/screens/index.ts`) |
+| Screens | `src/features/*/screens/` (barrel: `src/screens/index.js`) |
 | Components | `src/components/` |
 | Hooks | `src/hooks/` |
 | Day extension system | `src/extensions/` (`DayScopeContext`, `dayExtensionRegistry`, `dayExtensionSlots`) |
@@ -351,7 +353,7 @@ See [`ROADMAP.md`](./ROADMAP.md). **Guardrails:** optional features, privacy-for
 ## Quality gates (match CI expectations)
 
 ```bash
-npm run typecheck && npm run lint && npm test
+npm run lint && npm test
 ```
 
 - **Storage work:** add `npm run test:storage-stress`.
@@ -364,21 +366,21 @@ npm run typecheck && npm run lint && npm test
 
 | Concern | Location |
 |--------|----------|
-| Today tab | `src/features/today/screens/TodayScreen.tsx`, `MoodEntryFields`, `TodayExtensionsPanel` |
-| Calendar | `src/features/calendar/screens/CalendarScreen.tsx`, `CalendarView.tsx`, `src/components/calendar/*` |
-| Journal | `src/features/journal/screens/JournalScreen.tsx`, `JournalEditModal.tsx` |
-| Reminders full UI | `src/features/reminders/screens/TodoScreen.tsx`, `src/components/todo/*`, `useDayTodos` |
-| Goals full UI | `src/features/goals/screens/GoalsScreen.tsx`, `src/components/todayExtensions/TodayGoalsExtension.tsx` |
-| Habits | `src/features/habits/screens/HabitsScreen.tsx`, `src/components/habits/*`, selections/tracking storage modules |
+| Today tab | `src/features/today/screens/TodayScreen.jsx`, `MoodEntryFields`, `TodayExtensionsPanel` |
+| Calendar | `src/features/calendar/screens/CalendarScreen.jsx`, `CalendarView.jsx`, `src/components/calendar/*` |
+| Journal | `src/features/journal/screens/JournalScreen.jsx`, `JournalEditModal.jsx` |
+| Reminders full UI | `src/features/reminders/screens/TodoScreen.jsx`, `src/components/todo/*`, `useDayTodos` |
+| Goals full UI | `src/features/goals/screens/GoalsScreen.jsx`, `src/components/todayExtensions/TodayGoalsExtension.jsx` |
+| Habits | `src/features/habits/screens/HabitsScreen.jsx`, `src/components/habits/*`, selections/tracking storage modules |
 | Pure todo display helpers | `src/lib/todos/*` (re-exported through **`src/utils`** for UI import rules) |
-| Goal math (streak / percent) | `src/lib/goals/goalMath.ts` |
+| Goal math (streak / percent) | `src/lib/goals/goalMath.js` |
 
 ---
 
 ## Reminders & extensions — technical detail
 
 - **Hooks:** `useDayTodos(date)` loads on focus; mutations go through **`src/storage`**, serialized client-side with **`createSerialEnqueue`** so rapid taps cannot race `setItems` against each other.
-- **Compatibility:** `dayTodosStorage.ts` acts as a façade; shard implementation lives in **`tasksStorage.ts`**.
+- **Compatibility:** `dayTodosStorage.js` acts as a façade; shard implementation lives in **`tasksStorage.js`**.
 - **Imports:** UI should use **`src/utils`** re-exports for todo helpers where ESLint restricts deep `lib` imports (`partitionDayTodos`, `formatReminderMinutes`, `minimalTodoExtensionTeaser`, …).
 
 ---
@@ -394,7 +396,7 @@ npm run typecheck && npm run lint && npm test
 
 | Mode | Focus | Must run / read |
 |------|--------|-----------------|
-| iOS release | `app.config.ts`, `eas.json`, privacy, export | [`DEPLOYMENT.md`](./DEPLOYMENT.md), [`APP_STORE_READINESS.md`](./APP_STORE_READINESS.md), [`MOBILE_PRODUCTION_AUDIT.md`](./MOBILE_PRODUCTION_AUDIT.md), `npm run validate:ios-release` |
+| iOS release | `app.config.js`, `eas.json`, privacy, export | [`DEPLOYMENT.md`](./DEPLOYMENT.md), [`APP_STORE_READINESS.md`](./APP_STORE_READINESS.md), [`MOBILE_PRODUCTION_AUDIT.md`](./MOBILE_PRODUCTION_AUDIT.md), `npm run validate:ios-release` |
 | Storage / data | Migrations, shards, locks, quarantine | `DATA_CONTRACT`, `DATA_ARCHITECTURE`, `npm run test:storage-stress` |
 | Performance | Timeline, lists, storage hot loops, soak | [`PERFORMANCE_BENCHMARKS.md`](./PERFORMANCE_BENCHMARKS.md), [`PERF_RESULTS.md`](./PERF_RESULTS.md), `SOAK_TEST_REPORT.md` |
 | UI / a11y | Tokens, motion, keyboard, VoiceOver | [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md), [`ACCESSIBILITY.md`](./ACCESSIBILITY.md) |
@@ -403,7 +405,7 @@ npm run typecheck && npm run lint && npm test
 
 ## Floating tab bar (scroll hide / show)
 
-`TabBarAutoHideProvider` wraps the tab navigator (`RootNavigator.tsx`). **`FloatingTabBar`** consumes hide progress.
+`TabBarAutoHideProvider` wraps the tab navigator (`RootNavigator.jsx`). **`FloatingTabBar`** consumes hide progress.
 
 **Rule:** If a screen calls **`hideTabBar`** (directly or via **`useScrollDrivenTabBarVisibility`**), it **must** also call **`useShowTabBarOnScreenBlur(showTabBar)`** so tab switches never leave the bar stuck hidden.
 

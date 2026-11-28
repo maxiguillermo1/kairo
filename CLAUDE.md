@@ -1,0 +1,90 @@
+# Kairo
+
+Expo SDK 54, React Native 0.81, React 19. Plain JavaScript since v0.6.0: there is no TypeScript and no typecheck step.
+Local-first. Data lives on device in SQLite and AsyncStorage. Supabase sync turns on only when `EXPO_PUBLIC_SUPABASE_*` is set.
+
+## The product
+
+The yearly mood color map is the product. Today, journal, habits, goals and reminders exist to give that timeline context.
+Before adding anything, ask whether it strengthens the emotional timeline. Keep it calm, minimal and iOS-native. No dashboards.
+The full constitution is `docs/AGENTS.md`. Read its section for the area you are about to touch.
+
+## Commands
+
+| Purpose | Command |
+|---|---|
+| Install | `npm ci` |
+| Lint | `npm run lint` |
+| All tests (pins `TZ` and `NODE_ENV`) | `npm test` |
+| One test file | `npm test -- src/lib/goals/goalMath.test.js` |
+| Storage stress suite | `npm run test:storage-stress` |
+| iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
+| Agent docs still match the code | `npm run check:agent-docs` |
+| Pre-commit gate (lint, agent docs, tests) | `npm run validate` |
+| CI gate | `npm run validate:release` |
+
+Tests sit beside their module as `*.test.js`. UI tests use `@testing-library/react-native` with the `jest-expo` preset.
+
+## Running the app
+
+Only on a Mac. The repo path must not contain spaces (`scripts/lib/dev-environment.mjs` refuses to start).
+`npm start` serves Expo Go over LAN. `npm run start:ios` opens the iOS Simulator. Use `npm run start:clear` after moving the folder.
+A Linux or cloud session cannot run a simulator. There, the strongest evidence is tests plus `npm run export:ios-check`. Say that, and leave the on-device check to a human.
+
+## Where things live
+
+| Concern | Location |
+|---|---|
+| Entry | `App.js` → `src/App.jsx` → `src/bootstrap/RootApp.jsx` |
+| Navigation | `src/navigation/` (`RootNavigator.jsx`, `FloatingTabBar.jsx`) |
+| Screens | `src/features/<area>/screens/` for today, calendar, journal, goals, habits, reminders, settings, account |
+| Persistence API for UI | `src/storage/`, the only storage import UI may use |
+| Repositories, storage, migrations | `src/data/repositories/`, `src/data/storage/`, `src/data/persistence/` |
+| Pure logic | `src/lib/`, reached from UI through `src/utils/` |
+| Theme tokens | `src/theme/` (`useAppTheme`) |
+| Logger | `src/security/` |
+| Cloud sync | `src/cloud/` |
+| Import aliases | `@/`, `@features/`, `@repositories/`, `@shared/` (`jsconfig.json` and the jest `moduleNameMapper`) |
+
+## Invariants ESLint enforces
+
+A PostToolUse hook (`.claude/hooks/lint-edited-file.mjs`) lints every JS file you edit and reports errors back to you.
+
+- UI code never imports AsyncStorage, `src/data/*` or `src/lib/*`. Use `src/storage` and `src/utils`.
+- No `console.*` in UI code. Use `logger` from `src/security` with metadata only. Never log note text or settings blobs.
+- Calendar day keys are local `YYYY-MM-DD`. Never `toISOString().slice(...)`.
+
+When the hook reports an error, fix the code. Do not disable the rule.
+
+## Rules that need judgment
+
+- Do not change flows, layouts, spacing, animation or navigation unless the task asks for it.
+- A new persisted key or migration updates `src/data/DATA_CONTRACT.md` in the same change. Migrations are forward-only and back up first (`docs/DATA_SAFETY.md`).
+- Changes to date math, persistence, recurrence or calendar navigation ship with tests.
+- Storage-backed refetch on focus runs inside `InteractionManager.runAfterInteractions`. Add no synchronous work to calendar or journal scroll handlers.
+- A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
+- The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.
+- No new network calls without a privacy review. Never upload raw journal text.
+
+## Done means
+
+1. `npm run validate` passes.
+2. Storage work also passes `npm run test:storage-stress`.
+3. Dependency, Metro or native-entry work also passes `npm run export:ios-check`.
+4. UI work states what was checked on a device, or says plainly that it was not.
+
+If you rename a script or move a file that this file or `docs/AGENTS.md` names, update the doc in the same change. `npm run check:agent-docs` fails until you do.
+
+## Read before touching
+
+| Area | Read |
+|---|---|
+| Anything | `docs/AGENTS.md` |
+| Storage and migrations | `src/data/DATA_CONTRACT.md`, `docs/DATA_ARCHITECTURE.md` |
+| UI and accessibility | `docs/DESIGN_SYSTEM.md`, `docs/ACCESSIBILITY.md` |
+| Calendar and scroll performance | `docs/perf-calendar.md`, `docs/PERFORMANCE.md` |
+| Release | `docs/RELEASE_CHECKLIST.md`, `docs/DEPLOYMENT.md` |
+
+## Ask first
+
+EAS build and submit, `expo prebuild --clean`, `npm run configure:oauth` and `npm run fix:dev-path` reach outside the working tree. `.claude/settings.json` makes them prompt. Reading `.env` files is denied.

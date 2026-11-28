@@ -1,0 +1,50 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm ci)",
+      "Bash(npm run lint *)",
+      "Bash(npm test *)",
+      "Bash(npm run test:storage-stress *)",
+      "Bash(npm run test:soak *)",
+      "Bash(npm run validate *)",
+      "Bash(npm run validate:release *)",
+      "Bash(npm run validate:ios-release *)",
+      "Bash(npm run export:ios-check *)",
+      "Bash(npm run export:bundles-check *)",
+      "Bash(npm run check:agent-docs *)",
+      "Bash(npm run check:secrets *)",
+      "Bash(npm run doctor *)",
+      "Bash(npx eslint *)",
+      "Bash(npx jest *)"
+    ],
+    "ask": [
+      "Bash(npm run build*)",
+      "Bash(npm run submit*)",
+      "Bash(npm run prebuild*)",
+      "Bash(npm run configure:oauth*)",
+      "Bash(npm run fix:dev-path*)",
+      "Bash(npx eas *)",
+      "Bash(eas *)",
+      "Bash(npx expo prebuild *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.*.local)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-edited-file.mjs",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
