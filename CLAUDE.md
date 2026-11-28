@@ -13,15 +13,19 @@ The full constitution is `docs/AGENTS.md`. Read its section for the area you are
 
 | Purpose | Command |
 |---|---|
-| Install | `npm ci` |
+| Install (Node version in `.nvmrc`) | `npm ci` |
 | Lint | `npm run lint` |
 | All tests (pins `TZ` and `NODE_ENV`) | `npm test` |
 | One test file | `npm test -- src/lib/goals/goalMath.test.js` |
 | Storage stress suite | `npm run test:storage-stress` |
 | iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
 | Agent docs still match the code | `npm run check:agent-docs` |
+| Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |
 | Pre-commit gate (lint, agent docs, tests) | `npm run validate` |
-| CI gate | `npm run validate:release` |
+| CI gate (adds storage stress, deps, iOS and Android bundles) | `npm run validate:ci` |
+| Release gate (adds online `expo-doctor`) | `npm run validate:release` |
+
+CI runs `validate:ci` on every push and PR. Its weekly `expo-drift` job runs `expo-doctor` against Expo's live SDK data. When that job goes red, align versions with `npx expo install --fix`, then clean-install and rerun `npm run validate:ci`.
 
 Tests sit beside their module as `*.test.js`. UI tests use `@testing-library/react-native` with the `jest-expo` preset.
 
@@ -70,7 +74,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 
 1. `npm run validate` passes.
 2. Storage work also passes `npm run test:storage-stress`.
-3. Dependency, Metro or native-entry work also passes `npm run export:ios-check`.
+3. Dependency, Metro or native-entry work also passes `npm run validate:ci` after a clean `npm ci`.
 4. UI work states what was checked on a device, or says plainly that it was not.
 
 If you rename a script or move a file that this file or `docs/AGENTS.md` names, update the doc in the same change. `npm run check:agent-docs` fails until you do.

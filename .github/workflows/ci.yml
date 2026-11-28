@@ -1,4 +1,7 @@
-# Quality gates for Kairo (v0.6) — matches local `npm run lint`, `test`, plus Expo health.
+# Quality gates for Kairo.
+# `quality` gates every push and PR with checks whose result depends only on the commit.
+# `expo-drift` runs expo-doctor against Expo's live version data on a schedule, so a new
+# upstream patch release shows up as a red scheduled run instead of blocking unrelated changes.
 name: CI
 
 on:
@@ -6,13 +9,17 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '23 15 * * 1'
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   quality:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -26,11 +33,32 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Release validation
-        run: npm run validate:release
+      - name: Deterministic gate
+        run: npm run validate:ci
+
+  expo-drift:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compare against Expo's live SDK data
+        run: npm run doctor

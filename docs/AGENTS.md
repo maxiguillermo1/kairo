@@ -353,8 +353,10 @@ See [`ROADMAP.md`](./ROADMAP.md). **Guardrails:** optional features, privacy-for
 ## Quality gates (match CI expectations)
 
 ```bash
-npm run lint && npm test
+npm run validate:ci
 ```
+
+CI runs this on every push and PR. It covers lint, the agent-doc check, tests, storage stress, the offline dependency check and iOS + Android bundles. Online `expo-doctor` runs weekly and in the release gates (see `docs/DECISIONS.md` § 15).
 
 - **Storage work:** add `npm run test:storage-stress`.
 - **iOS / App Store candidate work:** `npm run validate:ios-release`.

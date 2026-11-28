@@ -113,7 +113,7 @@ If you change one of these, update this doc and the relevant module comments.
 ### 13) Native-first ship; web is optional
 
 - **Decision**: CI and release discipline target **iOS + Android** bundles first. **Web** is supported via Expo but not the primary product until explicitly invested in (see **`docs/WEB_DEPLOYMENT_CHUNKS.md`**).
-- **Where**: `npm run export:bundles-check` (`expo export -p all`) validates native JS output; **`npm run web`** remains dev/preview.
+- **Where**: `npm run export:bundles-check` (`expo export -p ios -p android`) validates native JS output; **`npm run web`** remains dev/preview. The platforms are named because Expo CLI 54.0.28 started failing `-p all` when `react-native-web` is not installed.
 
 ### 14) Day-scoped **Reminders** (`kairo.dayTodos`) — in-app times, not push by default
 
@@ -121,6 +121,14 @@ If you change one of these, update this doc and the relevant module comments.
 - **Where**: `src/data/storage/dayTodosStorage.ts`, `src/types/todo.types.ts`, `src/lib/todos/reminderTime.ts`, `src/features/reminders/screens/TodoScreen.tsx`, `DayExtensionsHostContext` for modal → stack navigation.
 - **Route naming**: Stack route stays **`Todo`** for stability; UI strings say **Reminders**.
 - **Failure mode**: Marketing or copy that promises alarms without implementing scheduling — keep docs and in-app hints honest.
+
+### 15) CI gates only on what the commit controls; upstream drift is checked on a schedule
+
+- **Decision**: Every push and PR runs **`npm run validate:ci`**: lint, agent-doc check, tests, storage stress, an offline dependency check against the installed SDK (**`npm run check:deps`**), and iOS + Android bundles. **`expo-doctor`** compares against Expo's live version data, so it runs in the weekly **`expo-drift`** CI job and in the release gates (`validate:release`, `validate:ios-release`), not on every push.
+- **Why**: On 2026-11-28 CI went red on a docs-and-tooling commit only because Expo had published SDK 54 patch releases since July. A gate that fails without a code change teaches everyone to ignore red builds.
+- **Where**: `.github/workflows/ci.yml`, `package.json` scripts, Node version in `.nvmrc`.
+- **Dependency note**: `expo-font` and `expo-sqlite` load `expo-asset` at runtime without declaring it. An incremental install once nested `expo-asset` under `node_modules/expo`, and both failed to resolve. `expo-asset` is now a direct dependency so its placement can't break them.
+- **Failure mode**: putting a network-dependent check back in the push gate, or ignoring a red `expo-drift` run. To fix drift, run `npx expo install --fix`, clean-install with `npm ci`, and rerun `npm run validate:ci`.
 
 ### Good vs bad extensions
 
