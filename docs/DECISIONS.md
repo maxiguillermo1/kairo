@@ -130,6 +130,14 @@ If you change one of these, update this doc and the relevant module comments.
 - **Dependency note**: `expo-font` and `expo-sqlite` load `expo-asset` at runtime without declaring it. An incremental install once nested `expo-asset` under `node_modules/expo`, and both failed to resolve. `expo-asset` is now a direct dependency so its placement can't break them.
 - **Failure mode**: putting a network-dependent check back in the push gate, or ignoring a red `expo-drift` run. To fix drift, run `npx expo install --fix`, clean-install with `npm ci`, and rerun `npm run validate:ci`.
 
+### 16) Development builds replace Expo Go
+
+- **Decision**: Kairo runs as its own development build (`expo-dev-client`). `npm run run:ios` builds **Kairo Dev** (`APP_VARIANT=development`) for the iOS Simulator; `npm start` serves JavaScript to it. EAS's `development` profile builds the same client in the cloud.
+- **Why**: The App Store's Expo Go supports only the newest SDK, so it stops loading Kairo whenever the store version moves past Kairo's SDK. Expo Go also runs Kairo inside Expo's app identity, so Sign in with Apple and the `kairo://` scheme can't be tested there. A development build is Kairo's own binary, with the same fast reload.
+- **Verified in the generated iOS project** (`expo prebuild`, 2026-11-28): bundle ID `com.maxiguillermo.kairo`, display name `Kairo Dev`, URL schemes `kairo`, `com.maxiguillermo.kairo` and `exp+kairo`, the Sign in with Apple entitlement, and the dev launcher and dev menu modules autolinked.
+- **Open**: the development variant shares the production bundle ID, so it replaces an installed App Store build on the same device. A separate ID needs its own App ID with Sign in with Apple and a Supabase client ID entry.
+- **Failure mode**: adding a native package or changing `app.config.js` without rebuilding with `npm run run:ios`. The installed client then runs JavaScript against stale native code.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.
