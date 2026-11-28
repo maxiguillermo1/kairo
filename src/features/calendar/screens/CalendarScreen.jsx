@@ -8,7 +8,7 @@ import { View, Text, StyleSheet, AccessibilityInfo, Dimensions, } from 'react-na
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Animated, { Extrapolate, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, } from 'react-native-reanimated';
-import { CalendarTimelineMonth, CapsuleButton } from '@/components';
+import { CalendarTimelineMonth, CapsuleButton, MountWhenSized } from '@/components';
 import { useAppTheme, getCalendarTextLimits, spacing, typography } from '@/theme';
 import { getLastAllEntriesSource } from '@/storage/entries';
 import { MONTH_NAMES_EN_LONG, monthKey as monthKey2, formatDateToISO, CALENDAR_MONTH_TIMELINE_HEADER_CHROME, CALENDAR_MONTH_TIMELINE_LIST_PULL_UP_PX, CALENDAR_MONTH_TIMELINE_TITLE_CARD_GAP_PX, } from '@/utils';
@@ -96,13 +96,9 @@ export default function CalendarScreen() {
         tabBarOnMomentumScrollBegin,
         tabBarOnMomentumScrollEnd,
     });
-    const onTimelineListLayout = useCallback((e) => {
-        const h = Math.round(e.nativeEvent.layout.height);
-        if (h > 0) {
-            setMeasuredListViewportHeight((prev) => (prev !== h ? h : prev));
-        }
-        onListLayout();
-    }, [onListLayout]);
+    const onTimelineViewportHeight = useCallback((h) => {
+        setMeasuredListViewportHeight((prev) => (prev !== h ? h : prev));
+    }, []);
     const { entriesByMonthKey, setEntriesByMonthKey, calendarMoodStyle, entriesRevisionRef, mountedRef: isMountedRef, } = useMoodCalendarSnapshotLoad({
         screen: 'CalendarScreen',
         loadPerfEvent: 'calendar.loadData',
@@ -279,7 +275,7 @@ export default function CalendarScreen() {
         isDark,
         monthPad,
     ]);
-    return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top'], children: [_jsxs(View, { style: styles.topBar, children: [_jsx(CapsuleButton, { kind: "back", iconName: "chevron-back", iconColor: sys.blue, label: String(visibleMonth.y), labelColor: sys.blue, onPress: () => navigation.navigate('CalendarView', { year: visibleMonth.y }), accessibilityLabel: "Back to year view" }), _jsx(View, { style: styles.topBarRight, children: _jsx(CapsuleButton, { kind: "icon", iconName: "settings-outline", iconColor: sys.label, onPress: () => navigation.navigate('Settings'), accessibilityLabel: "Settings" }) })] }), _jsx(View, { style: styles.largeTitleContainer, children: _jsx(Animated.View, { style: largeTitleStyle, children: _jsx(Text, { style: styles.largeMonthTitle, allowFontScaling: true, maxFontSizeMultiplier: calLimits.monthSectionTitle, children: MONTH_NAMES_EN_LONG[visibleMonth.m] }) }) }), _jsx(PerfProfiler, { id: "list.calendarMonthTimeline", children: _jsx(View, { style: monthTimelineLiftStyle, children: _jsx(AnimatedFlashList
+    return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top'], children: [_jsxs(View, { style: styles.topBar, children: [_jsx(CapsuleButton, { kind: "back", iconName: "chevron-back", iconColor: sys.blue, label: String(visibleMonth.y), labelColor: sys.blue, onPress: () => navigation.navigate('CalendarView', { year: visibleMonth.y }), accessibilityLabel: "Back to year view" }), _jsx(View, { style: styles.topBarRight, children: _jsx(CapsuleButton, { kind: "icon", iconName: "settings-outline", iconColor: sys.label, onPress: () => navigation.navigate('Settings'), accessibilityLabel: "Settings" }) })] }), _jsx(View, { style: styles.largeTitleContainer, children: _jsx(Animated.View, { style: largeTitleStyle, children: _jsx(Text, { style: styles.largeMonthTitle, allowFontScaling: true, maxFontSizeMultiplier: calLimits.monthSectionTitle, children: MONTH_NAMES_EN_LONG[visibleMonth.m] }) }) }), _jsx(PerfProfiler, { id: "list.calendarMonthTimeline", children: _jsx(MountWhenSized, { style: monthTimelineLiftStyle, onHeight: onTimelineViewportHeight, children: _jsx(AnimatedFlashList
                     // Key remount keeps initialScrollIndex deterministic when we reset the anchor (Today).
                     , { ref: monthListRef, style: monthListSurfaceStyle, data: monthsData, keyExtractor: keyExtractor, 
                         // FlashList v2 note: `estimatedItemSize` is deprecated/removed.
@@ -291,7 +287,7 @@ export default function CalendarScreen() {
                         // Rollback: restore drawDistance={800} and remove batching props if blanking occurs.
                         drawDistance: 500, initialNumToRender: 2, maxToRenderPerBatch: 2, updateCellsBatchingPeriod: 80, 
                         // Phase 3: isolate scroll-path work; allow native to clip offscreen views.
-                        removeClippedSubviews: true, overrideItemLayout: overrideItemLayout, onLayout: onTimelineListLayout, initialScrollIndex: initialMonthIndex, showsVerticalScrollIndicator: false, contentContainerStyle: styles.monthTimeline, onScrollBeginDrag: onScrollBeginDrag, onMomentumScrollBegin: onMomentumScrollBegin, onScrollEndDrag: onScrollEndDrag, onMomentumScrollEnd: onMomentumScrollEnd, onScroll: scrollHandler, scrollEventThrottle: 16, keyboardShouldPersistTaps: "handled", viewabilityConfig: viewabilityConfig, onViewableItemsChanged: onViewableItemsChanged, renderItem: renderMonthItem, extraData: monthListExtraData }, timelineKey) }) }), _jsx(CalendarEditModal, { visible: isEditOpen, selectedDate: selectedDate, editMood: editMood, editNote: editNote, isSaving: isSaving, setEditMood: setEditMood, setEditNote: setEditNote, onCancel: closeEdit, onSave: () => {
+                        removeClippedSubviews: true, overrideItemLayout: overrideItemLayout, onLayout: onListLayout, initialScrollIndex: initialMonthIndex, showsVerticalScrollIndicator: false, contentContainerStyle: styles.monthTimeline, onScrollBeginDrag: onScrollBeginDrag, onMomentumScrollBegin: onMomentumScrollBegin, onScrollEndDrag: onScrollEndDrag, onMomentumScrollEnd: onMomentumScrollEnd, onScroll: scrollHandler, scrollEventThrottle: 16, keyboardShouldPersistTaps: "handled", viewabilityConfig: viewabilityConfig, onViewableItemsChanged: onViewableItemsChanged, renderItem: renderMonthItem, extraData: monthListExtraData }, timelineKey) }) }), _jsx(CalendarEditModal, { visible: isEditOpen, selectedDate: selectedDate, editMood: editMood, editNote: editNote, isSaving: isSaving, setEditMood: setEditMood, setEditNote: setEditNote, onCancel: closeEdit, onSave: () => {
                     void handleSave();
                 } })] }));
 }
