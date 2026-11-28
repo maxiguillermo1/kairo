@@ -67,7 +67,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - Do not change flows, layouts, spacing, animation or navigation unless the task asks for it.
 - A new persisted key or migration updates `src/data/DATA_CONTRACT.md` in the same change. Migrations are forward-only and back up first (`docs/DATA_SAFETY.md`).
 - Changes to date math, persistence, recurrence or calendar navigation ship with tests.
-- Storage-backed refetch on focus runs inside `InteractionManager.runAfterInteractions`. Add no synchronous work to calendar or journal scroll handlers.
+- `InteractionManager` is deprecated and already a stub in React Native 0.81.5: `runAfterInteractions` runs on the next `setImmediate` and does not wait for animations or touches (`src/system/interactionManagerPlatform.test.js`). Add no new call sites and don't rely on it to protect transitions. To run work after layout, use `afterNextFrame` from `src/utils`. Add no synchronous work to calendar or journal scroll handlers.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.
 - No new network calls without a privacy review. Never upload raw journal text.
