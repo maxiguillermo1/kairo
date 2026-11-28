@@ -571,19 +571,23 @@ function dayItemsFromRecord(record, date) {
         .filter((item) => !!item)
         .sort((a, b) => a.sortIndex - b.sortIndex || a.createdAt - b.createdAt);
 }
+/**
+ * Pure read: never writes, because unlocked readers (getTasksForDate, getTasks) call it while a
+ * locked writer may be saving the same day. A day that only exists in the tasks record is
+ * materialized into a shard by the next locked write of that day.
+ */
 async function getDayShardItems(date) {
     const cached = dayShardCache.get(date);
     if (cached)
         return cached.map(cloneDayItem);
     const parsed = parseDayShard(await storage.getItem(`${DAY_SHARD_PREFIX}${date}`));
     if (parsed) {
-        dayShardCache.set(date, parsed);
-        return parsed.map(cloneDayItem);
+        // A writer may have cached a newer shard while this read was in flight; keep the newer one.
+        if (!dayShardCache.has(date))
+            dayShardCache.set(date, parsed);
+        return (dayShardCache.get(date) ?? parsed).map(cloneDayItem);
     }
-    const fallback = dayItemsFromRecord(await getAllTasksRecord(), date);
-    if (fallback.length > 0)
-        await persistDayShard(date, fallback);
-    return fallback.map(cloneDayItem);
+    return dayItemsFromRecord(await getAllTasksRecord(), date).map(cloneDayItem);
 }
 function dayTaskFromShard(date, item) {
     const task = dayTodoItemToTask(date, item);

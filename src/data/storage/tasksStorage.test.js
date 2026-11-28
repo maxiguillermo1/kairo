@@ -173,6 +173,45 @@ describe('tasksStorage cloud pull shards', () => {
         expect(await titles()).toContain('Restored reminder');
     });
 });
+describe('tasksStorage concurrent read and write on a day without a shard', () => {
+    beforeEach(async () => {
+        globalThis.__KAIRO_CHAOS__ = undefined;
+        jest.resetModules();
+        const mod = require('@react-native-async-storage/async-storage');
+        await (mod?.default ?? mod).clear();
+    });
+    it('keeps a task added while the same day is being read, across storage timing interleavings', async () => {
+        const lost = [];
+        for (let seed = 1; seed <= 40; seed += 1) {
+            jest.resetModules();
+            globalThis.__KAIRO_CHAOS__ = undefined;
+            const mod = require('@react-native-async-storage/async-storage');
+            const AsyncStorage = mod?.default ?? mod;
+            await AsyncStorage.clear();
+            await AsyncStorage.setItem(LEGACY_KEY, JSON.stringify({
+                '2026-09-01': [{ id: 'legacy-a', title: 'legacy task', done: false, createdAt: 1, sortIndex: 0 }],
+            }));
+            const tasks = require('./tasksStorage');
+            await tasks.getTasksForDate('2026-09-01'); // migrate legacy rows into the tasks record
+            // A day that exists only in the record: no shard on disk, nothing cached.
+            await AsyncStorage.removeItem(dayShardKey('2026-09-01'));
+            tasks.resetTasksStorageSessionStateForTests();
+            require('./storageFaultInjection').__resetChaosForTests();
+            globalThis.__KAIRO_CHAOS__ = { enabled: true, seed, minDelayMs: 0, maxDelayMs: 6, failOps: ['getItem', 'setItem'] };
+            await Promise.all([
+                tasks.getTasksForDate('2026-09-01'),
+                tasks.addTaskForDate('2026-09-01', 'added during read'),
+                tasks.getTasksForDate('2026-09-01'),
+            ]);
+            globalThis.__KAIRO_CHAOS__ = undefined;
+            tasks.resetTasksStorageSessionStateForTests();
+            const titles = (await tasks.getTasksForDate('2026-09-01')).map((t) => t.title);
+            if (!titles.includes('added during read'))
+                lost.push(seed);
+        }
+        expect(lost).toEqual([]);
+    }, 60000);
+});
 describe('tasksStorage session peek', () => {
     beforeEach(async () => {
         globalThis.__KAIRO_CHAOS__ = undefined;
