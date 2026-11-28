@@ -149,6 +149,20 @@ export async function replaceOutbox(ops) {
     });
 }
 
+/**
+ * Removes the ops with these ids, reading the outbox inside the lock so ops enqueued
+ * while the caller was busy (e.g. during a network push) are kept.
+ */
+export async function removeFromOutbox(ids) {
+    if (ids.size === 0)
+        return;
+    await withOutboxWriteLock(async () => {
+        const current = await loadOutbox();
+        const next = current.filter((op) => !ids.has(op.id));
+        if (next.length !== current.length)
+            await persistOutbox(next);
+    });
+}
 export async function clearOutbox() {
     await withOutboxWriteLock(async () => {
         memoryOutbox = [];

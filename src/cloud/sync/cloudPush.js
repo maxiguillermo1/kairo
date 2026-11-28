@@ -4,7 +4,7 @@
  */
 import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
-import { peekOutbox, replaceOutbox } from './syncOutbox';
+import { peekOutbox, removeFromOutbox } from './syncOutbox';
 async function pushOperation(userId, op) {
     const client = getSupabaseClient();
     if (!client)
@@ -133,18 +133,17 @@ export async function pushOutboxToCloud(user) {
     const ops = await peekOutbox();
     if (ops.length === 0)
         return { pushed: 0, remaining: 0 };
-    const failed = [];
-    let pushed = 0;
+    const pushedIds = new Set();
     for (const op of ops) {
         try {
             await pushOperation(user.id, op);
-            pushed += 1;
+            pushedIds.add(op.id);
         }
         catch (e) {
             logger.warn('cloud.sync.push.op_failed', { kind: op.kind, error: e });
-            failed.push(op);
         }
     }
-    await replaceOutbox(failed);
-    return { pushed, remaining: failed.length };
+    // Remove only what was pushed: ops enqueued during the push must survive.
+    await removeFromOutbox(pushedIds);
+    return { pushed: pushedIds.size, remaining: ops.length - pushedIds.size };
 }

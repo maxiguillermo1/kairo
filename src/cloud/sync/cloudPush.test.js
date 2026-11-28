@@ -112,4 +112,48 @@ describe('pushOutboxToCloud', () => {
         expect(result.remaining).toBe(1);
         expect(await peekOutbox()).toHaveLength(1);
     });
+    describe('ops enqueued while a push is in flight', () => {
+        function holdFirstUpsert() {
+            let release;
+            const gate = new Promise((resolve) => {
+                release = resolve;
+            });
+            let started;
+            const startedP = new Promise((resolve) => {
+                started = resolve;
+            });
+            mockUpsert.mockImplementationOnce(async () => {
+                started();
+                await gate;
+                return { error: null };
+            });
+            return { release: () => release(), started: startedP };
+        }
+        const mood = (date, note, updatedAt) => ({
+            kind: 'mood_upsert',
+            entry: { date, mood: 'B', note, createdAt: 1, updatedAt },
+        });
+        it('keeps an edit to another day that was queued mid-push', async () => {
+            await enqueueSyncOperationsBatch([mood('2026-11-01', 'first', 1)]);
+            const hold = holdFirstUpsert();
+            const push = pushOutboxToCloud({ id: 'user-1' });
+            await hold.started;
+            await enqueueSyncOperationsBatch([mood('2026-11-02', 'queued mid-push', 2)]);
+            hold.release();
+            await push;
+            const left = await peekOutbox();
+            expect(left.map((op) => op.entry.date)).toEqual(['2026-11-02']);
+        });
+        it('keeps a newer edit to the same day that was queued mid-push', async () => {
+            await enqueueSyncOperationsBatch([mood('2026-11-01', 'old', 1)]);
+            const hold = holdFirstUpsert();
+            const push = pushOutboxToCloud({ id: 'user-1' });
+            await hold.started;
+            await enqueueSyncOperationsBatch([mood('2026-11-01', 'newer', 2)]);
+            hold.release();
+            await push;
+            const left = await peekOutbox();
+            expect(left.map((op) => op.entry.note)).toEqual(['newer']);
+        });
+    });
 });
