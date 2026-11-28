@@ -55,7 +55,7 @@ Settings → **Export My Data** / **Import Data** uses the in-code envelope **`k
 
 ### SQLite (local relational store — v0.7 foundation)
 
-File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_version` via `src/data/persistence/sqlite/` (`CURRENT_SQL_SCHEMA_VERSION` = **3**).
+File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_version` via `src/data/persistence/sqlite/` (`CURRENT_SQL_SCHEMA_VERSION` = **4**). Steps: 1 meta table and mood entries, 2 habit selections, 3 goals, 4 rename legacy `moodly_meta` to `kairo_meta`. `npm run check:agent-docs` fails if this number drifts from `src/data/persistence/sqlite/schemaConstants.js`.
 
 | Table | Columns | Notes |
 |-------|---------|--------|

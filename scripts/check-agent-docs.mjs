@@ -71,8 +71,25 @@ for (const doc of docs) {
   });
 }
 
+// The next migration author reads the schema versions from DATA_CONTRACT, so they must match the code.
+const CONTRACT = 'src/data/DATA_CONTRACT.md';
+const versionConstants = new Map();
+for (const file of ['src/data/persistence/schemaConstants.js', 'src/data/persistence/sqlite/schemaConstants.js']) {
+  for (const [, name, value] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/export const (\w+) = (\d+);/g)) {
+    versionConstants.set(name, { value: Number(value), file });
+  }
+}
+fs.readFileSync(path.join(root, CONTRACT), 'utf8').split('\n').forEach((line, i) => {
+  for (const [, name, stated] of line.matchAll(/`(\w+)`\s*=\s*\*\*(\d+)\*\*/g)) {
+    const actual = versionConstants.get(name);
+    if (actual && actual.value !== Number(stated)) {
+      problems.push(`${CONTRACT}:${i + 1}  ${name} is ${actual.value} in ${actual.file}, contract says ${stated}`);
+    }
+  }
+});
+
 if (problems.length) {
-  console.error(`check-agent-docs: ${problems.length} stale reference(s) in ${docs.join(', ')}\n`);
+  console.error(`check-agent-docs: ${problems.length} stale reference(s) in ${[...docs, CONTRACT].join(', ')}\n`);
   console.error(problems.join('\n'));
   process.exit(1);
 }
