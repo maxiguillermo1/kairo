@@ -88,4 +88,13 @@ describe('sqlite habits and goals persistence', () => {
         expect(progress).toHaveLength(1);
         expect(progress[0].created_at_ms).toEqual(expect.any(Number));
     });
+    it.each(['kairo.entries', 'kairo.habitSelections', 'kairo.goals'])('quarantines an unreadable legacy %s blob before importing an empty domain', async (key) => {
+        await getAsyncStorage().setItem(key, '{"truncated": ');
+        const { ensureLocalPersistenceReady } = require('../bootstrap');
+        await ensureLocalPersistenceReady();
+        const keys = await getAsyncStorage().getAllKeys();
+        const quarantined = keys.filter((k) => k.startsWith(`${key}.corrupt.`));
+        expect(quarantined).toHaveLength(1);
+        expect(await getAsyncStorage().getItem(quarantined[0])).toBe('{"truncated": ');
+    });
 });

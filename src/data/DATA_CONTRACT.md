@@ -68,7 +68,7 @@ File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_versio
 
 - **Bootstrap**: `ensureLocalPersistenceReady()` runs AsyncStorage migrations, opens SQLite, applies SQL migrations, then idempotent imports for entries, habits, and goals.
 - **Hot paths**: storage modules keep session caches + write locks; SQLite backends touch rows (not full-blob rewrites).
-- **Corruption**: legacy AsyncStorage JSON quarantine unchanged; SQLite reads validate rows and drop invalid rows (metadata-only logs).
+- **Corruption**: legacy AsyncStorage JSON quarantine unchanged, and the one-shot import copies an unreadable `kairo.entries` / `kairo.habitSelections` / `kairo.goals` blob to `<key>.corrupt.<timestamp>` before importing that domain empty; SQLite reads validate rows and drop invalid rows (metadata-only logs).
 
 ### Calendar loading API (no extra keys)
 

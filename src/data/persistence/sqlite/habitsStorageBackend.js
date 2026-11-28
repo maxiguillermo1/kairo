@@ -2,6 +2,7 @@
  * @fileoverview SQLite meta + import for habit selections.
  * @module data/persistence/sqlite/habitsStorageBackend
  */
+import { quarantineUnreadableLegacyBlob } from './importFromAsyncStorage';
 import { isHabitId } from '../../../lib/constants/habitsCatalog';
 import { isValidISODateKey } from '../../model/entry';
 import { ensureKairoSqliteReady } from './database';
@@ -84,6 +85,7 @@ export async function ensureHabitSelectionsImportedFromAsyncStorage(store) {
         return;
     }
     const raw = await store.getItem(HABITS_STORAGE_KEY);
+    await quarantineUnreadableLegacyBlob(store, HABITS_STORAGE_KEY, raw);
     const selections = parseHabitSelectionsForImport(raw);
     if (Object.keys(selections).length > 0) {
         await importHabitSelectionsToSqlite(db, selections);

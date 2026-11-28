@@ -2,6 +2,7 @@
  * @fileoverview SQLite meta + import for goals.
  * @module data/persistence/sqlite/goalsStorageBackend
  */
+import { quarantineUnreadableLegacyBlob } from './importFromAsyncStorage';
 import { ensureKairoSqliteReady } from './database';
 import { countGoalsSqlite, importGoalsRecordToSqlite } from './goalsStore';
 import { readSqliteMeta, writeSqliteMeta } from './sqliteMeta';
@@ -77,6 +78,7 @@ export async function ensureGoalsImportedFromAsyncStorage(store) {
         return;
     }
     const raw = await store.getItem(GOALS_STORAGE_KEY);
+    await quarantineUnreadableLegacyBlob(store, GOALS_STORAGE_KEY, raw);
     const record = parseGoalsForImport(raw);
     if (record && Object.keys(record.goalsById ?? {}).length > 0) {
         await importGoalsRecordToSqlite(db, record);

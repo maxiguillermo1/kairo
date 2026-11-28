@@ -5,7 +5,7 @@
 import { ensureKairoSqliteReady } from './database';
 import { countMoodEntries, importMoodEntriesToSqlite } from './moodEntriesStore';
 import { SQL_META_ENTRIES_BACKEND, SQL_META_ENTRIES_IMPORTED, } from './schemaConstants';
-import { safeParseEntriesForImport } from './importFromAsyncStorage';
+import { quarantineUnreadableLegacyBlob, safeParseEntriesForImport } from './importFromAsyncStorage';
 const ENTRIES_STORAGE_KEY = 'kairo.entries';
 const BACKEND_FLAG_KEY = 'kairo.entries.backend';
 let resolvedBackend = null;
@@ -84,6 +84,7 @@ export async function ensureMoodEntriesImportedFromAsyncStorage(store) {
         return;
     }
     const raw = await store.getItem(ENTRIES_STORAGE_KEY);
+    await quarantineUnreadableLegacyBlob(store, ENTRIES_STORAGE_KEY, raw);
     if (!raw) {
         await writeMeta(db, SQL_META_ENTRIES_IMPORTED, '1');
         await writeMeta(db, SQL_META_ENTRIES_BACKEND, 'sqlite');
