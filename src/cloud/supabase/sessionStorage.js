@@ -56,3 +56,18 @@ export async function clearSupabaseSessionStorage() {
         }
     }
 }
+
+/**
+ * True when supabase-js has a login saved on this device. Reads SecureStore only (no network),
+ * so it stays true offline even when the access token has expired and cannot refresh yet.
+ * Sign-out removes the item, and a user who never signed in has none.
+ */
+export async function hasPersistedAuthSession() {
+    try {
+        const raw = await SecureStore.getItemAsync(getSupabaseAuthStorageKey());
+        return typeof raw === 'string' && raw.length > 0;
+    }
+    catch {
+        return false;
+    }
+}

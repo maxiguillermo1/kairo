@@ -8,7 +8,8 @@
 import { isCloudPullActive, runSyncCycle } from '../../cloud/sync/syncEngine';
 import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
-import { getCachedAuthSession, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
+import { getCachedAuthSession, onAuthSessionAvailable, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
+import { hasPersistedAuthSession } from '../../cloud/supabase/sessionStorage';
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
 let debounceTimer = null;
 function skipSync() {
@@ -31,19 +32,34 @@ function scheduleSync(session) {
         void runSyncCycle(session);
     }, 400);
 }
+/** Set when a write was queued for a saved login that had no usable session yet (e.g. offline). */
+let queuedWithoutSession = false;
+onAuthSessionAvailable((session) => {
+    if (!queuedWithoutSession)
+        return;
+    queuedWithoutSession = false;
+    scheduleSync(session);
+});
 /**
- * The only path from a local write to the outbox. Nothing is queued without a signed-in session:
- * on sign-in, `enqueueFullLocalSnapshotForCloud` uploads everything written while signed out.
+ * The only path from a local write to the outbox. Writes are queued when a session resolves or a
+ * login is saved on this device (offline with an expired token still counts). Nothing is queued
+ * for a user who never signed in or has signed out: on sign-in, `enqueueFullLocalSnapshotForCloud`
+ * uploads everything written while signed out.
  */
 function enqueueWhenSignedIn(op) {
     if (skipSync())
         return;
     void (async () => {
         const session = await resolveAuthSession();
-        if (!session || skipSync())
+        if (!session && !(await hasPersistedAuthSession()))
+            return;
+        if (skipSync())
             return;
         await enqueueSyncOperation(op);
-        scheduleSync(session);
+        if (session)
+            scheduleSync(session);
+        else
+            queuedWithoutSession = true;
     })();
 }
 export function notifyMoodEntryUpserted(entry) {
@@ -75,6 +91,7 @@ export function notifyInsightsTimingChanged(payload) {
 }
 /** @internal Jest */
 export function resetSyncBridgeForTests() {
+    queuedWithoutSession = false;
     if (debounceTimer) {
         clearTimeout(debounceTimer);
         debounceTimer = null;
