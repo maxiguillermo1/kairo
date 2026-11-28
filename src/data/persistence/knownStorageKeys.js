@@ -65,3 +65,12 @@ export async function collectKeysForMigrationSnapshot(store) {
 }
 /** Prefix for one migration backup blob (`setItem` is atomic per key). */
 export const MIGRATION_BACKUP_KEY_PREFIX = 'kairo.migrationBackup.';
+/**
+ * Backup and quarantine copies of user data: migration snapshots, `.corrupt.<ts>` quarantines and
+ * goals `.migrate_backup.<ts>`. They can hold journal text, so a full local wipe removes them too.
+ */
+export function isLocalBackupCopyKey(key) {
+    return (typeof key === 'string' &&
+        key.startsWith('kairo.') &&
+        (key.startsWith(MIGRATION_BACKUP_KEY_PREFIX) || key.includes('.corrupt.') || key.includes('.migrate_backup.')));
+}

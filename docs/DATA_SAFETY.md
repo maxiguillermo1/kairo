@@ -58,7 +58,7 @@ Document each new step in [`DATA_ARCHITECTURE.md`](./DATA_ARCHITECTURE.md) when 
 
 ### Pre-migration backup blobs
 
-Before each migration step, Kairo writes **`kairo.migrationBackup.<from>_to_<to>.<timestamp>`** containing `kind: kairo.migrationBackup.v1` and a **`snapshot`** map of raw string values for primary `kairo.*` keys plus day reminder shards (see `src/data/persistence/migrations/migrationBackup.ts`). If a step fails after backup, support can inspect the latest backup; the app does **not** auto-restore (avoid re-running half-applied transforms).
+Before each migration step, Kairo writes **`kairo.migrationBackup.<from>_to_<to>.<timestamp>`** containing `kind: kairo.migrationBackup.v1` and a **`snapshot`** map of raw string values for primary `kairo.*` keys plus day reminder shards (see `src/data/persistence/migrations/migrationBackup.ts`). If a step fails after backup, support can inspect the latest backup; the app does **not** auto-restore (avoid re-running half-applied transforms). A full local wipe (Clear All Data or sign-out) deletes these backups and all `.corrupt.` quarantines, so no copy of journal text survives a wipe.
 
 ### User export / import (Settings)
 

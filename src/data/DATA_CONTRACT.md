@@ -13,7 +13,7 @@ It is written as engineering rules for downstream analytics/ML and future export
   - `schemaVersion` (integer ≥ 1): local **forward migration** rail; see `src/data/persistence/` and `docs/DATA_ARCHITECTURE.md`.
   - `migratedAt` (optional unix ms): last successful migration stamp.
   - If unreadable, Kairo quarantines the raw value to `kairo.schemaMeta.corrupt.<timestamp>` and treats disk as **pre-schema** until migrations rebuild meta.
-- **`kairo.migrationBackup.<from>_to_<to>.<timestamp>`**: JSON envelope `kind: kairo.migrationBackup.v1` with a **`snapshot`** map of raw AsyncStorage values captured **immediately before** applying the migration step `from` → `to`. Used for recovery forensics; not read during normal app operation.
+- **`kairo.migrationBackup.<from>_to_<to>.<timestamp>`**: JSON envelope `kind: kairo.migrationBackup.v1` with a **`snapshot`** map of raw AsyncStorage values captured **immediately before** applying the migration step `from` → `to`. Used for recovery forensics; not read during normal app operation. Removed by the full local wipe (Settings → Clear All Data, sign-out), together with every `.corrupt.` and `.migrate_backup.` copy, because snapshots can hold journal text (`purgeLocalBackupCopies`).
 - **`kairo.entries`**: JSON object map: `{ [date: "YYYY-MM-DD"]: MoodEntry }` — **legacy import source** after SQLite migration (see below). New writes go to SQLite when `kairo.entries.backend` is `sqlite`.
 - **`kairo.entries.backend`**: `"sqlite"` | absent — set after one-shot import from legacy `kairo.entries` into the local SQLite `mood_entries` table. Test override: `KAIRO_ENTRIES_BACKEND=async|sqlite`.
 - **`kairo.settings`**: JSON object: `AppSettings`
@@ -40,6 +40,7 @@ If a stored value cannot be parsed/validated, Kairo will:
 - Copy the raw value to: `kairo.<key>.corrupt.<timestamp>`
 - Reset the primary key to a safe default (`{}` for map stores; default settings/tracked habits where applicable)
 - Continue running without crashing
+- Delete the quarantined copy on a full local wipe (it can hold journal text)
 
 ### User export / import (Settings)
 

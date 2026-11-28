@@ -51,4 +51,28 @@ describe('resetLocalUserDataCompletely', () => {
         expect(timing.topicLastSurfacedAtMs).toEqual({});
         expect(await peekOutbox()).toEqual([]);
     });
+    it('removes migration backups and corrupt-value copies that can hold note text', async () => {
+        // A real write runs the bootstrap, which writes genuine kairo.migrationBackup.* snapshots.
+        await upsertEntry(createEntry('2026-05-01', 'A', 'private note'));
+        const leaked = JSON.stringify({ '2026-04-01': { mood: 'B', note: 'private note' } });
+        await AsyncStorage.multiSet([
+            ['kairo.migrationBackup.1_to_2.1700000000000', leaked],
+            ['kairo.entries.corrupt.1700000000000', leaked],
+            ['kairo.goals.migrate_backup.1700000000000', leaked],
+            ['kairo.sync.outbox.corrupt.1700000000000', leaked],
+            ['kairo.settings.corrupt.1700000000000', '{"bad":'],
+        ]);
+        const before = await AsyncStorage.getAllKeys();
+        expect(before.some((k) => k.startsWith('kairo.migrationBackup.0_to_1.'))).toBe(true);
+        await resetLocalUserDataCompletely();
+        const after = await AsyncStorage.getAllKeys();
+        expect(after.filter((k) => /^kairo\.(migrationBackup\.|.*\.corrupt\.|.*\.migrate_backup\.)/.test(k))).toEqual([]);
+        const values = await AsyncStorage.multiGet(after);
+        expect(values.filter(([, v]) => typeof v === 'string' && v.includes('private note'))).toEqual([]);
+    });
+    it('keeps keys that are not backups', async () => {
+        await AsyncStorage.setItem('kairo.settings', '{"appearance":"dark"}');
+        await resetLocalUserDataCompletely();
+        expect(await AsyncStorage.getItem('kairo.settings')).toBe('{"appearance":"dark"}');
+    });
 });
