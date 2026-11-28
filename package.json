@@ -34,7 +34,8 @@
     "build:android:production": "eas build --platform android --profile production",
     "build:all:production": "eas build --platform all --profile production",
     "submit:ios": "eas submit --platform ios --profile production",
-    "submit:android": "eas submit --platform android --profile production"
+    "submit:android": "eas submit --platform android --profile production",
+    "postinstall": "node scripts/restore-expo-sqlite-sources.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
