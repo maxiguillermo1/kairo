@@ -1,7 +1,7 @@
 /**
  * @fileoverview syncBridge integration tests — pull guard + debounced sync.
  */
-import { notifyMoodEntryUpserted, resetSyncBridgeForTests } from './syncBridge';
+import { notifyMoodEntryUpserted, notifyGoalsChanged, resetSyncBridgeForTests } from './syncBridge';
 import { isCloudPullActive, runSyncCycle } from '../../cloud/sync/syncEngine';
 import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
@@ -73,5 +73,29 @@ describe('syncBridge', () => {
         isSupabaseConfigured.mockReturnValue(false);
         notifyMoodEntryUpserted(sampleEntry);
         expect(enqueueSyncOperation).not.toHaveBeenCalled();
+    });
+    describe('before the user signs in', () => {
+        const flush = async () => {
+            for (let i = 0; i < 6; i += 1)
+                await Promise.resolve();
+        };
+        it('does not queue a note for upload', async () => {
+            restoreAuthSession.mockResolvedValue(null);
+            notifyMoodEntryUpserted({ ...sampleEntry, note: 'private note' });
+            await flush();
+            expect(enqueueSyncOperation).not.toHaveBeenCalled();
+            expect(runSyncCycle).not.toHaveBeenCalled();
+        });
+        it('does not queue domain snapshots either', async () => {
+            restoreAuthSession.mockResolvedValue(null);
+            notifyGoalsChanged({ version: 2, goalsById: {} });
+            await flush();
+            expect(enqueueSyncOperation).not.toHaveBeenCalled();
+        });
+        it('still queues once a session exists', async () => {
+            notifyMoodEntryUpserted(sampleEntry);
+            await flush();
+            expect(enqueueSyncOperation).toHaveBeenCalledWith({ kind: 'mood_upsert', entry: sampleEntry });
+        });
     });
 });

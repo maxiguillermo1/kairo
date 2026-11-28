@@ -23,12 +23,7 @@ async function resolveAuthSession() {
         setCachedAuthSession(session);
     return session;
 }
-async function triggerSyncSoon() {
-    if (skipSync())
-        return;
-    const session = await resolveAuthSession();
-    if (!session)
-        return;
+function scheduleSync(session) {
     if (debounceTimer)
         clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
@@ -36,50 +31,47 @@ async function triggerSyncSoon() {
         void runSyncCycle(session);
     }, 400);
 }
-export function notifyMoodEntryUpserted(entry) {
+/**
+ * The only path from a local write to the outbox. Nothing is queued without a signed-in session:
+ * on sign-in, `enqueueFullLocalSnapshotForCloud` uploads everything written while signed out.
+ */
+function enqueueWhenSignedIn(op) {
     if (skipSync())
         return;
-    void enqueueSyncOperation({ kind: 'mood_upsert', entry }).then(() => triggerSyncSoon());
+    void (async () => {
+        const session = await resolveAuthSession();
+        if (!session || skipSync())
+            return;
+        await enqueueSyncOperation(op);
+        scheduleSync(session);
+    })();
+}
+export function notifyMoodEntryUpserted(entry) {
+    enqueueWhenSignedIn({ kind: 'mood_upsert', entry });
 }
 export function notifyMoodEntryDeleted(date) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'mood_delete', date }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'mood_delete', date });
 }
 export function notifyHabitSelectionsChanged(selections) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'habits_snapshot', selections }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'habits_snapshot', selections });
 }
 export function notifyTrackedHabitsChanged(habitIds) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'tracked_habits_snapshot', habitIds }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'tracked_habits_snapshot', habitIds });
 }
 export function notifyGoalsChanged(record) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'goals_snapshot', record }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'goals_snapshot', record });
 }
 export function notifySettingsChanged(settings) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'settings_snapshot', settings }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'settings_snapshot', settings });
 }
 export function notifyTasksRecordChanged(record) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'tasks_snapshot', record }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'tasks_snapshot', record });
 }
 export function notifyTaskDayChanged(date, items) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'task_day_snapshot', date, items }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'task_day_snapshot', date, items });
 }
 export function notifyInsightsTimingChanged(payload) {
-    if (skipSync())
-        return;
-    void enqueueSyncOperation({ kind: 'insights_timing_snapshot', payload }).then(() => triggerSyncSoon());
+    enqueueWhenSignedIn({ kind: 'insights_timing_snapshot', payload });
 }
 /** @internal Jest */
 export function resetSyncBridgeForTests() {
