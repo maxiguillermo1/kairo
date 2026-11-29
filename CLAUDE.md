@@ -96,3 +96,5 @@ If you rename a script or move a file that this file or `docs/AGENTS.md` names, 
 ## Ask first
 
 EAS build and submit, `expo prebuild --clean`, `npm run configure:oauth` and `npm run fix:dev-path` reach outside the working tree. `.claude/settings.json` makes them prompt. Reading `.env` files is denied.
+- Deploying anything to Supabase (migrations, functions, settings) changes the live backend. Ask first.
+- When GitHub or any service refuses a push or a credential, stop and tell the owner. Don't retry with a different key, login or remote.
