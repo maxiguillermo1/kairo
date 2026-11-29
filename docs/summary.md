@@ -70,7 +70,7 @@ Scope is intentionally limited to internal quality upgrades. The app’s UI/UX a
   - `src/storage` for persistence APIs
   - `src/security` for safe logging/redaction/console patching
   - a `domain` layer for pure rules + derived selectors (and shared date/mood helpers exposed intentionally)
-- **App bootstrap clarity**: Centralized startup wiring in `src/bootstrap/RootApp.jsx` and exported from `src/app`.
+- **App bootstrap clarity**: Centralized startup wiring in `src/bootstrap/RootApp.jsx` (an `app` re-export folder under `src` was later removed).
 
 ##### Data (integrity + correctness)
 - **Storage treated as untrusted**: Safe parsing + runtime validation at boundaries for entries and settings under `src/data/storage/*`.

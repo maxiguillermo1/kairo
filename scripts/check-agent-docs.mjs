@@ -29,6 +29,12 @@ const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--excl
   .split('\n')
   .filter(Boolean);
 const basenames = new Set(tracked.map((f) => path.basename(f)));
+// Resolve against git's file list, not the disk: macOS matches paths case-insensitively, so
+// `src/app` would find `src/App.jsx` here and then fail on Linux CI.
+const known = new Set(tracked);
+for (const f of tracked) {
+  for (let d = path.posix.dirname(f); d !== '.'; d = path.posix.dirname(d)) known.add(d);
+}
 
 // Dated records describe the repo as it was, so they keep the commands and paths they recorded.
 const HISTORICAL = new Set(['CHANGELOG.md', 'docs/CHANGELOG.md', 'docs/engineering/AUDIT_2026-11.md']);
@@ -55,7 +61,7 @@ const isIgnored = (p) => {
 function resolves(candidate, docDir) {
   const clean = candidate.replace(/[#?].*$/, '').replace(/\/$/, '');
   return (
-    [root, path.join(root, docDir)].some((base) => SUFFIXES.some((s) => fs.existsSync(path.join(base, clean + s)))) ||
+    ['', docDir].some((base) => SUFFIXES.some((s) => known.has(path.posix.normalize(path.posix.join(base, clean + s))))) ||
     isIgnored(path.relative(root, path.resolve(root, docDir, clean)))
   );
 }

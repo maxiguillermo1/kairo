@@ -17,7 +17,7 @@ Deploy Kairo as a **standalone** iOS / Android app via **EAS Build**. Core journ
 
 ### Expo Go (local dev)
 
-Kairo uses **classic** `App.js` entry (`expo/AppEntry.js`), **not** Expo Router. Bootstrap lives in **`src/bootstrap/`** (do not recreate a `src/app/` folder — Expo CLI will treat it as Expo Router and Expo Go will fail to open the project).
+Kairo uses **classic** `App.js` entry (`expo/AppEntry.js`), **not** Expo Router. Bootstrap lives in **`src/bootstrap/`** (do not create an `app` folder under `src` — Expo CLI will treat it as Expo Router and Expo Go will fail to open the project).
 
 ```bash
 npm start
@@ -29,7 +29,7 @@ npm run start:ios
 - Prefer **LAN** (same Wi‑Fi as your Mac). Avoid **Tunnel** unless LAN fails.
 - After **moving or renaming** the project folder, clear Metro’s transform cache: `npm run start:clear` (or `npm run start:ios:clear`). `metro.config.js` also keys `cacheVersion` to the project path to reduce stale-bundle issues.
 - If the iOS simulator fails with *Invalid device or device pair*, pick a device in **Simulator → File → Open Simulator** or reset `CurrentDeviceUDID` in Simulator preferences.
-- If Expo Go shows *“There was a problem running the requested app”*: update **Expo Go** to the latest version, restart Metro, and confirm the terminal does **not** say `Using src/app as the root directory for Expo Router`.
+- If Expo Go shows *“There was a problem running the requested app”*: update **Expo Go** to the latest version, restart Metro, and confirm the terminal does **not** say “Using src/app as the root directory for Expo Router”.
 
 ---
 
