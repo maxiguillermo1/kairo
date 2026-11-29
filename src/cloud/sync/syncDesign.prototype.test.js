@@ -1,0 +1,232 @@
+/**
+ * @fileoverview Observations for docs/engineering/SYNC_DESIGN.md. Each test runs the real storage,
+ * sync bridge, outbox, pull, reconcile and push against an in-memory Supabase. `it.failing` marks
+ * the behavior the design requires and today's code does not have: when a fix lands, Jest reports
+ * the test as passing unexpectedly, and the fix removes `.failing`.
+ */
+jest.mock('../supabase/client', () => ({
+    isSupabaseConfigured: () => true,
+    getSupabaseClient: () => mockCloud.client,
+}));
+jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
+jest.mock('../supabase/sessionStorage', () => ({ hasPersistedAuthSession: async () => true }));
+
+/** Minimal PostgREST-shaped fake: select/eq/maybeSingle, upsert(onConflict), delete/eq, insert. */
+const mockCloud = (() => {
+    const tables = {};
+    const failInsertOnce = new Set();
+    const rows = (t) => (tables[t] ??= []);
+    function query(table) {
+        const filters = [];
+        const run = () => rows(table).filter((r) => filters.every(([k, v]) => r[k] === v));
+        const q = {
+            select: () => q,
+            eq: (k, v) => (filters.push([k, v]), q),
+            maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
+            then: (ok, bad) => Promise.resolve({ data: run(), error: null }).then(ok, bad),
+        };
+        return q;
+    }
+    const client = {
+        from: (table) => ({
+            select: () => query(table).select(),
+            upsert: async (row, { onConflict }) => {
+                const keys = onConflict.split(',');
+                const list = rows(table);
+                const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
+                if (i >= 0) list[i] = { ...row };
+                else list.push({ ...row });
+                return { error: null };
+            },
+            delete: () => ({
+                eq: async (k, v) => {
+                    tables[table] = rows(table).filter((r) => r[k] !== v);
+                    return { error: null };
+                },
+            }),
+            insert: async (newRows) => {
+                if (failInsertOnce.delete(table)) return { error: new Error(`insert into ${table} failed`) };
+                rows(table).push(...newRows.map((r) => ({ ...r })));
+                return { error: null };
+            },
+        }),
+    };
+    return {
+        client,
+        tables,
+        failInsertOnce,
+        reset() {
+            for (const k of Object.keys(tables)) delete tables[k];
+            failInsertOnce.clear();
+        },
+    };
+})();
+
+const USER = { id: 'user-1' };
+const SESSION = { user: USER, access_token: 't' };
+const flush = () => new Promise((r) => setTimeout(r, 30));
+
+let mood;
+let habits;
+let outbox;
+let engine;
+let bridge;
+
+beforeEach(async () => {
+    jest.resetModules();
+    mockCloud.reset();
+    const AsyncStorage = require('@react-native-async-storage/async-storage');
+    await (AsyncStorage.default ?? AsyncStorage).clear();
+    mood = require('../../data/storage/moodStorage');
+    habits = require('../../data/storage/habitSelectionsStorage');
+    outbox = require('./syncOutbox');
+    engine = require('./syncEngine');
+    bridge = require('../../data/sync/syncBridge');
+    require('../auth/authSessionCache').setCachedAuthSession(SESSION);
+    // registerKairoCloudPullApplier uses a dynamic import() that Jest can't run; same applier.
+    engine.registerCloudPullApplier(require('../../data/sync/cloudPullApplier').kairoCloudPullApplier);
+});
+
+afterEach(() => {
+    bridge.resetSyncBridgeForTests();
+    engine.resetSyncEngineForTests();
+});
+
+/** Save locally, let the bridge enqueue, then run one sync cycle (what the 400 ms debounce does). */
+async function saveThenSync(fn) {
+    await fn();
+    await flush();
+    bridge.resetSyncBridgeForTests();
+    await engine.runSyncCycle(SESSION);
+}
+
+const cloudMood = (date) => mockCloud.tables.mood_entries?.find((r) => r.date === date && !r.deleted_at);
+
+describe('sync design observations', () => {
+    it('A queued mood edit reaches the outbox with the same updatedAt as the stored entry', async () => {
+        await mood.upsertEntry({ date: '2026-11-20', mood: 'B', note: 'first' });
+        await flush();
+        const [op] = await outbox.peekOutbox();
+        const local = await mood.getEntry('2026-11-20');
+        expect(op.kind).toBe('mood_upsert');
+        expect(op.entry.updatedAt).toBe(local.updatedAt);
+    });
+
+    // Q1: outboxReconcile drops a mood op when local.updatedAt >= op.updatedAt. The op *is* the
+    // local entry, so they are equal and the op is dropped before the push runs.
+    it.failing('Q1 a new mood entry saved while signed in reaches the cloud', async () => {
+        await saveThenSync(() => mood.upsertEntry({ date: '2026-11-21', mood: 'A', note: 'new day' }));
+        expect(await outbox.peekOutbox()).toHaveLength(0);
+        expect(cloudMood('2026-11-21')?.note).toBe('new day');
+    });
+
+    it.failing('Q1 an edit to an already-synced entry reaches the cloud', async () => {
+        mockCloud.tables.mood_entries = [
+            { user_id: USER.id, date: '2026-11-22', mood: 'C', note: 'old', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
+        ];
+        await saveThenSync(() => mood.upsertEntry({ date: '2026-11-22', mood: 'A', note: 'edited' }));
+        expect((await mood.getEntry('2026-11-22')).note).toBe('edited');
+        expect(cloudMood('2026-11-22')?.note).toBe('edited');
+    });
+
+    // Q2: a deleted entry comes back: pull re-adds the cloud row (local has no entry), then
+    // reconcile drops the delete because the entry exists locally again.
+    it.failing('Q2 a deleted entry stays deleted after the next sync', async () => {
+        mockCloud.tables.mood_entries = [
+            { user_id: USER.id, date: '2026-11-23', mood: 'B', note: 'private', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
+        ];
+        await engine.runSyncCycle(SESSION);
+        expect((await mood.getEntry('2026-11-23'))?.note).toBe('private');
+        await saveThenSync(() => mood.deleteEntry('2026-11-23'));
+        expect(await mood.getEntry('2026-11-23')).toBeFalsy();
+        expect(cloudMood('2026-11-23')).toBeUndefined();
+    });
+
+    // Row 11: goals push deletes every cloud goal, then inserts; a failed insert leaves none.
+    it.failing('row 11 a failed goals insert leaves the cloud goals in place', async () => {
+        mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: { id: 'g1', title: 'Run' }, updated_at_ms: 1, deleted_at: null }];
+        mockCloud.failInsertOnce.add('goals');
+        await outbox.enqueueSyncOperation({
+            kind: 'goals_snapshot',
+            record: { goalsById: { g1: { id: 'g1', title: 'Run', updatedAt: 2, history: [] } } },
+        });
+        await require('./cloudPush').pushOutboxToCloud(USER);
+        expect(mockCloud.tables.goals).toHaveLength(1);
+    });
+
+    // Row 8: a habit toggled while a pull is in flight is not queued, and the pull then replaces
+    // local habits with the cloud copy.
+    it.failing('row 8 a habit toggled during a pull survives the pull', async () => {
+        let release;
+        const gate = new Promise((r) => (release = r));
+        const realFrom = mockCloud.client.from;
+        mockCloud.client.from = (table) => {
+            const api = realFrom(table);
+            if (table !== 'habit_selections') return api;
+            return { ...api, select: () => ({ eq: async (k, v) => (await gate, realFrom(table).select().eq(k, v)) }) };
+        };
+        try {
+            const sync = engine.runSyncCycle(SESSION);
+            await flush();
+            await habits.toggleHabitForDate('2026-11-24', 'workout');
+            await flush();
+            release();
+            await sync;
+            expect(await habits.getHabitSelectionsForDate('2026-11-24')).toContain('workout');
+        } finally {
+            mockCloud.client.from = realFrom;
+        }
+    });
+
+    // Outbox order: the bridge awaits a session lookup before enqueueing, so a later write can
+    // enter the outbox first. The outbox keeps only the last-enqueued snapshot of each kind, so the
+    // older snapshot replaces the newer one.
+    it.failing('the outbox keeps the newest goals snapshot when session lookups finish out of order', async () => {
+        const cache = require('../auth/authSessionCache');
+        cache.resetAuthSessionCacheForTests();
+        const auth = require('../auth/authService');
+        const delays = [40, 5];
+        auth.restoreAuthSession.mockImplementation(() => new Promise((r) => setTimeout(() => r(SESSION), delays.shift() ?? 0)));
+        bridge.notifyGoalsChanged({ goalsById: { g1: { id: 'g1', title: 'older' } } });
+        bridge.notifyGoalsChanged({ goalsById: { g1: { id: 'g1', title: 'newer' } } });
+        await new Promise((r) => setTimeout(r, 80));
+        const titles = (await outbox.peekOutbox()).map((op) => op.record.goalsById.g1.title);
+        expect(titles).toEqual(['newer']);
+    });
+
+    // Row 33: sign-out clears the outbox and wipes local data with no check for unsynced edits.
+    it('row 33 sign-out discards an edit that never reached the cloud', async () => {
+        await mood.upsertEntry({ date: '2026-11-25', mood: 'B', note: 'offline note' });
+        await flush();
+        expect(await outbox.peekOutbox()).toHaveLength(1);
+        expect(cloudMood('2026-11-25')).toBeUndefined();
+        await engine.onUserSignedOut();
+        await require('../../data/sync/cloudLogout').clearLocalUserDataOnLogout();
+        expect(await outbox.peekOutbox()).toHaveLength(0);
+        expect(await mood.getEntry('2026-11-25')).toBeFalsy();
+        expect(cloudMood('2026-11-25')).toBeUndefined();
+    });
+
+    // Q1 + row 33 as a user sees it: an entry edited online after sign-in, then sign out and back in.
+    it.failing('an entry edited online survives signing out and back in', async () => {
+        mockCloud.tables.mood_entries = [
+            { user_id: USER.id, date: '2026-11-27', mood: 'C', note: 'at sign-in', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
+        ];
+        await engine.runSyncCycle(SESSION);
+        await saveThenSync(() => mood.upsertEntry({ date: '2026-11-27', mood: 'A', note: 'edited online' }));
+        await engine.onUserSignedOut();
+        await require('../../data/sync/cloudLogout').clearLocalUserDataOnLogout();
+        await engine.runInitialCloudRestore(USER);
+        expect((await mood.getEntry('2026-11-27'))?.note).toBe('edited online');
+    });
+
+    // What leaves the device today: the note text as typed.
+    it('sync uploads the note text as typed', async () => {
+        await outbox.enqueueSyncOperation({
+            kind: 'mood_upsert',
+            entry: { date: '2026-11-26', mood: 'A', note: 'my words', createdAt: 1, updatedAt: 1 },
+        });
+        await require('./cloudPush').pushOutboxToCloud(USER);
+        expect(cloudMood('2026-11-26').note).toBe('my words');
+    });
+});
