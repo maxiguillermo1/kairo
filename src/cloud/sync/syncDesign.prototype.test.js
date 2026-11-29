@@ -114,19 +114,44 @@ describe('sync design observations', () => {
 
     // Q1: outboxReconcile drops a mood op when local.updatedAt >= op.updatedAt. The op *is* the
     // local entry, so they are equal and the op is dropped before the push runs.
-    it.failing('Q1 a new mood entry saved while signed in reaches the cloud', async () => {
+    it('Q1 a new mood entry saved while signed in reaches the cloud', async () => {
         await saveThenSync(() => mood.upsertEntry({ date: '2026-11-21', mood: 'A', note: 'new day' }));
         expect(await outbox.peekOutbox()).toHaveLength(0);
         expect(cloudMood('2026-11-21')?.note).toBe('new day');
     });
 
-    it.failing('Q1 an edit to an already-synced entry reaches the cloud', async () => {
+    it('Q1 an edit to an already-synced entry reaches the cloud', async () => {
         mockCloud.tables.mood_entries = [
             { user_id: USER.id, date: '2026-11-22', mood: 'C', note: 'old', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
         ];
         await saveThenSync(() => mood.upsertEntry({ date: '2026-11-22', mood: 'A', note: 'edited' }));
         expect((await mood.getEntry('2026-11-22')).note).toBe('edited');
         expect(cloudMood('2026-11-22')?.note).toBe('edited');
+    });
+
+    // Row 34 repair: edits dropped before the fix are queued once more on the next sync.
+    it('an edit dropped before the fix reaches the cloud on the next sync', async () => {
+        mockCloud.tables.mood_entries = [
+            { user_id: USER.id, date: '2026-11-19', mood: 'C', note: 'old', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
+        ];
+        await mood.upsertEntry({ date: '2026-11-19', mood: 'A', note: 'dropped edit' });
+        await flush();
+        await outbox.clearOutbox(); // what the old reconcile did to it
+        await engine.runSyncCycle(SESSION);
+        expect(cloudMood('2026-11-19')?.note).toBe('dropped edit');
+    });
+
+    it('the one-time re-queue does not overwrite a newer copy from another device', async () => {
+        await mood.upsertEntry({ date: '2026-11-18', mood: 'C', note: 'this phone' });
+        await flush();
+        await outbox.clearOutbox();
+        const later = (await mood.getEntry('2026-11-18')).updatedAt + 60000;
+        mockCloud.tables.mood_entries = [
+            { user_id: USER.id, date: '2026-11-18', mood: 'A', note: 'other device', created_at_ms: 1, updated_at_ms: later, deleted_at: null },
+        ];
+        await engine.runSyncCycle(SESSION);
+        expect(cloudMood('2026-11-18')?.note).toBe('other device');
+        expect((await mood.getEntry('2026-11-18')).note).toBe('other device');
     });
 
     // Q2: a deleted entry comes back: pull re-adds the cloud row (local has no entry), then
@@ -208,7 +233,7 @@ describe('sync design observations', () => {
     });
 
     // Q1 + row 33 as a user sees it: an entry edited online after sign-in, then sign out and back in.
-    it.failing('an entry edited online survives signing out and back in', async () => {
+    it('an entry edited online survives signing out and back in', async () => {
         mockCloud.tables.mood_entries = [
             { user_id: USER.id, date: '2026-11-27', mood: 'C', note: 'at sign-in', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
         ];

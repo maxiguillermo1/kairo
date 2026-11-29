@@ -47,8 +47,9 @@ describe('syncEngine', () => {
         await runSyncCycle({ user: { id: 'user-1' } });
         expect(pushOutboxToCloud).toHaveBeenCalledTimes(1);
         jest.advanceTimersByTime(15000);
-        await Promise.resolve();
-        await Promise.resolve();
+        // Wait for the retry's second pull rather than counting microtask ticks.
+        for (let i = 0; i < 50 && pullCloudDataToLocal.mock.calls.length < 2; i++)
+            await Promise.resolve();
         expect(restoreAuthSession).toHaveBeenCalledTimes(1);
         expect(pullCloudDataToLocal).toHaveBeenCalledTimes(2);
     });

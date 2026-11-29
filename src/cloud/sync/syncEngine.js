@@ -9,6 +9,7 @@ import { isSupabaseConfigured } from '../supabase/client';
 import { pullCloudDataToLocal } from './cloudPull';
 import { pushOutboxToCloud } from './cloudPush';
 import { reconcileOutboxAfterPull } from './outboxReconcile';
+import { requeueLocalMoodsOnce } from './moodRequeue';
 import { clearOutbox } from './syncOutbox';
 import { setSyncStatus } from './syncStatusStore';
 let cloudPullActive = false;
@@ -54,6 +55,7 @@ export async function runSyncCycle(session) {
     syncInFlight = (async () => {
         setSyncStatus('syncing');
         try {
+            await requeueLocalMoodsOnce(applier);
             await runWithPullGuard(async () => {
                 await pullCloudDataToLocal(session.user, applier);
                 await reconcileOutboxAfterPull(applier);

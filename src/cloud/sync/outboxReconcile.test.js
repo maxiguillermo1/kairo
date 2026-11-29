@@ -46,6 +46,15 @@ describe('outboxReconcile', () => {
         expect(ops).toHaveLength(1);
     });
 
+    // Row 34: the bridge enqueues the stored entry itself, so an unpulled local edit has the same
+    // updatedAt as the op. Equal means nothing newer arrived from the cloud: keep it.
+    it('keeps a mood upsert whose updatedAt equals the local entry', async () => {
+        const entry = { date: '2026-05-01', mood: 'A', note: 'local', createdAt: 1, updatedAt: 600 };
+        await enqueueSyncOperation({ kind: 'mood_upsert', entry });
+        await reconcileOutboxAfterPull({ getLocalMoodEntries: async () => ({ '2026-05-01': { ...entry } }) });
+        expect(await peekOutbox()).toHaveLength(1);
+    });
+
     it('drops mood delete when local entry still exists after merge', async () => {
         await enqueueSyncOperation({ kind: 'mood_delete', date: '2026-05-01' });
         const applier = {

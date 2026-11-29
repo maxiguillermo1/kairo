@@ -8,7 +8,8 @@
 import { peekOutbox, replaceOutbox } from './syncOutbox';
 
 /**
- * Remove mood outbox operations superseded by the post-pull local mood record.
+ * Remove mood outbox operations superseded by the post-pull local mood record. The bridge queues
+ * the stored entry itself, so an equal `updatedAt` is the same edit and must stay queued.
  * @param {import('../../data/sync/cloudPullApplier').CloudPullApplier} applier
  */
 export async function reconcileOutboxAfterPull(applier) {
@@ -19,7 +20,7 @@ export async function reconcileOutboxAfterPull(applier) {
     const filtered = outbox.filter((op) => {
         if (op.kind === 'mood_upsert') {
             const local = localMoods[op.entry.date];
-            if (local && local.updatedAt >= op.entry.updatedAt) {
+            if (local && local.updatedAt > op.entry.updatedAt) {
                 return false;
             }
             return true;

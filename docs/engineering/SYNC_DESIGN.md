@@ -1,6 +1,6 @@
 # Sync design, November 2026
 
-**Status:** proposal. No sync behavior has changed. Implementation waits for the decisions at the end.
+**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Step 1 (row 34) has landed.
 **Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
 **Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).
 
@@ -99,7 +99,7 @@ Today, over TLS to Supabase Postgres, with row-level security on every table res
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.
 
-1. Row 34 minimal fix (`>=` to `>`), so mood edits upload again. Prototype Q1 passes.
+1. **Done.** Row 34 minimal fix (`>=` to `>`), so mood edits upload again. Prototype Q1 passes. Each device also re-queues its local mood entries once (`moodRequeue.js`), so edits dropped since `9d576d7` reach the cloud. Moods only: habits and goals still push as delete-all snapshots (row 11).
 2. Row 33, revoked branch: `SIGNED_OUT` that the user didn't ask for no longer wipes. This needs the link state (§1).
 3. Row 33, user branch: check pending edits before signing out, and change the alert copy (D2).
 4. Row 35: local tombstones.
@@ -109,7 +109,16 @@ Each step is one commit with its failing test first. The prototype's `it.failing
 
 Steps 1 and 2 are the most urgent if production builds have sync on. Until then, every mood edit since sign-in exists only on the device, and a password change wipes that device.
 
-## Decisions for you
+## Decisions
+
+Settled by the owner on 2026-11-28:
+- **D1:** option B. Notes stay on the device unless the user turns on "Sync journal notes", and the copy says plainly what syncs.
+- **D2, D4:** as recommended below.
+- **D3:** as recommended, with no default that moves entries into a different account.
+- **D5:** yes.
+- **D6:** still open. It needs an EAS login.
+
+The original proposals:
 
 | # | Decision | My recommendation |
 |---|---|---|

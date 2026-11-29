@@ -28,6 +28,8 @@ It is written as engineering rules for downstream analytics/ML and future export
 - **`kairo.tasks`**: versioned JSON object: `TasksRecord` — normalized local task/reminder metadata, recurrence templates/history, lists/tags, and migration marker.
 - **`kairo.tasks.day.<YYYY-MM-DD>`**: JSON array: `DayTodoItem[]` — hot per-day **Reminders** shard used by Today/Todo day loads and one-day mutations.
 - **`kairo.tasks.dayIndex`**: JSON array: `YYYY-MM-DD[]` — index of day shards for aggregate/debug reads.
+- **`kairo.sync.outbox`**: JSON array of pending cloud sync ops (`src/cloud/sync/syncOutbox.js`). One op per mood date and per snapshot kind. Unreadable values are quarantined to `kairo.sync.outbox.corrupt.<timestamp>`. Cleared on sign-out and Clear All Data.
+- **`kairo.sync.moodRequeue.v1`**: `"1"` | absent. Set after the first sync cycle that queued every local mood entry once more (`src/cloud/sync/moodRequeue.js`), to upload edits the pre-fix reconcile dropped (audit row 34). Not user data; it survives the local wipe, and a later sign-in uploads the device through the full snapshot instead.
 - **`kairo.dayTodos`**: legacy JSON object map: `{ [date: "YYYY-MM-DD"]: DayTodoItem[] }`. On first task-store read, valid rows migrate into the task metadata record and day shards once. The legacy key is kept only as a migration source / corrupt quarantine target.
 - **`kairo.goals`**: versioned JSON object: `GoalsRecord` (**on-disk payload `version` 2** today — independent of app semver **0.6.0**) — **legacy import source** after SQLite migration. New writes go to SQLite when `kairo.goals.backend` is `sqlite`.
 - **`kairo.goals.backend`**: `"sqlite"` | absent — set after one-shot import from legacy `kairo.goals` into `goals` + `goal_progress`.
