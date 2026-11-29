@@ -1,0 +1,121 @@
+# Sync design, November 2026
+
+**Status:** proposal. No sync behavior has changed. Implementation waits for the decisions at the end.
+**Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
+**Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).
+
+## What is broken today
+
+Every row below is observed in `src/cloud/sync/syncDesign.prototype.test.js`. That test runs the real storage, sync bridge, outbox, pull, reconcile and push against an in-memory Supabase. A test marked `it.failing` states the behavior this design requires; today's code fails it. Each one was also run as a plain `it` to confirm it fails on the stated assertion, not on a setup error. The Supabase fake is not the real server, and nothing here was run on a device.
+
+| Row | What the user loses | Observed | Cause |
+|---|---|---|---|
+| 34 | **Mood entries saved after sign-in never upload.** That covers new days and edits alike. The cloud keeps the copy from sign-in. | A new entry never reaches the cloud, and the outbox is left empty, so the op was dropped, not failed. An edit to a synced entry leaves the cloud on `"old"`. With reconcile stubbed out, both pass. | `outboxReconcile.js` drops a mood op when `local.updatedAt >= op.entry.updatedAt`. The op is the stored entry (`moodStorage.js` passes `next` to the bridge), so the two are equal and every op is dropped. `runSyncCycle` always reconciles before it pushes. Only the full snapshot at sign-in skips reconcile. |
+| 34 + 33 | **Sign out and back in, and every entry edited since sign-in reverts.** | Edit online, sync, sign out, sign in: the entry reads `"at sign-in"`, not `"edited online"`. | Row 34 kept the edit out of the cloud. Then sign-out wiped the device. |
+| 35 | **A deleted entry comes back,** note text included. | Delete a synced entry, sync: the entry with its note is back on the device. | Pull re-adds the cloud row because the device has no entry for that date. Reconcile then drops the delete because the entry exists again. |
+| 33 | **Sign-out discards unsynced edits** without warning. The alert says "Cloud data stays safe". | An unsynced entry is gone from the device, the outbox and the cloud. | `AuthContext` `handleSignedOut` runs `clearOutbox()` and then `resetLocalUserDataCompletely()`, with no check. |
+| 33 | **A revoked login wipes the device too.** | supabase-js 2.105.4 with a stored, expired session. Refresh rejected (400 `refresh_token_not_found`): fires `SIGNED_OUT` and deletes the saved login. Offline: `AuthRetryableFetchError`, login kept, no `SIGNED_OUT`. | `AuthContext` treats `SIGNED_OUT` after a session as a sign-out and wipes. A password change or a revoke from another device does that mid-session. At launch, `hadSessionRef` is false, so no wipe happens then. |
+| 8 | A habit toggled during a pull is lost. | The toggle is gone after the pull finishes. | The bridge skips enqueueing while `isCloudPullActive()`. Pull then replaces all habit selections. |
+| 11 | A failed goals upload leaves the cloud with no goals. | With the insert failing, the cloud `goals` table is empty. | `cloudPush.js` `goals_snapshot` deletes every goal and its progress, then inserts. The deletes' errors aren't checked. `habits_snapshot` does the same. |
+| 36 | An older habits or goals snapshot can replace a newer one in the outbox. | Two goal saves whose session lookups finish out of order: the outbox keeps `older`. | The bridge awaits `restoreAuthSession` and `hasPersistedAuthSession` before it enqueues. The outbox keeps only the last-enqueued snapshot of each kind. |
+
+Rows 3, 4, 6, 7, 14 and 32 were fixed earlier. Row 3 also stopped a push from dropping ops queued during it.
+
+## Design
+
+### 1. One explicit link state
+
+Today the bridge decides whether to queue from a cached session, `restoreAuthSession()` and `hasPersistedAuthSession()`. `AuthContext` separately tracks `hadSessionRef`, `activeUserIdRef` and `restoredUserIdRef`. Neither knows why a session went away.
+
+Replace them with one persisted record, `kairo.sync.link`:
+
+```
+{ state: 'never_linked' }
+{ state: 'linked', userId }
+{ state: 'signing_out', userId }            // user tapped Sign out; cleared when the wipe finishes
+{ state: 'needs_sign_in', userId, since }   // login revoked or expired; device data kept
+```
+
+| Event | From | To |
+|---|---|---|
+| `SIGNED_IN` | `never_linked`, `needs_sign_in` (same user) | `linked` |
+| `SIGNED_IN` as a different user | `needs_sign_in` | Ask first (decision D3) |
+| User taps Sign out, after the check in §4 | `linked` | `signing_out`, then the wipe, then `never_linked` |
+| `SIGNED_OUT` while `signing_out` | `signing_out` | No change; the sign-out flow finishes |
+| `SIGNED_OUT` from anything else (revoked) | `linked` | `needs_sign_in`. No wipe. |
+| Network failure | any | No change |
+
+Rules that follow:
+- **Queue when** the state is `linked` or `needs_sign_in`. That's one synchronous read of an in-memory copy, with no await, so §2 holds. Whether a session exists only decides *when* push runs.
+- **Wipe only** on the `signing_out` path (and Clear All Data).
+- **Show** "Sign in again to keep syncing" in Account while `needs_sign_in`. That is a small UI addition, so it's decision D4.
+
+A new persisted key, so the implementation updates `DATA_CONTRACT.md` in the same change.
+
+### 2. Outbox order fixed at write time
+
+Each op gets a sequence number when the storage write commits, before any await. The bridge appends it to the in-memory outbox synchronously and persists in the background under the existing write lock. Coalescing keeps the op with the highest sequence number, not the last to arrive. That closes row 36. Pushes run in sequence order. A failed op blocks later ops of the same record, not the whole queue.
+
+### 3. Records, not snapshots: rows 8, 11, 34, 35
+
+The root problem is that pull and push move whole collections, and reconcile guesses which side is newer. The proposal is per-record versioning with a local dirty marker.
+
+- **Dirty set.** A record with a queued op is dirty. Pull never overwrites a dirty record. It merges every other record by `updatedAt`, and cloud wins ties only for records that aren't dirty. This replaces `outboxReconcile.js`, which closes row 34, and replaces skipping the enqueue during a pull, which closes row 8.
+- **Local tombstones.** `deleteEntry` keeps `{date, deletedAt}` until the cloud confirms the delete. Pull skips a cloud row whose `updated_at_ms` is older than the tombstone. That closes row 35. `mood_entries.deleted_at` already exists in the cloud.
+- **No delete-all.** Goals use per-goal upserts with `deleted_at` (the column exists). Goal progress and habit selections use per-row upserts and deletes, or else one Postgres function per collection that replaces the rows in a single transaction. Either closes row 11. The function is the smaller change: one migration and one `rpc` call in place of the current delete and insert. It sends the same data to the same server, so it adds no new kind of upload.
+- **Smallest first step for row 34 alone:** change `>=` to `>` in `outboxReconcile.js`. That lets mood edits upload again, but leaves rows 8 and 35. I'd still do it first, because it's a one-character change behind the existing tests and the prototype (see the order below).
+
+Settings, reminders and insights timing stay single-record upserts. They aren't delete-all, and the dirty set covers them.
+
+### 4. Signing out and revoked logins: row 33
+
+- **User taps Sign out.** First, try one push, then count what's still queued. If nothing is pending, wipe as today. If edits are pending, the alert says so and offers Stay signed in (default) or Sign out and delete them. The alert's copy changes either way, because "Cloud data stays safe" says nothing about unsynced edits. That's decision D2.
+- **Login revoked** (`SIGNED_OUT` without the user asking). Keep the device data and the outbox, and go to `needs_sign_in` (§1). Signing back in as the same user pulls, merges and pushes the outbox, with dirty records winning. A different user is decision D3.
+- **Account deletion** keeps today's path: the server deletes cloud rows, then the device wipes. Pending edits don't matter, because the account is being deleted.
+
+### 5. What sync uploads, and the options for journal text
+
+Today, over TLS to Supabase Postgres, with row-level security on every table restricting each row to its owner (`supabase/migrations/20260520100000_kairo_cloud_schema.sql`). Nothing is encrypted on the device first (no encryption code in `src`).
+
+| Table | Contents |
+|---|---|
+| `mood_entries` | date, mood grade, **note text as typed**, timestamps |
+| `goals` | each goal's full payload (title and settings) |
+| `goal_progress` | date, value, **progress note text** |
+| `tasks_records`, `task_day_items` | reminder records, including titles |
+| `habit_selections`, `tracked_habits` | habit ids per day |
+| `app_settings` | the settings object |
+| `insights_reflection_timing` | reflection timing state |
+
+`docs/AGENTS.md` allows raw journal upload only with explicit opt-in. Whether signing in counts is decision D1.
+
+| Option | What changes | Cost | Risk |
+|---|---|---|---|
+| A. Sign-in is the opt-in | Sign-in screen and privacy policy state plainly that notes are stored in Kairo's cloud | Copy only | Weakest privacy story. Anyone with database access can read notes. |
+| B. Notes stay on device by default | A "Sync journal notes" switch, off by default. Off means `note` uploads as `''` and pull keeps the local note. | Small: one setting, push and pull filters | Reinstalling without the switch on loses notes. Copy has to say so. |
+| C. End-to-end encrypt notes | Notes are encrypted on device with a key held in the iCloud Keychain, or derived from a passphrase | Large: key management, recovery, migrating existing rows | Losing the key loses the notes. Needs its own design and review. |
+
+## Order of work after the decisions
+
+Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.
+
+1. Row 34 minimal fix (`>=` to `>`), so mood edits upload again. Prototype Q1 passes.
+2. Row 33, revoked branch: `SIGNED_OUT` that the user didn't ask for no longer wipes. This needs the link state (§1).
+3. Row 33, user branch: check pending edits before signing out, and change the alert copy (D2).
+4. Row 35: local tombstones.
+5. Row 36: sequence numbers at write time.
+6. Rows 8 and 11: dirty set in pull, then the transactional replace (or per-row ops) in push. Remove `outboxReconcile.js`.
+7. D1: whichever option is chosen.
+
+Steps 1 and 2 are the most urgent if production builds have sync on. Until then, every mood edit since sign-in exists only on the device, and a password change wipes that device.
+
+## Decisions for you
+
+| # | Decision | My recommendation |
+|---|---|---|
+| D1 | Does signing in count as opting in to uploading note text? | **B: notes stay on the device unless the user turns on "Sync journal notes".** It matches AGENTS.md without new crypto. Revisit C if people ask for note backup. |
+| D2 | What happens when the user signs out with unsynced edits? | **Try one push. If edits are still pending, say how many and default to Stay signed in.** Replace "Cloud data stays safe" with copy that's true. |
+| D3 | A different account signs in on a device that's waiting for the previous user to sign in again | **Ask: keep this device's entries in the new account, or delete them first.** Never merge silently. |
+| D4 | Show a "Sign in again to keep syncing" notice in Account when the login is revoked | **Yes, in Account only.** No modal, no badge. |
+| D5 | Ship step 1 (`>=` to `>`) before the rest of the design | **Yes.** It's one character, it makes edits upload again, and the prototype already covers it. |
+| D6 | Do production builds enable sync? | Unknown until EAS is checked. If they don't, all of this can wait for the design to be finished. |
