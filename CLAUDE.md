@@ -72,7 +72,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - `InteractionManager` is deprecated and already a stub in React Native 0.81.5: `runAfterInteractions` runs on the next `setImmediate` and does not wait for animations or touches (`src/system/interactionManagerPlatform.test.js`). Add no new call sites and don't rely on it to protect transitions. To run work after layout, use `afterNextFrame` from `src/utils`. Add no synchronous work to calendar or journal scroll handlers.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.
-- No new network calls without a privacy review. Never upload raw journal text.
+- No new network calls without a privacy review. No raw journal upload without explicit opt-in (`docs/AGENTS.md`). Sync uploads note text unencrypted today (`src/cloud/sync/cloudPush.js`); whether signing in counts as that opt-in is an open product decision. Don't widen what sync uploads until it's settled.
 
 ## Done means
 
