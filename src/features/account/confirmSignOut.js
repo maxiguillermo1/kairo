@@ -13,15 +13,20 @@ function runSignOut(signOutUser) {
 }
 
 /**
- * @param {{ prepareSignOut: () => Promise<{ pending: number }>, signOutUser: () => Promise<void>, onConfirm?: () => void }} auth
+ * @param {{ prepareSignOut: () => Promise<{ pending: number }>, signOutUser: () => Promise<void>, onConfirm?: () => void, onCheckingChange?: (checking: boolean) => void }} auth
+ *   `onCheckingChange` drives the Sign out row's spinner while the upload attempt runs.
  */
-export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm }) {
+export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm, onCheckingChange }) {
     let pending;
+    onCheckingChange?.(true);
     try {
         ({ pending } = await prepareSignOut());
     }
     catch {
-        pending = null; // unknown: warn as if edits were pending
+        pending = null; // failed or timed out: warn as if edits were pending
+    }
+    finally {
+        onCheckingChange?.(false);
     }
     const confirm = () => {
         onConfirm?.();

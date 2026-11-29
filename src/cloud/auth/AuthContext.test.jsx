@@ -193,6 +193,26 @@ describe('D2: before the user signs out', () => {
     });
 });
 
+describe('D2: a pre-sign-out upload that never finishes', () => {
+    it('gives up after 10 seconds, not before', async () => {
+        await mount();
+        await emit('INITIAL_SESSION', A);
+        engine.runSyncCycle.mockImplementation(() => new Promise(() => undefined));
+        jest.useFakeTimers();
+        try {
+            let settled;
+            ctx.prepareSignOut().then((r) => { settled = { r }; }, (e) => { settled = { e }; });
+            await act(async () => { await jest.advanceTimersByTimeAsync(9999); });
+            expect(settled).toBeUndefined();
+            await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+            expect(settled.e?.message).toMatch(/timed out/);
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+});
+
 describe('user-initiated sign-out and account deletion still wipe', () => {
     it('Sign out wipes the device and unlinks it', async () => {
         await mount();

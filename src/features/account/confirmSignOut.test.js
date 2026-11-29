@@ -53,6 +53,22 @@ describe('confirmSignOut', () => {
         expect(Alert.alert.mock.calls[0][0]).toBe('Changes not backed up');
     });
 
+    it('reports progress while the check runs, and clears it however the check ends', async () => {
+        const busy = [];
+        let finish;
+        const done = confirmSignOut({
+            prepareSignOut: () => new Promise((_, reject) => { finish = reject; }),
+            signOutUser,
+            onCheckingChange: (v) => busy.push(v),
+        });
+        expect(busy).toEqual([true]);
+        expect(Alert.alert).not.toHaveBeenCalled();
+        finish(new Error('Sign-out check timed out'));
+        await done;
+        expect(busy).toEqual([true, false]);
+        expect(Alert.alert.mock.calls[0][0]).toBe('Changes not backed up');
+    });
+
     it('reports a failed sign-out', async () => {
         signOutUser.mockRejectedValueOnce(new Error('x'));
         await confirmSignOut({ prepareSignOut: async () => ({ pending: 0 }), signOutUser });

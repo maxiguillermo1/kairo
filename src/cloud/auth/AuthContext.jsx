@@ -21,6 +21,15 @@ import { setSyncStatus } from '../sync/syncStatusStore';
 import { getSettings, peekSettingsCache, setLocalOnlyMode } from '../../data/storage/settingsStorage';
 import { primeAppStorage } from '../../storage/prime';
 const AuthContext = createContext(null);
+/** iOS waits up to 60 s per request; the user tapping Sign out should wait at most this long. */
+const SIGN_OUT_SYNC_TIMEOUT_MS = 10000;
+function withTimeout(promise, ms, message) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 async function handleFreshSignIn(session) {
     await runFreshSignInFlow(session);
 }
@@ -223,11 +232,11 @@ export function AuthProvider({ children }) {
     const signUpEmail = useCallback(async (email, password) => signUpWithEmail(email, password), []);
     const signInApple = useCallback(async () => signInWithApple(), []);
     const signInGoogle = useCallback(async () => signInWithGoogle(), []);
-    /** Decision D2: one upload attempt, then how many queued changes signing out would delete. */
+    /** Decision D2: one upload attempt (at most 10 s), then how many queued changes signing out would delete. */
     const prepareSignOut = useCallback(async () => {
         const session = sessionRef.current;
         if (session)
-            await runSyncCycle(session);
+            await withTimeout(runSyncCycle(session), SIGN_OUT_SYNC_TIMEOUT_MS, 'Sign-out check timed out');
         return { pending: (await peekOutbox()).length };
     }, []);
     /** User sign-out and account deletion are the only paths that wipe the device. */
