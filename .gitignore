@@ -3,9 +3,8 @@
 .metro-cache/
 dist/
 web-build/
-.tmp-expo-export/
-.tmp-expo-export-all/
-.tmp-metro-alias-check/
+# Scratch output from export and alias checks
+.tmp-*/
 
 # Node
 node_modules/
