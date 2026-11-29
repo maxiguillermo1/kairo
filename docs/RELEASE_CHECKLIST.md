@@ -26,7 +26,6 @@ Latest foundation-hardening run:
 | Gate | Result |
 |------|--------|
 | `npm run validate:ios-release` | Passed |
-| `npm run typecheck` | Passed |
 | `npm run lint` | Passed |
 | `npm test` | Run in CI; see Jest summary (includes a11y-focused component tests). |
 | `npm run test:storage-stress` | Passed (`5` suites, `39` tests) |

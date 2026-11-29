@@ -8,7 +8,6 @@ Run from the repo root:
 
 | Command | Result | Notes |
 |---------|--------|-------|
-| `npm run typecheck` | Passed | Strict TypeScript compile check. |
 | `npm run lint` | Passed | ESLint production guardrails, including local-day key rule. |
 | `npm test` | Passed | Includes persistence, calendar/date, extension registry, storage corruption, and utility coverage. |
 | `npm run test:storage-stress` | Passed | Included in release gates; mood/day Reminder/task/goals/persistence stress and corruption coverage. |

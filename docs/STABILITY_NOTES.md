@@ -66,5 +66,5 @@ Companion to **storage corruption** docs (`src/data/DATA_CONTRACT.md`) and **per
 ## Verification
 
 ```bash
-npm run lint && npm run typecheck && npm test && npm run export:bundles-check
+npm run lint && npm test && npm run export:bundles-check
 ```

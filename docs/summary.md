@@ -624,7 +624,7 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 - **`expo-notifications`** (or similar) for firing at **`reminderMinutes`**.
 
 #### Quick validation
-- `npm run lint && npm run typecheck && npm test`
+- `npm run lint && npm test`
 
 ---
 
@@ -656,7 +656,7 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 - Final **marketing** icons/splash; **EAS project** link; **web** as primary surface; full **npm audit** cleanup for **jest-expo / Metro** transitives.
 
 #### Quick validation checklist
-- `npm run lint`, `npm run typecheck`, `npm test`, `npm run doctor`, `npm run export:bundles-check`
+- `npm run lint`, `npm test`, `npm run doctor`, `npm run export:bundles-check`
 
 ---
 

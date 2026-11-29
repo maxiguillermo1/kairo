@@ -10,7 +10,6 @@ Thanks for helping improve Kairo. This project values **small, reviewable change
 2. Run the gates that match your change:
 
    ```bash
-   npm run typecheck
    npm run lint
    npm test
    ```

@@ -50,7 +50,6 @@ npm run validate:release
 
 This release command includes:
 
-- `npm run typecheck`
 - `npm run lint`
 - `npm test`
 - `npm run test:storage-stress`

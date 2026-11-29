@@ -47,7 +47,7 @@ Living document for **measurable, behavior-preserving** optimizations. Pair with
 ### How to verify
 
 ```bash
-npm run lint && npm run typecheck && npm test && npm run export:bundles-check
+npm run lint && npm test && npm run export:bundles-check
 ```
 
 On device, smoke: cold launch → Calendar scroll → day tap → Today save → Journal scroll with a large history.

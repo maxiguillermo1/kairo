@@ -180,16 +180,15 @@ Summary: [SECURITY.md](SECURITY.md) · Checklist: [docs/SECURITY_CHECKLIST.md](d
 
 | Gate | Command | When |
 |------|---------|------|
-| Standard | `npm run validate` | Most PRs (typecheck + lint + test) |
+| Standard | `npm run validate` | Most PRs (lint + agent docs + test) |
 | Storage stress | `npm run test:storage-stress` | Persistence / schema changes |
 | Release | `npm run validate:release` | CI, Metro/Babel/config/EAS changes |
 | iOS release | `npm run validate:ios-release` | App Store candidate |
 | Bundle check | `npm run export:ios-check` | Fast iOS-only export smoke |
-| Circular deps | `npm run check:circular-deps` | Included in release gates |
 | Secrets | `npm run check:secrets` | Included in release gates |
 | Expo Doctor | `npm run doctor` | Native dependency health |
 
-CI (`.github/workflows/ci.yml`): `validate:release` on push/PR to `main`.
+CI (`.github/workflows/ci.yml`): `validate:ci` on push/PR to `main`.
 
 ---
 

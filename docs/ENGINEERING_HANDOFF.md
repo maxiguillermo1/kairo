@@ -2,7 +2,7 @@
 
 **Full product vision, UX rules, and agent constitution:** [`AGENTS.md`](./AGENTS.md) — read that for *what Kairo is*, Today vs extensions hierarchy, Goals/Reminders philosophy, and non-negotiables.
 
-**Kairo v0.6 (0.6.0)** — See **`docs/CHANGELOG.md`** for the maturity model, UI consolidation (**`MoodEntryFields`**), tab bar polish, **`src/constants/`** release metadata, **`npm run typecheck`**, **`export:bundles-check`** in CI, calendar **`fetchMoodCalendarSnapshot`**, **`AppErrorBoundary`**, and **`eas.json`**. Settings **Appearance** (Auto/Light/Dark + Solid/Gradient) unchanged.
+**Kairo v0.6 (0.6.0)** — See **`docs/CHANGELOG.md`** for the maturity model, UI consolidation (**`MoodEntryFields`**), tab bar polish, **`src/constants/`** release metadata, **`export:bundles-check`** in CI, calendar **`fetchMoodCalendarSnapshot`**, **`AppErrorBoundary`**, and **`eas.json`**. Settings **Appearance** (Auto/Light/Dark + Solid/Gradient) unchanged.
 
 Goal: a new engineer can ship safely in ~10 minutes.
 
@@ -103,7 +103,6 @@ globalThis.KairoDebug.setChaos({ enabled: true, seed: 1, failNext: { getItem: 1 
 ### Quality gates
 
 ```bash
-npm run typecheck
 npm run lint
 npm test
 npm run validate:ios-release   # fastest App Store/iOS readiness gate

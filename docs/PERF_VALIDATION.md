@@ -27,7 +27,6 @@ Use this checklist after any performance-only change (including library swaps).
 
 ```bash
 npm run lint
-npm run typecheck
 npm test
 ```
 

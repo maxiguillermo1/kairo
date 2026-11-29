@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Fails when agent instruction files name an npm script or a repo path that does not exist.
+ * Fails when a doc names an npm script that does not exist, or an agent instruction file names a
+ * repo path that does not exist.
  * Agents follow these files literally, so a stale command or path sends them the wrong way
  * (the TypeScript-to-JavaScript migration left `npm run typecheck` and many `.ts` paths behind).
  */
@@ -16,7 +17,7 @@ const listDir = (dir, ext) =>
     ? fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith(ext)).map((f) => path.join(dir, f))
     : [];
 
-const docs = [
+const agentDocs = [
   'CLAUDE.md',
   'docs/AGENTS.md',
   ...listDir('.cursor/rules', '.mdc'),
@@ -28,6 +29,14 @@ const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--excl
   .split('\n')
   .filter(Boolean);
 const basenames = new Set(tracked.map((f) => path.basename(f)));
+
+// Dated records describe the repo as it was, so they keep the commands and paths they recorded.
+const HISTORICAL = new Set(['CHANGELOG.md', 'docs/CHANGELOG.md', 'docs/engineering/AUDIT_2026-11.md']);
+const allDocs = tracked.filter(
+  (f) => /\.mdc?$/.test(f) && !f.startsWith('node_modules/') && !HISTORICAL.has(f) && fs.existsSync(path.join(root, f)),
+);
+const docs = [...new Set([...agentDocs, ...allDocs])];
+const checksPaths = new Set(agentDocs);
 
 const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.cjs', '.json', '/index.js'];
 const PATH_PREFIX = /^(?:\.\.?\/)*(?:src|scripts|docs|supabase|assets|\.claude|\.cursor|\.github|\.hermes)\//;
@@ -51,6 +60,7 @@ for (const doc of docs) {
       if (!scripts.has(name)) problems.push(`${where}  unknown npm script: npm run ${name}`);
     }
     if (/\bnpm test\b/.test(line) && !scripts.has('test')) problems.push(`${where}  unknown npm script: npm test`);
+    if (!checksPaths.has(doc)) return;
 
     const tokens = [
       ...[...line.matchAll(/`([^`]+)`/g)].flatMap((m) => m[1].trim().split(/\s+/)),
@@ -89,7 +99,7 @@ fs.readFileSync(path.join(root, CONTRACT), 'utf8').split('\n').forEach((line, i)
 });
 
 if (problems.length) {
-  console.error(`check-agent-docs: ${problems.length} stale reference(s) in ${[...docs, CONTRACT].join(', ')}\n`);
+  console.error(`check-agent-docs: ${problems.length} stale reference(s) across ${docs.length} docs and ${CONTRACT}\n`);
   console.error(problems.join('\n'));
   process.exit(1);
 }
