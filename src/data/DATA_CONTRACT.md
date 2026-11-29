@@ -23,7 +23,7 @@ It is written as engineering rules for downstream analytics/ML and future export
   - **`selections`** is the **only** source of truth for which habits are “on” for each local calendar day. Keys must pass `isValidISODateKey`; each array is **deduplicated** and stored in **stable catalog order** (`HABIT_IDS`).
   - **`toggleTotals`** is **deprecated** (compatibility only). It is always **`{}`** on read/write and must **never** be used for UI counts or analytics. **Marked-day totals** on the Habits screen are **derived** from `selections` only (count distinct dates per habit). Today/journal habit **extensions intentionally do not** load or display those counts.
   - Legacy **`v: 2`** payloads (with `onCounts`) and unknown future **`v`** values with a recoverable `selections` object forward-migrate to canonical **`v: 3`** on read when persistence is writable.
-- **Goals engine rules** (unchanged): **`goalsById[*].history`** is the **source of truth** for progress; `progress.currentValue` is **derived** on read/write via `canonicalizeGoalModel` (`src/lib/goals/goalMath.ts`). Same local calendar day keeps **one** history row (replace semantics; latest `createdAt` wins when merging duplicates). See `docs/AGENTS.md` § Goals and `docs/GOALS_ENGINE.md`.
+- **Goals engine rules** (unchanged): **`goalsById[*].history`** is the **source of truth** for progress; `progress.currentValue` is **derived** on read/write via `canonicalizeGoalModel` (`src/lib/goals/goalMath.js`). Same local calendar day keeps **one** history row (replace semantics; latest `createdAt` wins when merging duplicates). See `docs/AGENTS.md` § Goals and `docs/GOALS_ENGINE.md`.
 - **`kairo.trackedHabits`**: JSON array of `HabitId` — which habits are tracked in the UI strip (see `habitTrackingStorage`).
 - **`kairo.tasks`**: versioned JSON object: `TasksRecord` — normalized local task/reminder metadata, recurrence templates/history, lists/tags, and migration marker.
 - **`kairo.tasks.day.<YYYY-MM-DD>`**: JSON array: `DayTodoItem[]` — hot per-day **Reminders** shard used by Today/Todo day loads and one-day mutations.
@@ -45,7 +45,7 @@ If a stored value cannot be parsed/validated, Kairo will:
 
 ### User export / import (Settings)
 
-Settings → **Export My Data** / **Import Data** uses the in-code envelope **`kairo.localExport.v1`** (`src/data/persistence/localExport/kairoLocalExport.ts`): `formatRevision`, `exportedAtMs`, `schemaMetaRaw`, and `kv` (raw `kairo.*` strings). Export merges SQLite snapshots for mood entries, habit selections, and goals into `kv`. Import restores AsyncStorage then re-imports SQLite domains. Repository: `userDataExportRepository`.
+Settings → **Export My Data** / **Import Data** uses the in-code envelope **`kairo.localExport.v1`** (`src/data/persistence/localExport/kairoLocalExport.js`): `formatRevision`, `exportedAtMs`, `schemaMetaRaw`, and `kv` (raw `kairo.*` strings). Export merges SQLite snapshots for mood entries, habit selections, and goals into `kv`. Import restores AsyncStorage then re-imports SQLite domains. Repository: `userDataExportRepository`.
 
 ### Persistence invariants (required)
 
@@ -72,7 +72,7 @@ File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_versio
 
 ### Calendar loading API (no extra keys)
 
-- **`fetchMoodCalendarSnapshot()`** (`src/data/storage/calendarSnapshot.ts`) reads **`kairo.entries`** (via **`getCalendarEntriesByMonthIndexSnapshot()`** — stable month-map references, no full-record clone on the calendar hot path) and **`kairo.settings`** in one parallel pass. Overlapping inflight reads are **coalesced** (rapid tab switches). Used by **`CalendarScreen`** and **`CalendarView`**. Does **not** introduce new persisted keys.
+- **`fetchMoodCalendarSnapshot()`** (`src/data/storage/calendarSnapshot.js`) reads **`kairo.entries`** (via **`getCalendarEntriesByMonthIndexSnapshot()`** — stable month-map references, no full-record clone on the calendar hot path) and **`kairo.settings`** in one parallel pass. Overlapping inflight reads are **coalesced** (rapid tab switches). Used by **`CalendarScreen`** and **`CalendarView`**. Does **not** introduce new persisted keys.
 
 ### Mood / journal read APIs (copy semantics)
 
@@ -139,8 +139,8 @@ interface AppSettings {
 
 - **`appearance`**: drives **`AppThemeProvider`** resolution with the OS scheme when `system`.
 - **`calendarMoodStyle`**: full-color day fill vs dot under the day number in **`MonthGrid`**.
-- **`moodGradeColorStyle`**: **`solid`** uses **`mood`** only; **`gradient`** uses **`mood`**, **`moodGradientMid`**, and **`moodBloomAccent`** (**`#FFB7E5`** at 100%) per grade on a **135°** (`TL→BR`) `LinearGradient` — see `moodGradeBloom.ts` (meaning/order of grades unchanged).
-- **`habitsEnabled`**: when true, Today shows habit chips; selections persist per day under **`kairo.habitSelections`**. Source of truth: `src/types/settings.types.ts` + `src/lib/constants/habitsCatalog.ts` (habit ids).
+- **`moodGradeColorStyle`**: **`solid`** uses **`mood`** only; **`gradient`** uses **`mood`**, **`moodGradientMid`**, and **`moodBloomAccent`** (**`#FFB7E5`** at 100%) per grade on a **135°** (`TL→BR`) `LinearGradient` — see `moodGradeBloom.js` (meaning/order of grades unchanged).
+- **`habitsEnabled`**: when true, Today shows habit chips; selections persist per day under **`kairo.habitSelections`**. Source of truth: `src/types/settings.types.js` + `src/lib/constants/habitsCatalog.js` (habit ids).
 - **`todayGoalsEnabled`**: when true, Today shows compact active-goal previews from **`kairo.goals`**.
 - **`todayTodoEnabled`**: when true, Today shows **Reminders** with day-filtered tasks from **`kairo.tasks`**.
 - **`todayExtensionsOrder`**: visual stack order for visible Today extension slots; enabling a toggle moves that slot to the bottom.

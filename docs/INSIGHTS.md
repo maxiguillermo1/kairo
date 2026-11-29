@@ -19,9 +19,9 @@
 
 ## What this is
 
-- A **read-only reflection pipeline** that composes existing stores into **`InsightBundle`** objects (`src/types/insights.types.ts`) whose `insights` array is **`QualifiedInsight[]`** (artifact + **confidence**, **topicId**, **signalScore**).
+- A **read-only reflection pipeline** that composes existing stores into **`InsightBundle`** objects (`src/types/insights.types.js`) whose `insights` array is **`QualifiedInsight[]`** (artifact + **confidence**, **topicId**, **signalScore**).
 - A **signal quality pass** (`signalQualityEngine`) that dedupes overlapping observations (e.g. full mood week vs. mood streak), drops weak habit correlations when richer signals exist, and **caps** how many body insights appear before the closing reflective prompt.
-- A **presentation timing** pass (`reflectionTiming` + `insightsReflectionStateStorage`) that applies **per-topic cooldowns** so the app does not nag-repeat the same observation. Cooldowns are **transparent constants** in `reflectionTiming.ts`, not learned black-box weights.
+- A **presentation timing** pass (`reflectionTiming` + `insightsReflectionStateStorage`) that applies **per-topic cooldowns** so the app does not nag-repeat the same observation. Cooldowns are **transparent constants** in `reflectionTiming.js`, not learned black-box weights.
 
 ## What this is not
 
@@ -33,18 +33,18 @@
 
 | Layer | Path | Role |
 |-------|------|------|
-| **Repository façade** | `src/data/repositories/insightsRepository.ts` | `getWeeklyInsightBundle`, `getMonthlyInsightBundle`, `recordSurfacedInsightTopics`; composes **`getDayActivityRange`** + **`goalsRepository.getGoals()`** → engine → qualify → optional cooldown filter. Options: `applyTimingPolicy`, `nowMs` (tests). |
-| **Reflection engine** | `src/lib/insights/reflectionEngine.ts` | Raw **`InsightArtifact[]`** — stable ids, gentle rules (tentative vs. soft habit copy by co-day count; journal notes threshold 5+). |
-| **Journey signal** | `src/lib/insights/journeySignals.ts` | Optional long-arc goal observation from merged **history dates** only (`spanDays`). |
-| **Signal quality** | `src/lib/insights/signalQualityEngine.ts` | **Confidence** (`low` \| `medium` \| `high`), **topicId**, **signalScore**; dedupe, low-value suppression, sort, cap. |
-| **Semantic topics** | `src/lib/insights/insightTopics.ts` | Maps artifacts → **topicId** (dedupe + cooldown keys). |
-| **Timing** | `src/lib/insights/reflectionTiming.ts` | `filterInsightsByCooldowns`, `timingStateAfterRecording` — pure rules + ms constants. |
-| **Timing persistence** | `src/data/storage/insightsReflectionStateStorage.ts` | Key **`kairo.insights.reflectionTiming`**: `{ schemaVersion: 1, topicLastSurfacedAtMs }`. |
-| **Summary metrics** | `src/lib/insights/summaryGenerators.ts` | `buildPeriodMetrics` — transparent aggregates. |
-| **Trends** | `src/lib/insights/trendCalculators.ts` | Streak / density helpers. |
-| **Mood ordering** | `src/lib/insights/moodOrdinal.ts` | Grade ordering for soft correlations. |
-| **Period windows** | `src/lib/insights/periodBounds.ts` | Local `YYYY-MM-DD` arithmetic (**no UTC slice**). |
-| **Copy templates** | `src/lib/insights/insightCatalog.ts` | Default English strings — **UI should i18n `messageKey` + `params`**. |
+| **Repository façade** | `src/data/repositories/insightsRepository.js` | `getWeeklyInsightBundle`, `getMonthlyInsightBundle`, `recordSurfacedInsightTopics`; composes **`getDayActivityRange`** + **`goalsRepository.getGoals()`** → engine → qualify → optional cooldown filter. Options: `applyTimingPolicy`, `nowMs` (tests). |
+| **Reflection engine** | `src/lib/insights/reflectionEngine.js` | Raw **`InsightArtifact[]`** — stable ids, gentle rules (tentative vs. soft habit copy by co-day count; journal notes threshold 5+). |
+| **Journey signal** | `src/lib/insights/journeySignals.js` | Optional long-arc goal observation from merged **history dates** only (`spanDays`). |
+| **Signal quality** | `src/lib/insights/signalQualityEngine.js` | **Confidence** (`low` \| `medium` \| `high`), **topicId**, **signalScore**; dedupe, low-value suppression, sort, cap. |
+| **Semantic topics** | `src/lib/insights/insightTopics.js` | Maps artifacts → **topicId** (dedupe + cooldown keys). |
+| **Timing** | `src/lib/insights/reflectionTiming.js` | `filterInsightsByCooldowns`, `timingStateAfterRecording` — pure rules + ms constants. |
+| **Timing persistence** | `src/data/storage/insightsReflectionStateStorage.js` | Key **`kairo.insights.reflectionTiming`**: `{ schemaVersion: 1, topicLastSurfacedAtMs }`. |
+| **Summary metrics** | `src/lib/insights/summaryGenerators.js` | `buildPeriodMetrics` — transparent aggregates. |
+| **Trends** | `src/lib/insights/trendCalculators.js` | Streak / density helpers. |
+| **Mood ordering** | `src/lib/insights/moodOrdinal.js` | Grade ordering for soft correlations. |
+| **Period windows** | `src/lib/insights/periodBounds.js` | Local `YYYY-MM-DD` arithmetic (**no UTC slice**). |
+| **Copy templates** | `src/lib/insights/insightCatalog.js` | Default English strings — **UI should i18n `messageKey` + `params`**. |
 
 ## Confidence system
 
@@ -57,7 +57,7 @@
 - **Continuity dedupe:** if both “full mood week” and “mood streak” apply, the **full week** card wins (richer, less repetitive).
 - **Topic dedupe:** same `topicId` keeps the highest **signalScore** (then confidence, then engine priority).
 - **Caps:** week defaults to **four** body insights + **one** closing prompt; month allows **five** body + prompt.
-- **Reflective snippets** — expanded pool in `insightCatalog.ts`; selection remains **deterministic** from period anchor (not random per tap).
+- **Reflective snippets** — expanded pool in `insightCatalog.js`; selection remains **deterministic** from period anchor (not random per tap).
 
 ## Reflection timing (cooldowns)
 

@@ -2,7 +2,7 @@
 
 Route-level screens live under **`src/features/<area>/screens/`**.
 
-**Public entry:** import screens from **`src/screens`** (barrel `index.ts`) or **`@features/...`** / **`../screens`** from navigation — all resolve to the same implementations.
+**Public entry:** import screens from **`src/screens`** (barrel `index.js`) or **`@features/...`** / **`../screens`** from navigation — all resolve to the same implementations.
 
 | Area | Folder |
 |------|--------|

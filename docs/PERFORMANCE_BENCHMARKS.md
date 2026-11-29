@@ -99,7 +99,7 @@ SQLite/sharding trigger points for the next phase:
 
 ## Future Recommendations
 
-- Before the next scaling phase, add a repeatable on-device stress harness for synthetic multi-year data, app relaunch loops, background/foreground cycles, and extension toggling. **Jest baseline:** `src/qa/entriesScaleHarness.test.ts` (1k / 5k / 10k cold-load tiers; soft budgets documented below).
+- Before the next scaling phase, add a repeatable on-device stress harness for synthetic multi-year data, app relaunch loops, background/foreground cycles, and extension toggling. **Jest baseline:** `src/qa/entriesScaleHarness.test.js` (1k / 5k / 10k cold-load tiers; soft budgets documented below).
 - Introduce persisted key envelopes or per-key schema versions when the first real shape-changing migration appears.
 - Move remaining high-churn domains (habits, goals) to SQLite before adding sync/import features that can multiply local history size.
 
@@ -111,7 +111,7 @@ SQLite/sharding trigger points for the next phase:
 | 5k rows | ≤ 750 ms | Audit trigger per `MOBILE_PRODUCTION_AUDIT.md` |
 | 10k rows | ≤ 1500 ms | Pre-sync/import gate |
 
-Module: `src/qa/entriesScaleHarness.ts`. Physical-device profiling still required for frame pacing — see `RELEASE_CHECKLIST.md`.
+Module: `src/qa/entriesScaleHarness.js`. Physical-device profiling still required for frame pacing — see `RELEASE_CHECKLIST.md`.
 
 ### Physical device profiling procedure
 

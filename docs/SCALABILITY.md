@@ -13,10 +13,10 @@
 
 ## Implemented scale levers (cheat sheet)
 
-- **Reminders day path:** `kairo.tasks.day.<YYYY-MM-DD>` + `kairo.tasks.dayIndex` — touch **one day** at a time for Today/Todo hot paths (`tasksStorage.ts`).
+- **Reminders day path:** `kairo.tasks.day.<YYYY-MM-DD>` + `kairo.tasks.dayIndex` — touch **one day** at a time for Today/Todo hot paths (`tasksStorage.js`).
 - **Task metadata / recurrence:** `kairo.tasks` — bounded recurrence generation (`lastGeneratedDate`, caps in code/tests).
-- **Goals:** single `kairo.goals` record with **history tail cap** and **`getGoalSummaries` / `getTodayGoalSummaries`** for list/Today previews (`goalsStorage.ts`).
-- **Mood entries:** `kairo.entries` + derived session caches — calendar uses **`fetchMoodCalendarSnapshot`** / **`getCalendarEntriesByMonthIndexSnapshot`**; Journal uses **`getJournalEntriesSortedDescSnapshot`**; warm **`upsertEntry`** / **`deleteEntry`** read cache in the write lock without cloning the full record (`moodStorage.ts`).
+- **Goals:** single `kairo.goals` record with **history tail cap** and **`getGoalSummaries` / `getTodayGoalSummaries`** for list/Today previews (`goalsStorage.js`).
+- **Mood entries:** `kairo.entries` + derived session caches — calendar uses **`fetchMoodCalendarSnapshot`** / **`getCalendarEntriesByMonthIndexSnapshot`**; Journal uses **`getJournalEntriesSortedDescSnapshot`**; warm **`upsertEntry`** / **`deleteEntry`** read cache in the write lock without cloning the full record (`moodStorage.js`).
 - **UI state vs disk:** no global store; focus reloads + defensive copies from storage — see [`architecture.md`](./architecture.md).
 
 ## When you change something “big”

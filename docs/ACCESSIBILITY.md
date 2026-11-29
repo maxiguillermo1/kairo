@@ -28,8 +28,8 @@ Kairo **v0.6** accessibility should feel as calm and intentional as the visual p
 
 ## Automated checks (CI)
 
-- Unit tests cover **deterministic** accessibility helpers (`src/system/accessibility.test.ts`) and **MoodPicker** roles/labels (`src/components/mood/MoodPicker.test.tsx`).
-- **Journal** sheet: save is **disabled with VoiceOver state** when no mood is selected (`JournalEditModal.test.tsx`) — matches Today’s guard, prevents silent no-ops on rapid taps.
+- Unit tests cover **deterministic** accessibility helpers (`src/system/accessibility.test.js`) and **MoodPicker** roles/labels (`src/components/mood/MoodPicker.test.jsx`).
+- **Journal** sheet: save is **disabled with VoiceOver state** when no mood is selected (`JournalEditModal.test.jsx`) — matches Today’s guard, prevents silent no-ops on rapid taps.
 - **Floating tab bar** uses shared **`DEFAULT_HIT_SLOP`** (10pt) on each tab control for a larger effective touch target without changing pill layout.
 
 VoiceOver rotor order, live regions on device, and Reduce Motion **across all screens** still require the manual matrix below before App Store submission.

@@ -78,20 +78,20 @@ On **GitHub**, pushes and pull requests to **`main`** run **`npm run validate:re
 ## Layout
 
 - Co-located `*.test.ts` files live next to the modules under test (storage, utils, fault injection, demo seed, etc.).
-- **`jest.setup.ts`**: shared setup (`<rootDir>/jest.setup.ts`).
+- **`jest.setup.js`**: shared setup (`<rootDir>/jest.setup.js`).
 
 ## Scope
 
 Tests focus on:
 
-- Local date helpers and ISO key validation (`src/lib/utils/date.test.ts`).
-- Calendar day-key helpers (`src/lib/utils/dateKeys.test.ts`).
-- Month model + mood mapping (`src/lib/calendar/monthModel.test.ts`).
-- Entry record validation (`src/data/model/entry.test.ts`).
-- Calendar snapshot loader (`src/data/storage/calendarSnapshot.test.ts`).
-- **`src/hooks/useDayTodos.test.tsx`**: `renderHook` (**`@testing-library/react-native`**) + AsyncStorage reset + **`resetDayTodosStorageSessionStateForTests`** — parallel adds, focus gating, serialized mutations.
-- **`src/lib/todos/taskModel.test.ts`**: `nextRecurrenceDate` month-end, daily, weekdays, weekly + `weekdays[]`, biweekly interval.
-- Goals/tasks foundation storage (`src/data/storage/goalsStorage.test.ts`, `src/data/storage/tasksStorage.test.ts`) covers defensive copies, progress/streaks, lightweight summaries, day Reminder shards, bounded recurrence generation, restart duplicate prevention, and legacy day-todo migration.
+- Local date helpers and ISO key validation (`src/lib/utils/date.test.js`).
+- Calendar day-key helpers (`src/lib/utils/dateKeys.test.js`).
+- Month model + mood mapping (`src/lib/calendar/monthModel.test.js`).
+- Entry record validation (`src/data/model/entry.test.js`).
+- Calendar snapshot loader (`src/data/storage/calendarSnapshot.test.js`).
+- **`src/hooks/useDayTodos.test.jsx`**: `renderHook` (**`@testing-library/react-native`**) + AsyncStorage reset + **`resetDayTodosStorageSessionStateForTests`** — parallel adds, focus gating, serialized mutations.
+- **`src/lib/todos/taskModel.test.js`**: `nextRecurrenceDate` month-end, daily, weekdays, weekly + `weekdays[]`, biweekly interval.
+- Goals/tasks foundation storage (`src/data/storage/goalsStorage.test.js`, `src/data/storage/tasksStorage.test.js`) covers defensive copies, progress/streaks, lightweight summaries, day Reminder shards, bounded recurrence generation, restart duplicate prevention, and legacy day-todo migration.
 - Storage parsing, corruption quarantine, write ordering, storage fault injection (`src/data/storage/*.test.ts`).
 - Storage stress: defensive cache copies, warmed derived caches, future-schema write blocking, dense day-todo preservation (`npm run test:storage-stress`).
 - Long-running soak harness (`npm run test:soak`) repeatedly simulates Today, Goals, Reminders/To-Do, Journal, Calendar, Settings, storage reloads, recurrence generation, and data validation while tracking memory, app hot-path timings, validation harness timings, slow calls, and failures in `SOAK_TEST_REPORT.md`.

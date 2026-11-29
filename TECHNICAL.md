@@ -55,8 +55,6 @@ sequenceDiagram
 | **typescript** | ^5.3.0 |
 | **eslint** | ^9.17.0 |
 
-Host baseline (measured): [docs/engineering/TOOLCHAIN_BASELINE.md](docs/engineering/TOOLCHAIN_BASELINE.md).
-
 ---
 
 ## Repository layout
@@ -87,13 +85,13 @@ Mechanical tree: [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md).
 
 | Component | Module | Responsibility |
 |-----------|--------|----------------|
-| App entry | `src/App.tsx` | Gesture handler, safe console, perf probe opt-in |
-| Bootstrap | `src/bootstrap/RootApp.tsx` | Providers, nav container, storage prime |
-| Mood entries | `src/data/storage/moodStorage.ts` | Entries CRUD, session cache, month index |
-| Settings | `src/data/storage/settingsStorage.ts` | Appearance, extensions toggles |
-| Tasks / reminders | `src/data/storage/tasksStorage.ts` | Day shards + metadata |
-| Goals | `src/data/storage/goalsStorage.ts` | Goals blob + milestones |
-| Insights | `src/data/repositories/insightsRepository.ts` | Weekly/monthly reflection bundles |
+| App entry | `src/App.jsx` | Gesture handler, safe console, perf probe opt-in |
+| Bootstrap | `src/bootstrap/RootApp.jsx` | Providers, nav container, storage prime |
+| Mood entries | `src/data/storage/moodStorage.js` | Entries CRUD, session cache, month index |
+| Settings | `src/data/storage/settingsStorage.js` | Appearance, extensions toggles |
+| Tasks / reminders | `src/data/storage/tasksStorage.js` | Day shards + metadata |
+| Goals | `src/data/storage/goalsStorage.js` | Goals blob + milestones |
+| Insights | `src/data/repositories/insightsRepository.js` | Weekly/monthly reflection bundles |
 | Cloud sync | `src/cloud/` | Auth context, outbox, Supabase client |
 | Calendar perf | `src/features/calendar/` | Year pager + month FlashList timeline |
 
@@ -101,14 +99,14 @@ Mechanical tree: [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md).
 
 ## Boot / initialization lifecycle
 
-1. **`App.tsx`** — `react-native-gesture-handler` import, `installSafeConsole()`, optional perf probe.
+1. **`App.js`** → **`src/App.jsx`** — `react-native-gesture-handler` import, `installSafeConsole()`, optional perf probe.
 2. **`RootApp`** — `primeAppStorageCritical()` (migrations, non-blocking), splash prevent auto-hide.
 3. **Providers** — `GestureHandlerRootView` → `SafeAreaProvider` → `AppThemeProvider` → `AuthProvider` → `AppErrorBoundary`.
 4. **`NavigationContainer`** — themed, perf-instrumented; `RootNavigator` mounts tab + stack.
 5. **`warmAppStorageSession()`** — deferred full storage warm after first paint.
 6. **Splash hide** — after navigation ready + minimum display time.
 
-Entry config: `expo/AppEntry.js` → `App.tsx` (see `package.json` `"main"`).
+Entry config: `expo/AppEntry.js` → `App.js` (see `package.json` `"main"`).
 
 ---
 
@@ -148,10 +146,10 @@ Contract: [src/data/DATA_CONTRACT.md](src/data/DATA_CONTRACT.md).
 
 | Source | Purpose |
 |--------|---------|
-| `app.config.ts` | Name, slug, `kairo://` scheme, bundle IDs, `APP_VARIANT` |
+| `app.config.js` | Name, slug, `kairo://` scheme, bundle IDs, `APP_VARIANT` |
 | `eas.json` | EAS profiles: development, preview, production |
 | `.env` | `EXPO_PUBLIC_SUPABASE_*`, legal URLs, perf probe (local only) |
-| `src/constants/app.ts` | `APP_RELEASE_VERSION` (must match package.json) |
+| `src/constants/app.js` | `APP_RELEASE_VERSION` (must match package.json) |
 
 ---
 
@@ -225,7 +223,7 @@ Full guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Performance
 
-Hot paths: calendar month FlashList, year pager, journal sorted list. Budgets and baselines: [docs/engineering/PERFORMANCE_BUDGETS.md](docs/engineering/PERFORMANCE_BUDGETS.md), [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Hot paths: calendar month FlashList, year pager, journal sorted list. Budgets and baselines: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ---
 

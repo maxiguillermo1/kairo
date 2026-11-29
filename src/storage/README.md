@@ -9,6 +9,6 @@ Note:
 - **Mood/journal hot reads:** `getJournalEntriesSortedDescSnapshot` (Journal), `getCalendarEntriesByMonthIndexSnapshot` + `fetchMoodCalendarSnapshot` (calendar). Copy semantics: **`src/data/DATA_CONTRACT.md`** § Mood / journal read APIs.
 - Implementation detail: **`src/data/storage/*`** (validation, quarantine, caches, write locks).
 - Persisted **appearance** (`light` / `dark` / `system`) is consumed on boot by **`AppThemeProvider`** (`docs/DESIGN_SYSTEM.md`).
-- **Schema / migrations** — `ensureLocalPersistenceReady()` (see `src/data/persistence/bootstrap.ts`). Before each version step, **`writePreMigrationBackup`** stores **`kairo.migrationBackup.<k>_to_<k+1>.<ts>`** (`migrationBackup.ts`).
-- **Internal export (no UI)** — `buildKairoLocalExportV1` + validators in `src/data/persistence/localExport/kairoLocalExport.ts` (requires `getAllKeys` on the `KeyValueStore` adapter).
-- **Reminders (per-day list)**: **`kairo.dayTodos`** — **`getDayTodosForDate`**, **`addDayTodo`**, **`setDayTodoDone`**, **`setDayTodoReminder`**, **`deleteDayTodo`**, **`reorderOpenDayTodos`**, **`clearCompletedDayTodos`** (`src/data/storage/dayTodosStorage.ts`; types in **`src/types/todo.types.ts`**).
+- **Schema / migrations** — `ensureLocalPersistenceReady()` (see `src/data/persistence/bootstrap.js`). Before each version step, **`writePreMigrationBackup`** stores **`kairo.migrationBackup.<k>_to_<k+1>.<ts>`** (`migrationBackup.js`).
+- **Internal export (no UI)** — `buildKairoLocalExportV1` + validators in `src/data/persistence/localExport/kairoLocalExport.js` (requires `getAllKeys` on the `KeyValueStore` adapter).
+- **Reminders (per-day list)**: **`kairo.dayTodos`** — **`getDayTodosForDate`**, **`addDayTodo`**, **`setDayTodoDone`**, **`setDayTodoReminder`**, **`deleteDayTodo`**, **`reorderOpenDayTodos`**, **`clearCompletedDayTodos`** (`src/data/storage/dayTodosStorage.js`; types in **`src/types/todo.types.js`**).

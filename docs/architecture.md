@@ -25,17 +25,17 @@ This is the **canonical** architecture doc (everything in **`docs/`**; see [docu
 
 ### Layer model (plain English)
 
-- **Feature screens (`src/features/*/screens/`)**: user intent + orchestration (“what happens when the user taps?”); **`src/screens/index.ts`** re-exports for stable `from '../screens'` imports.
+- **Feature screens (`src/features/*/screens/`)**: user intent + orchestration (“what happens when the user taps?”); **`src/screens/index.js`** re-exports for stable `from '../screens'` imports.
 - **Components (`src/components/`)**: reusable UI (“how it looks / renders”)
 - **Hooks (`src/hooks/`)**: reusable UI wiring (React‑only helpers)
-- **Pure rules** (`src/utils/` and shared **`src/lib/**`** helpers): deterministic utilities (no React, no navigation, no persistence imports). Optional empty **`src/domain/`**, **`src/logic/`**, **`src/insights/`** directories are wired in ESLint for future extraction; today most pure helpers ship under **`src/utils`** / **`src/lib`**.
+- **Pure rules** (`src/utils/` and shared **`src/lib/**`** helpers): deterministic utilities (no React, no navigation, no persistence imports). ESLint also reserves `domain`, `logic` and `insights` folders under `src` for future extraction; today most pure helpers ship under **`src/utils`** / **`src/lib`**.
 - **Storage facade (`src/storage/`)**: the structured persistence API for product code — re-exports **`src/data/repositories`** (implementations in **`src/data/storage/`**)
 - **Repositories (`src/data/repositories/`)**: domain-shaped facades (`entriesRepository`, `settingsRepository`, …) so backends can be swapped later
 - **Storage implementation (`src/data/storage/`)**: AsyncStorage + caching + validation + quarantine + write locks
 - **Security (`src/security/`)**: privacy‑safe logger + redaction + console patch
 - **Perf probes (`src/perf/`)**: dev‑only observability (hitch detector, `perf.report`, list profiler summaries)
 - **Theme/runtime appearance (`src/theme/`)**: `AppThemeProvider`, system palettes, tokens, persisted light/dark preference
-- **Types (`src/types/`)**: shared TypeScript shapes (entries, mood grades, settings)
+- **Types (`src/types/`)**: shared JSDoc shapes (entries, mood grades, settings)
 
 ### State management (today)
 
@@ -49,22 +49,22 @@ There is **no global client store** (no Redux Toolkit / Zustand). State is compo
 
 ### Repo map (“where do I put this?”)
 
-- **Bootstrap**: `src/app/RootApp.tsx` (also: `AppErrorBoundary` child of `AppThemeProvider`)
-- **Navigation**: `src/navigation/` (`RootNavigator.tsx`, `CalendarStack.tsx`, `FloatingTabBar.tsx`)
+- **Bootstrap**: `src/bootstrap/RootApp.jsx` (also: `AppErrorBoundary` child of `AppThemeProvider`)
+- **Navigation**: `src/navigation/` (`RootNavigator.jsx`, `CalendarStack.jsx`, `FloatingTabBar.jsx`)
 - **Calendar hot paths**:
-  - `src/features/calendar/screens/CalendarScreen.tsx` (month timeline)
-  - `src/features/calendar/screens/CalendarView.tsx` (year pager)
-  - `src/components/calendar/MonthGrid.tsx` + `src/components/calendar/monthModel.ts`
-  - Timeline FlashList row-height math: `src/lib/calendar/timeline/estimateTimelineMonthListItemHeight.ts` + `flashListLayout.ts` (lives under **`lib`** so the **`utils`** → **`lib/calendar`** export graph stays acyclic).
+  - `src/features/calendar/screens/CalendarScreen.jsx` (month timeline)
+  - `src/features/calendar/screens/CalendarView.jsx` (year pager)
+  - `src/components/calendar/MonthGrid.jsx` + `src/components/calendar/monthModel.js`
+  - Timeline FlashList row-height math: `src/lib/calendar/timeline/estimateTimelineMonthListItemHeight.js` + `flashListLayout.js` (lives under **`lib`** so the **`utils`** → **`lib/calendar`** export graph stays acyclic).
 - **Day extensions (Today / Journal / Calendar)**:
   - `src/extensions/` — `DayScopeContext` (current `dateKey`), `dayExtensionRegistry`, memo **`dayExtensionSlots`** (`HabitsExtensionSlot`, `GoalsExtensionSlot`, `TodoExtensionSlot`).
   - `src/components/todayExtensions/` — `TodayExtensionsPanel`, **`TodayTodoExtension`**, **`TodayGoalsExtension`**, settings rows.
-  - **Reminders** full screen: `src/features/reminders/screens/TodoScreen.tsx` (stack route **`Todo`**); hot storage: **`tasksStorage.ts`** day shards `kairo.tasks.day.<YYYY-MM-DD>` + **`kairo.tasks`** metadata; hook **`useDayTodos`**; façade **`dayTodosStorage.ts`**; UI **`TodoTaskRow`**, **`TodoReminderPicker`**.
+  - **Reminders** full screen: `src/features/reminders/screens/TodoScreen.jsx` (stack route **`Todo`**); hot storage: **`tasksStorage.js`** day shards `kairo.tasks.day.<YYYY-MM-DD>` + **`kairo.tasks`** metadata; hook **`useDayTodos`**; façade **`dayTodosStorage.js`**; UI **`TodoTaskRow`**, **`TodoReminderPicker`**.
 - **Storage + contract**:
-  - Public API: `src/storage/index.ts` (→ `src/data/repositories`)
+  - Public API: `src/storage/index.js` (→ `src/data/repositories`)
   - Contract: `src/data/DATA_CONTRACT.md`
-  - Entries: `src/data/storage/moodStorage.ts`
-  - Settings: `src/data/storage/settingsStorage.ts`
+  - Entries: `src/data/storage/moodStorage.js`
+  - Settings: `src/data/storage/settingsStorage.js`
 
 ### Import rules (enforced by ESLint)
 
@@ -86,7 +86,7 @@ See `eslint.config.cjs` for the exact restrictions.
 
 - **Human map:** [`CODEBASE_MAP.md`](./CODEBASE_MAP.md) ties product features (Journal, Calendar, Goals, …) to **current** `src/` folders and lists **allowed** naming patterns (repositories, hooks, calculators).
 - **Repositories** use plain domain words: e.g. `calendarSnapshotRepository` (composed calendar read), `dailyActivityRepository` (read model). Avoid vague `*Query*` or version suffixes unless a migration doc requires it.
-- **Import aliases:** `@/`, `@features/`, `@repositories/`, `@shared/` — configured in `babel.config.js`, `tsconfig.json`, and Jest; details in [`CODEBASE_MAP.md`](./CODEBASE_MAP.md) §5.
+- **Import aliases:** `@/`, `@features/`, `@repositories/`, `@shared/` — configured in `babel.config.js`, `jsconfig.json`, and Jest; details in [`CODEBASE_MAP.md`](./CODEBASE_MAP.md) §5.
 
 ### Wrong vs right imports (examples)
 
@@ -167,7 +167,7 @@ If a store is introduced, keep persistence writes in repositories/storage and ke
 - Avoid per‑cell allocations (no inline objects/arrays/closures in tight loops).
 - Keep props stable (memoized callbacks + stable style objects).
 - Month computations should be cached per month (`monthModel` + `monthMatrix` cache).
-- **`fullGridLayout.ts`**: derives consistent cell/dot metrics for full-width calendar cards — keep in sync when changing sizing.
+- **`fullGridLayout.js`**: derives consistent cell/dot metrics for full-width calendar cards — keep in sync when changing sizing.
 
 #### Journal timeline (`JournalScreen`)
 

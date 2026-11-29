@@ -84,9 +84,9 @@ Wrong vs right examples: [docs/architecture.md](docs/architecture.md) § Wrong v
 | Calendar (year + month) | `src/features/calendar/`, `src/components/calendar/` |
 | Journal | `src/features/journal/` |
 | Goals | `src/features/goals/`, `src/extensions/` |
-| Reminders | `src/features/reminders/screens/TodoScreen.tsx` |
+| Reminders | `src/features/reminders/screens/TodoScreen.jsx` |
 | Settings | `src/features/settings/` (modal stack) |
-| Insights (v0.6) | `src/data/repositories/insightsRepository.ts`, `src/lib/insights/` |
+| Insights (v0.6) | `src/data/repositories/insightsRepository.js`, `src/lib/insights/` |
 
 Plain-English map: [docs/CODEBASE_MAP.md](docs/CODEBASE_MAP.md).
 

@@ -32,13 +32,13 @@ Kairo is a calm, local-first mood and journal app. Users log daily mood grades a
 
 | Layer | Technology |
 |-------|------------|
-| **Language** | TypeScript 5.3+ |
+| **Language** | JavaScript (JSX); no TypeScript since v0.6.0 |
 | **Framework** | Expo SDK ~54, React Native 0.81.5, React 19.1.0 |
 | **Navigation** | React Navigation v7 (bottom tabs + native stack) |
 | **Local data** | expo-sqlite, AsyncStorage, JSON blobs behind `src/storage` façade |
 | **Optional cloud** | Supabase (`@supabase/supabase-js` 2.105.4) — opt-in via env |
 | **Lists / perf** | @shopify/flash-list, react-native-reanimated 4.1.1 |
-| **Build / deploy** | EAS Build (`eas.json`), `app.config.ts` |
+| **Build / deploy** | EAS Build (`eas.json`), `app.config.js` |
 | **Test** | Jest 29 + jest-expo ~54, ESLint 9 |
 
 ---
@@ -47,12 +47,12 @@ Kairo is a calm, local-first mood and journal app. Users log daily mood grades a
 
 ```text
 kairo/
-├── App.tsx                 # Expo entry (re-exports src/App)
+├── App.js                  # Expo entry (re-exports src/App)
 ├── app.config.ts           # Expo name, slug, bundle IDs, env
 ├── eas.json                # EAS build profiles
 ├── package.json            # Scripts, dependencies, version
 ├── src/
-│   ├── App.tsx             # Gesture handler, safe console, RootApp
+│   ├── App.jsx             # Gesture handler, safe console, RootApp
 │   ├── bootstrap/          # RootApp, AppErrorBoundary, splash
 │   ├── cloud/              # Optional Supabase auth + sync
 │   ├── components/         # Reusable UI
@@ -106,7 +106,7 @@ Screens/components → src/storage (façade) → src/data/storage → SQLite + A
 
 | Item | Location |
 |------|----------|
-| **Expo config** | `app.config.ts`, `eas.json` |
+| **Expo config** | `app.config.js`, `eas.json` |
 | **Storage contract** | `src/data/DATA_CONTRACT.md` |
 | **SQLite database** | `kairo.db` on device |
 | **AsyncStorage prefix** | `kairo.*` |
@@ -172,12 +172,12 @@ npm run submit:ios              # after TestFlight QA
 
 | File | Why it matters |
 |------|----------------|
-| `src/App.tsx` | Early bootstrap: gesture handler, safe console |
-| `src/bootstrap/RootApp.tsx` | Providers, navigation, storage prime |
-| `src/storage/index.ts` | Public persistence API for UI |
+| `src/App.jsx` | Early bootstrap: gesture handler, safe console |
+| `src/bootstrap/RootApp.jsx` | Providers, navigation, storage prime |
+| `src/storage/index.js` | Public persistence API for UI |
 | `src/data/DATA_CONTRACT.md` | Storage keys and blob schemas |
 | `eslint.config.cjs` | Import boundary enforcement |
-| `app.config.ts` | Bundle IDs, version, icons |
+| `app.config.js` | Bundle IDs, version, icons |
 | `docs/AGENTS.md` | Product constitution for agents |
 | `docs/architecture.md` | Canonical layer model and import rules |
 

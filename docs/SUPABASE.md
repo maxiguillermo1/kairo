@@ -123,13 +123,13 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 
 | Path | Purpose |
 |------|---------|
-| `src/cloud/config.ts` | Env + redirect URI |
-| `src/cloud/supabase/client.ts` | Supabase singleton |
+| `src/cloud/config.js` | Env + redirect URI |
+| `src/cloud/supabase/client.js` | Supabase singleton |
 | `src/cloud/auth/` | Auth service + `AuthProvider` |
 | `src/cloud/sync/` | Outbox, push, pull, engine, status |
-| `src/data/sync/syncBridge.ts` | Storage → outbox hooks |
-| `src/data/sync/cloudPullApplier.ts` | Pull → local storage |
-| `src/features/account/screens/AccountScreen.tsx` | Account UI |
+| `src/data/sync/syncBridge.js` | Storage → outbox hooks |
+| `src/data/sync/cloudPullApplier.js` | Pull → local storage |
+| `src/features/account/screens/AccountScreen.jsx` | Account UI |
 
 ## Verification
 
@@ -152,9 +152,9 @@ npx supabase inspect db table-stats --linked
 
 ## Apple & Google sign-in
 
-App code is wired (`authService.ts`, `AccountAuthForm`). Providers must be enabled in Supabase with OAuth credentials.
+App code is wired (`authService.js`, `AccountAuthForm`). Providers must be enabled in Supabase with OAuth credentials.
 
-Redirect URI for all OAuth: **`kairo://auth/callback`** (matches `app.config.ts` `scheme`).
+Redirect URI for all OAuth: **`kairo://auth/callback`** (matches `app.config.js` `scheme`).
 
 ### Google
 
@@ -174,7 +174,7 @@ Redirect URI for all OAuth: **`kairo://auth/callback`** (matches `app.config.ts`
 2. Supabase Dashboard → Auth → Apple → enable.
 3. **Client IDs:** `com.maxiguillermo.kairo` (+ `host.exp.Exponent` for Expo Go testing).
 4. No OAuth secret needed for native-only iOS (`signInWithIdToken` via `expo-apple-authentication`).
-5. `app.config.ts` sets `ios.usesAppleSignIn: true`.
+5. `app.config.js` sets `ios.usesAppleSignIn: true`.
 
 **Android (OAuth fallback):**
 

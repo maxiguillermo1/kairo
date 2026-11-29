@@ -69,7 +69,7 @@ Runs: typecheck, lint, test, storage stress, doctor, iOS export, circular-deps c
 
 ## Code style
 
-- Match existing TypeScript/React Native module boundaries and naming
+- Match existing JavaScript/React Native module boundaries and naming
 - Read [ARCHITECTURE.md](../ARCHITECTURE.md) and the relevant `src/` module before editing
 - Verify claims against code — do not trust README alone
 - Minimal scope: smallest correct diff

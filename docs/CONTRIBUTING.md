@@ -23,7 +23,6 @@ Thanks for helping improve Kairo. This project values **small, reviewable change
 ## Engineering expectations
 
 - **Behavior / UX**: Unless explicitly agreed, changes must not alter user-visible flows, layouts, or persistence semantics.
-- **TypeScript**: `strict` is on; unused locals/parameters fail the build (`tsconfig.json`).
 - **Lint**: `eqeqeq` (with `== null` allowed), `prefer-const`, `no-var`, and **React Hooks** rules are enforced; UI layers use `no-console` (use `logger` from `src/security`).
 - **Tests**: Prefer targeted tests for **date**, **storage**, and **calendar math** when touching those areas.
 
@@ -31,7 +30,7 @@ Thanks for helping improve Kairo. This project values **small, reviewable change
 
 | Area        | Location        | Rule of thumb                          |
 |------------|-----------------|----------------------------------------|
-| Screens    | `src/features/*/screens/` (+ `src/screens/index.ts` barrel) | Orchestration; import `storage` façade |
+| Screens    | `src/features/*/screens/` (+ `src/screens/index.js` barrel) | Orchestration; import `storage` façade |
 | Components | `src/components/` | Presentation; same import rule       |
 | Persistence | `src/data/storage/` | Validation, caches, AsyncStorage   |
 | Public API | `src/storage/`  | What UI may import for reads/writes    |

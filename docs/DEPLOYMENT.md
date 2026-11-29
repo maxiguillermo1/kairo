@@ -17,7 +17,7 @@ Deploy Kairo as a **standalone** iOS / Android app via **EAS Build**. Core journ
 
 ### Expo Go (local dev)
 
-Kairo uses **classic** `App.tsx` entry (`expo/AppEntry.js`), **not** Expo Router. Bootstrap lives in **`src/bootstrap/`** (do not recreate a `src/app/` folder — Expo CLI will treat it as Expo Router and Expo Go will fail to open the project).
+Kairo uses **classic** `App.js` entry (`expo/AppEntry.js`), **not** Expo Router. Bootstrap lives in **`src/bootstrap/`** (do not recreate a `src/app/` folder — Expo CLI will treat it as Expo Router and Expo Go will fail to open the project).
 
 ```bash
 npm start
@@ -37,12 +37,12 @@ npm run start:ios
 
 | File | Purpose |
 |------|---------|
-| **`app.config.ts`** | App name, version, bundle IDs, icons, splash, permissions |
+| **`app.config.js`** | App name, version, bundle IDs, icons, splash, permissions |
 | **`eas.json`** | Build profiles (`development`, `preview`, `production`) |
-| **`src/constants/app.ts`** | Marketing version `APP_RELEASE_VERSION` (keep in sync with `app.config.ts` `version`) |
+| **`src/constants/app.js`** | Marketing version `APP_RELEASE_VERSION` (keep in sync with `app.config.js` `version`) |
 | **`.env.example`** | Optional `APP_VARIANT` and public legal URLs |
 
-After `eas init`, set `extra.eas.projectId` in `app.config.ts` (do not guess UUIDs).
+After `eas init`, set `extra.eas.projectId` in `app.config.js` (do not guess UUIDs).
 
 ---
 
@@ -129,8 +129,8 @@ Configure App Store Connect API key / Play service account in EAS credentials (`
 
 ## Versioning checklist (each release)
 
-1. Bump `version` in **`app.config.ts`**, **`package.json`**, and **`APP_RELEASE_VERSION`** in `src/constants/app.ts`.
-2. Let EAS **`autoIncrement`** bump `ios.buildNumber` / `android.versionCode`, or increment manually in `app.config.ts` if not using EAS.
+1. Bump `version` in **`app.config.js`**, **`package.json`**, and **`APP_RELEASE_VERSION`** in `src/constants/app.js`.
+2. Let EAS **`autoIncrement`** bump `ios.buildNumber` / `android.versionCode`, or increment manually in `app.config.js` if not using EAS.
 3. Run `npm run validate:release`.
 4. Complete physical-device QA per [`RELEASE_CHECKLIST.md`](./RELEASE_CHECKLIST.md).
 
@@ -201,7 +201,7 @@ Never commit `.p12`, keystores, or App Store Connect API keys.
 
 ## Deep links
 
-URL scheme: **`kairo://`** (see `scheme` in `app.config.ts`). No universal links configured in the foundation slice.
+URL scheme: **`kairo://`** (see `scheme` in `app.config.js`). No universal links configured in the foundation slice.
 
 ---
 

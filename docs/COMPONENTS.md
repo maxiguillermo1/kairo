@@ -8,8 +8,8 @@ Use this when deciding whether to **extend an existing primitive** or add a one-
 
 ## Export surfaces
 
-- **Barrel**: `src/components/index.ts` re-exports `ui`, `mood`, `habits`, **`calendar`**, **`todayExtensions`**, and **`todo`**.
-- **UI primitives** (`src/components/ui/index.ts`):
+- **Barrel**: `src/components/index.js` re-exports `ui`, `mood`, `habits`, **`calendar`**, **`todayExtensions`**, and **`todo`**.
+- **UI primitives** (`src/components/ui/index.js`):
   - `ScreenHeader` — large title row + optional **left** / **right** accessories + optional settings. Props: `titleNumberOfLines`, `contentPaddingHorizontal`, `rightAccessory`, **`titleVisualSize`** (`compact` uses smaller title, e.g. Habits).
   - `LiquidGlass` — blur / glass material wrapper (see `docs/DESIGN_SYSTEM.md`).
   - `CapsuleButton` — calendar-style capsule controls (back, icon, label variants).
@@ -23,20 +23,20 @@ Use this when deciding whether to **extend an existing primitive** or add a one-
 
 ### Extension policy (theme)
 
-- **`ExtensionsPolicyProvider`** (**`src/theme/ExtensionsPolicyContext.tsx`**, wired from **`AppThemeContext`**) exposes which slots are enabled (`todayTodoEnabled`, …). **`dayExtensionRegistry`** skips inactive extensions.
+- **`ExtensionsPolicyProvider`** (**`src/theme/ExtensionsPolicyContext.jsx`**, wired from **`AppThemeContext`**) exposes which slots are enabled (`todayTodoEnabled`, …). **`dayExtensionRegistry`** skips inactive extensions.
 
 ---
 
 ## Touch targets
 
-- Prefer `src/ui/Touchable.tsx` for press feedback consistent with the app (used across screens and grouped rows).
+- Prefer `src/ui/Touchable.jsx` for press feedback consistent with the app (used across screens and grouped rows).
 - Keep minimum **44×44** touch targets; use `hitSlop` when visuals are smaller.
 
 ---
 
 ## Screen-specific modals
 
-- **Journal entry editor**: `src/features/journal/screens/JournalEditModal.tsx` — `Modal` + **`MoodEntryFields`** + sheet chrome; modal wrapper stays screen-local.
+- **Journal entry editor**: `src/features/journal/screens/JournalEditModal.jsx` — `Modal` + **`MoodEntryFields`** + sheet chrome; modal wrapper stays screen-local.
 
 ---
 

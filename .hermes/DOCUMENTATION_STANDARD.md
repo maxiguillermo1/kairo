@@ -68,7 +68,6 @@ Agent-optimized entry point. Unlike README (human-first), the manifest is concis
 - Explicit constraints agents must not violate
 - Important files index
 
-Use `.hermes/templates/PROJECT_MANIFEST_TEMPLATE.md` when bootstrapping a new repository.
 
 ### README.md (required)
 

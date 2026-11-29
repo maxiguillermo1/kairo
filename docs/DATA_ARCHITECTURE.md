@@ -21,7 +21,7 @@ Kairo is **local-only** today. This document explains how persistence is layered
 2. **Repositories** (`src/data/repositories/`) — Stable, domain-shaped APIs (`entriesRepository`, `settingsRepository`, `extensionsRepository`, …). Prefer these in new code; they delegate to the storage modules today and can delegate to a remote client tomorrow.
 3. **Storage modules** (`src/data/storage/*Storage.ts`) — Session caches, write locks, validation, and corruption quarantine per key. Still the implementation workhorses.
 4. **Persistence core** (`src/data/persistence/`) — `KeyValueStore` interface, schema metadata, forward migrations, **SQLite** (`src/data/persistence/sqlite/`).
-5. **Adapter** — `getDefaultLocalKeyValueStore()` returns AsyncStorage typed as `KeyValueStore` (alias: `LocalStorageAdapter`). Mood entries additionally use **`expo-sqlite`** (`kairo.db`) via `moodEntriesBackend.ts`.
+5. **Adapter** — `getDefaultLocalKeyValueStore()` returns AsyncStorage typed as `KeyValueStore` (alias: `LocalStorageAdapter`). Mood entries additionally use **`expo-sqlite`** (`kairo.db`) via `moodEntriesBackend.js`.
 
 Public import surface: **`src/storage`** re-exports **`src/data/repositories`** (which delegates to `src/data/storage/*` implementations today).
 
@@ -38,10 +38,10 @@ Public import surface: **`src/storage`** re-exports **`src/data/repositories`** 
 | Legacy day todos | `kairo.dayTodos` | `Record<PersistedDayKey, DayTodoItem[]>` | Migration source only; valid rows migrate into task metadata and day shards once. |
 | Goals | `kairo.goals` (legacy) + SQLite `goals` / `goal_progress` | `GoalsRecord` | Habit/target/average/project goals with progress history. **Active backend:** SQLite after bootstrap import (`kairo.goals.backend` = `sqlite`). |
 | Insight timing (cooldowns) | `kairo.insights.reflectionTiming` | `{ schemaVersion: 1, topicLastSurfacedAtMs: Record<string, number> }` | **Not** computed insights — only “last time topic X was shown” for anti-spam. See `insightsReflectionStateStorage` + `docs/INSIGHTS.md`. |
-| Daily Activity | *(not persisted)* | `DayActivity` (`src/types/dailyActivity.types.ts`) | **Read model only** — composed by `dailyActivityRepository` from entries, habits, goals, reminders, and local date; never written as its own blob. |
+| Daily Activity | *(not persisted)* | `DayActivity` (`src/types/dailyActivity.types.js`) | **Read model only** — composed by `dailyActivityRepository` from entries, habits, goals, reminders, and local date; never written as its own blob. |
 | Schema version | `kairo.schemaMeta` | `SchemaMeta` | Drives migrations only. |
 
-**Date keys** — Always calendar-local `YYYY-MM-DD` validated with `isValidISODateKey` (`src/data/model/entry.ts`). DB migration can map these to `DATE` columns or timezone-aware timestamps later.
+**Date keys** — Always calendar-local `YYYY-MM-DD` validated with `isValidISODateKey` (`src/data/model/entry.js`). DB migration can map these to `DATE` columns or timezone-aware timestamps later.
 
 ### Habit selections & derived “marked days”
 
@@ -80,24 +80,24 @@ Aliases for readability (same implementation): `moodEntryRepository` / `journalE
 ## Schema versioning & migrations
 
 - **Key**: `kairo.schemaMeta` — JSON `{ schemaVersion: number, migratedAt?: number }`.
-- **Target version**: `CURRENT_SCHEMA_VERSION` in `src/data/persistence/schemaConstants.ts`.
-- **Registry**: `MIGRATIONS[k]` transforms data from version `k` → `k + 1` (`src/data/persistence/migrations/registry.ts`).
+- **Target version**: `CURRENT_SCHEMA_VERSION` in `src/data/persistence/schemaConstants.js`.
+- **Registry**: `MIGRATIONS[k]` transforms data from version `k` → `k + 1` (`src/data/persistence/migrations/registry.js`).
 - **Bootstrap**: `ensureLocalPersistenceReady()` runs once per session (from cold storage reads) — repairs unreadable meta, then applies forward migrations.
-- **Pre-migration backup** (automatic): before each step `k` → `k+1`, `writePreMigrationBackup` writes a single-key JSON envelope under `kairo.migrationBackup.<k>_to_<k+1>.<timestamp>` (`kind: kairo.migrationBackup.v1`, `snapshot: { [AsyncStorageKey]: rawString | null }`). Keys listed in `knownStorageKeys.ts` plus `kairo.tasks.day.*` shards (from `dayIndex` and optional `getAllKeys`). If a migration step throws after backup, the prior user payload remains recoverable from the newest matching backup key (manual / support tooling — not auto-restored to avoid double-applying transforms).
+- **Pre-migration backup** (automatic): before each step `k` → `k+1`, `writePreMigrationBackup` writes a single-key JSON envelope under `kairo.migrationBackup.<k>_to_<k+1>.<timestamp>` (`kind: kairo.migrationBackup.v1`, `snapshot: { [AsyncStorageKey]: rawString | null }`). Keys listed in `knownStorageKeys.js` plus `kairo.tasks.day.*` shards (from `dayIndex` and optional `getAllKeys`). If a migration step throws after backup, the prior user payload remains recoverable from the newest matching backup key (manual / support tooling — not auto-restored to avoid double-applying transforms).
 
 If on-disk `schemaVersion` **exceeds** the app’s `CURRENT_SCHEMA_VERSION`, migrations **no-op** (newer data from a newer app install). Missing migration steps log an error and throw in the migration runner (defect guard).
 
 ## User export / import (Settings)
 
-- **UI**: Settings → **Export My Data** / **Import Data** (`SettingsScreen.tsx`).
+- **UI**: Settings → **Export My Data** / **Import Data** (`SettingsScreen.jsx`).
 - **Repository**: `userDataExportRepository` — `exportUserDataJson`, `importUserDataFromJson`.
 - **Export builder**: `buildKairoUserExportV1` merges SQLite snapshots for mood entries, habit selections, and goals into the `kv` map before serialization.
 - **Import restore**: `applyKairoLocalImportV1` writes `kv` to AsyncStorage, clears SQLite domain caches, and re-runs bootstrap import rails (`forceReimportAllSqliteFromAsyncStorage`).
-- **File helpers**: `src/lib/userData/userDataTransfer.ts` (share sheet + document picker).
+- **File helpers**: `src/storage/userDataTransfer.js` (share sheet + document picker).
 
 ## Internal export envelope
 
-- **Module**: `src/data/persistence/localExport/kairoLocalExport.ts`.
+- **Module**: `src/data/persistence/localExport/kairoLocalExport.js`.
 - **Purpose**: validated JSON envelope (`kind: kairo.localExport.v1`, `formatRevision: 1`, `exportedAtMs`, `schemaMetaRaw`, `kv`) for support, Settings export/import, and tests. Excludes `.corrupt.*` keys and `kairo.migrationBackup.*` by default.
 - **API**: `buildKairoLocalExportV1(store)` requires `KeyValueStore.getAllKeys`; `parseKairoLocalExportJson` / `validateKairoLocalExportPayload` validate structure without writing disk.
 - **Size cap**: `KAIRO_LOCAL_EXPORT_MAX_APPROX_BYTES` — throws if exceeded (protects memory).
@@ -113,22 +113,22 @@ Mood/journal rows are normalized in **`kairo.db`** (`expo-sqlite`):
 - **Module rail**: `src/data/persistence/sqlite/` — connection singleton, `SQL_MIGRATIONS`, `CURRENT_SQL_SCHEMA_VERSION`.
 - **Table**: `mood_entries(date PRIMARY KEY, mood, note, created_at_ms, updated_at_ms)` + indexes on `updated_at_ms` and year-month prefix.
 - **Bootstrap** (`ensureLocalPersistenceReady`): AsyncStorage JSON migrations → open SQLite → SQL migrations → **import** legacy `kairo.entries` once → set `kairo.entries.backend` = `sqlite`.
-- **Storage module**: `moodStorage.ts` unchanged at the repository/façade boundary; persists via `moodEntriesBackend.ts` (row upserts, not full JSON blob rewrites).
+- **Storage module**: `moodStorage.js` unchanged at the repository/façade boundary; persists via `moodEntriesBackend.js` (row upserts, not full JSON blob rewrites).
 - **Session caches** (`entriesByMonthCache`, journal sorted cache, year index) unchanged — still protect calendar/journal hot paths.
 
-Scale harness: `src/qa/entriesScaleHarness.ts` + `entriesScaleHarness.test.ts` (1k / 5k / 10k synthetic tiers). Run via `npm run test:storage-stress`. Physical-device profiling procedure: [`PERFORMANCE_BENCHMARKS.md`](./PERFORMANCE_BENCHMARKS.md).
+Scale harness: `src/qa/entriesScaleHarness.js` + `entriesScaleHarness.test.js` (1k / 5k / 10k synthetic tiers). Run via `npm run test:storage-stress`. Physical-device profiling procedure: [`PERFORMANCE_BENCHMARKS.md`](./PERFORMANCE_BENCHMARKS.md).
 
 ## SQLite habit selections (implemented)
 
 - **Tables**: `habit_selections(date, habit_id)` composite primary key; index on `date`.
 - **Bootstrap**: `ensureHabitSelectionsImportedFromAsyncStorage` after SQL migrations (idempotent).
-- **Storage module**: `habitSelectionsStorage.ts` via `habitSelectionsBackend.ts` (row upserts, not full JSON blob rewrites on hot paths).
+- **Storage module**: `habitSelectionsStorage.js` via `habitSelectionsBackend.js` (row upserts, not full JSON blob rewrites on hot paths).
 
 ## SQLite goals (implemented)
 
 - **Tables**: `goals(id, payload_json, updated_at_ms)` + `goal_progress(goal_id, date, value, note, created_at_ms)`.
 - **Bootstrap**: `ensureGoalsImportedFromAsyncStorage` after SQL migrations (idempotent).
-- **Storage module**: `goalsStorage.ts` via `goalsBackend.ts` (goal row + progress rows).
+- **Storage module**: `goalsStorage.js` via `goalsBackend.js` (goal row + progress rows).
 
 ## Future: remaining domains → cloud
 
@@ -144,7 +144,7 @@ When `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` are set:
 - **Auth:** Apple, Google, email/password (`AccountScreen`, `AuthProvider`).
 - **Cloud truth:** Postgres tables with RLS (`supabase/migrations/`).
 - **Local cache:** existing SQLite + AsyncStorage unchanged for UI hot paths.
-- **Sync:** outbox push + pull merge (`src/cloud/sync/`, `src/data/sync/syncBridge.ts`).
+- **Sync:** outbox push + pull merge (`src/cloud/sync/`, `src/data/sync/syncBridge.js`).
 
 Full setup: [`SUPABASE.md`](./SUPABASE.md).
 

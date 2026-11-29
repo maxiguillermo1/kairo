@@ -39,7 +39,6 @@ Kairo does **not**:
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Privacy policy text for store listings |
 | [docs/TERMS.md](docs/TERMS.md) | Terms of use |
 | [docs/DATA_SAFETY.md](docs/DATA_SAFETY.md) | Integrity, date keys, corruption handling |
-| [docs/engineering/SECURITY_AUDIT.md](docs/engineering/SECURITY_AUDIT.md) | Security audit notes |
 | [src/security/README.md](src/security/README.md) | Logger and redaction implementation |
 
 ---

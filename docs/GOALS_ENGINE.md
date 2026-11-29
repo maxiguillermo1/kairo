@@ -30,9 +30,9 @@ This note complements **`docs/AGENTS.md`** § Goals — it is the **technical co
 
 ## Storage
 
-- Key: **`kairo.goals`**. Record: **`GoalsRecord`** with **`version: 2`** (`GOALS_RECORD_VERSION` in `goalsStorage.ts`) — this is the **on-disk goals payload revision**, not the Kairo app marketing version.
+- Key: **`kairo.goals`**. Record: **`GoalsRecord`** with **`version: 2`** (`GOALS_RECORD_VERSION` in `goalsStorage.js`) — this is the **on-disk goals payload revision**, not the Kairo app marketing version.
 - **Goals disk format v1 → v2**: on first read of a v1 payload, a **`kairo.goals.migrate_backup.<timestamp>`** copy of the raw JSON is stored, then the canonical v2 record is written. Safe to run repeatedly (idempotent).
-- **Corrupt JSON**: quarantine to `kairo.goals.corrupt.<timestamp>` and reset to an empty safe record (see `goalsStorage.ts`).
+- **Corrupt JSON**: quarantine to `kairo.goals.corrupt.<timestamp>` and reset to an empty safe record (see `goalsStorage.js`).
 
 ## APIs (repository)
 
@@ -40,6 +40,6 @@ This note complements **`docs/AGENTS.md`** § Goals — it is the **technical co
 
 ## Tests
 
-- Pure math: `src/lib/goals/goalMath.test.ts`
-- Storage + migration: `src/data/storage/goalsStorage.test.ts`
-- Today contract: `src/components/todayExtensions/TodayGoalsExtension.test.tsx` (uses `eslint-disable no-restricted-imports` to spy the same `goalsStorage` binding the UI resolves through repositories)
+- Pure math: `src/lib/goals/goalMath.test.js`
+- Storage + migration: `src/data/storage/goalsStorage.test.js`
+- Today contract: `src/components/todayExtensions/TodayGoalsExtension.test.jsx` (uses `eslint-disable no-restricted-imports` to spy the same `goalsStorage` binding the UI resolves through repositories)

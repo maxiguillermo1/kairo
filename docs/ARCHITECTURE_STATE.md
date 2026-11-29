@@ -6,8 +6,8 @@ This document is a **point-in-time summary** for audits and handoffs. Canonical 
 
 | Surface | Value | Notes |
 |---------|--------|------|
-| npm `package.json` / `app.json` / `APP_RELEASE_VERSION` | `0.6.0` | App **release train** (semver); not `CURRENT_SCHEMA_VERSION` nor per-blob JSON revision fields. |
-| Local persistence **schema version** | **`1`** (`CURRENT_SCHEMA_VERSION`) | `src/data/persistence/schemaConstants.ts` |
+| npm `package.json` / `app.config.js` / `APP_RELEASE_VERSION` | `0.6.0` | App **release train** (semver); not `CURRENT_SCHEMA_VERSION` nor per-blob JSON revision fields. |
+| Local persistence **schema version** | **`1`** (`CURRENT_SCHEMA_VERSION`) | `src/data/persistence/schemaConstants.js` |
 | Schema stamp key | `kairo.schemaMeta` | Written by migration runner after forward steps |
 
 **Bump schema version when:** renaming keys, changing persisted JSON shape in a breaking way, or requiring a one-time transform of existing user data. Append a migration; document in `DATA_ARCHITECTURE.md` and `DATA_SAFETY.md`.
@@ -22,7 +22,7 @@ UI / hooks
                 → src/data/persistence (bootstrap, KeyValueStore, migrations)
 ```
 
-- **Single I/O injection point for tests:** `src/data/storage/asyncStorage.ts` + `storageFaultInjection.ts`.
+- **Single I/O injection point for tests:** `src/data/storage/asyncStorage.js` + `storageFaultInjection.js`.
 - **Migrations** run once per cold boot path via `ensureLocalPersistenceReady()` before payload reads.
 - **Write safety after bootstrap failure:** storage writes assert persistence is writable before committing, so a failed migration or newer on-disk schema cannot be overwritten by this app version.
 
@@ -81,17 +81,17 @@ See § “Corruption quarantine” in `DATA_CONTRACT.md`.
 
 | Area | Tests (examples) |
 |------|------------------|
-| Mood entries | `moodStorage.test.ts`, `journalPersistence.test.ts`, `entry.test.ts` |
-| Settings | `settingsStorage.test.ts` |
-| Extensions toggle | `extensionsPersistence.test.ts` |
-| Malformed disk | `moodStorage.test.ts`, `settingsStorage.test.ts`, `dayTodosStorage.test.ts`, `extensionsPersistence.test.ts`, `habitTrackingStorage.test.ts`, `persistence.test.ts` |
-| Migrations | `persistence.test.ts` |
-| Calendar params / DST edges | `routeParams.test.ts`, `date.test.ts` |
-| Rapid tap guards | `latestOnly.test.ts`, `useCalendarDayPress` + date validation |
-| Extension registry / hidden state | `dayExtensionRegistry.test.ts`, `extensionsPersistence.test.ts` |
-| Cache immutability | `moodStorage.test.ts`, `settingsStorage.test.ts` |
-| Dense extension preservation | `dayTodosStorage.test.ts` |
-| Goals/tasks scale paths | `goalsStorage.test.ts`, `tasksStorage.test.ts`, `soak.test.ts` |
+| Mood entries | `moodStorage.test.js`, `journalPersistence.test.js`, `entry.test.js` |
+| Settings | `settingsStorage.test.js` |
+| Extensions toggle | `extensionsPersistence.test.js` |
+| Malformed disk | `moodStorage.test.js`, `settingsStorage.test.js`, `dayTodosStorage.test.js`, `extensionsPersistence.test.js`, `habitTrackingStorage.test.js`, `persistence.test.js` |
+| Migrations | `persistence.test.js` |
+| Calendar params / DST edges | `routeParams.test.js`, `date.test.js` |
+| Rapid tap guards | `latestOnly.test.js`, `useCalendarDayPress` + date validation |
+| Extension registry / hidden state | `dayExtensionRegistry.test.js`, `extensionsPersistence.test.js` |
+| Cache immutability | `moodStorage.test.js`, `settingsStorage.test.js` |
+| Dense extension preservation | `dayTodosStorage.test.js` |
+| Goals/tasks scale paths | `goalsStorage.test.js`, `tasksStorage.test.js`, `soak.test.js` |
 
 ## Manual smoke (data)
 

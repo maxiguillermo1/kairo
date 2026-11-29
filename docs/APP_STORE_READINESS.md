@@ -12,8 +12,8 @@ This document defines the **minimum bar** for “App Store–ready” quality fo
 ## 1) iOS UI polish checklist (no redesign)
 
 ### Typography + spacing
-- Use the shared type ramp (`src/theme/typography.ts`) consistently.
-- Maintain an 8pt-ish rhythm via `spacing` tokens (`src/theme/spacing.ts`).
+- Use the shared type ramp (`src/theme/typography.js`) consistently.
+- Maintain an 8pt-ish rhythm via `spacing` tokens (`src/theme/spacing.js`).
 - Avoid ad-hoc font weights/sizes in screens unless there’s a documented exception.
 
 ### Tap targets
@@ -119,7 +119,7 @@ npm run validate:ios-release
 npm run validate:release
 ```
 
-`validate:ios-release` is the fastest iOS submission gate: TypeScript, ESLint, full Jest,
+`validate:ios-release` is the fastest iOS submission gate: ESLint, full Jest,
 focused storage/persistence stress, Expo Doctor, iOS bundle export, and production audit.
 `validate:release` adds Android export coverage.
 

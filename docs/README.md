@@ -1,6 +1,6 @@
 # Kairo documentation
 
-Developer guides live in **`docs/`**. The repo root keeps **`README.md`** and **`LICENSE`** for discoverability; config and entry files (`app.json`, `package.json`, `App.tsx`, …) stay at the root for Expo and tooling.
+Developer guides live in **`docs/`**. The repo root keeps **`README.md`** and **`LICENSE`** for discoverability; config and entry files (`app.config.js`, `package.json`, `App.js`, …) stay at the root for Expo and tooling.
 
 ## Start here
 

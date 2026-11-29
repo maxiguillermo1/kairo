@@ -22,17 +22,17 @@ A **second read layer** above Daily Activity that turns **structural signals** (
 
 | Concept | Path | Role |
 |--------|------|------|
-| **Narrative engine** | `src/lib/narrative/narrativeEngine.ts` | Orchestrates phases → chapters → transitions → continuity → rhythm → milestones → capped artifacts + digest. |
-| **Phase detection** | `src/lib/narrative/phaseDetection.ts` + `timelineSeries.ts` | Fortnight buckets + **ratio-based** `PhaseKind` labels (`sparse` / `quiet` / `steady` / `high_activity` / `reflective`). |
-| **Timeline memory** | `src/lib/narrative/timelineMemory.ts` | Merges adjacent buckets into **`TimelineChapter`** continuity segments. |
-| **Transition detection** | `src/lib/narrative/transitionDetection.ts` | Adjacent chapter kind changes → soft “toward consistency” / “soft pause” artifacts. |
-| **Continuity analyzer** | `src/lib/narrative/continuityAnalyzer.ts` | First vs second half **journal note day** counts → optional “rebuilding” signal (thresholded). |
-| **Seasonal / rhythm** | `src/lib/narrative/seasonalPatternDetector.ts` | **Weekend vs weekday** activity balance (local weekday), with minimum coverage + margin rules. |
-| **Milestone engine** | `src/lib/narrative/milestoneEngine.ts` | Longest **journal-note streak** in-window (reuses `longestStreakOverSortedDates`). |
-| **Day signals** | `src/lib/narrative/daySignals.ts` | Projects `DayActivity` → boolean/numeric row (**no note text** in narrative params). |
-| **Copy catalog** | `src/lib/narrative/narrativeCatalog.ts` | Default English templates for tests/dev; **UI must i18n** `messageKey`. |
-| **Digest** | `src/lib/narrative/narrativeDigest.ts` | Deterministic hash input for caching/export evolution. |
-| **Repository** | `src/data/repositories/narrativeRepository.ts` | **`getNarrativeBundle(anchorDay, { rangeDays })`** → bounded `getDayActivityRange` + engine + `composedAt` stamp. |
+| **Narrative engine** | `src/lib/narrative/narrativeEngine.js` | Orchestrates phases → chapters → transitions → continuity → rhythm → milestones → capped artifacts + digest. |
+| **Phase detection** | `src/lib/narrative/phaseDetection.js` + `timelineSeries.js` | Fortnight buckets + **ratio-based** `PhaseKind` labels (`sparse` / `quiet` / `steady` / `high_activity` / `reflective`). |
+| **Timeline memory** | `src/lib/narrative/timelineMemory.js` | Merges adjacent buckets into **`TimelineChapter`** continuity segments. |
+| **Transition detection** | `src/lib/narrative/transitionDetection.js` | Adjacent chapter kind changes → soft “toward consistency” / “soft pause” artifacts. |
+| **Continuity analyzer** | `src/lib/narrative/continuityAnalyzer.js` | First vs second half **journal note day** counts → optional “rebuilding” signal (thresholded). |
+| **Seasonal / rhythm** | `src/lib/narrative/seasonalPatternDetector.js` | **Weekend vs weekday** activity balance (local weekday), with minimum coverage + margin rules. |
+| **Milestone engine** | `src/lib/narrative/milestoneEngine.js` | Longest **journal-note streak** in-window (reuses `longestStreakOverSortedDates`). |
+| **Day signals** | `src/lib/narrative/daySignals.js` | Projects `DayActivity` → boolean/numeric row (**no note text** in narrative params). |
+| **Copy catalog** | `src/lib/narrative/narrativeCatalog.js` | Default English templates for tests/dev; **UI must i18n** `messageKey`. |
+| **Digest** | `src/lib/narrative/narrativeDigest.js` | Deterministic hash input for caching/export evolution. |
+| **Repository** | `src/data/repositories/narrativeRepository.js` | **`getNarrativeBundle(anchorDay, { rangeDays })`** → bounded `getDayActivityRange` + engine + `composedAt` stamp. |
 
 ## Life timeline concepts (data model)
 

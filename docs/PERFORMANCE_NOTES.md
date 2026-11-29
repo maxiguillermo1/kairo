@@ -27,7 +27,7 @@ Living document for **measurable, behavior-preserving** optimizations. Pair with
 
 ### Calendar month timeline
 
-- **`useCalendarDayPress`** (`src/hooks/useCalendarDayPress.ts`): shared hook — **`haptics.select()`** before **`getEntry`**, latest-tap-wins, **`calendar.dayTap`** breadcrumb. **`CalendarScreen`** uses an **inline** day handler with the same latest-tap-wins guards and **`CalendarScreen.dayTap`** culprit phase (hook optional for future consolidation).
+- **`useCalendarDayPress`** (`src/hooks/useCalendarDayPress.js`): shared hook — **`haptics.select()`** before **`getEntry`**, latest-tap-wins, **`calendar.dayTap`** breadcrumb. **`CalendarScreen`** uses an **inline** day handler with the same latest-tap-wins guards and **`CalendarScreen.dayTap`** culprit phase (hook optional for future consolidation).
 - **`Touchable`** (global): Release spring tuned for **slightly snappier settle** (higher damping/stiffness, lower mass) — still UI-thread only; **no layout** change.
 - **`CalendarScreen`**: **Selection state** (`selectedDate`) is mirrored into **`selectedDateRef`**; **`renderMonthItem`** reads the ref for `selectedForThisMonth` so the **callback identity does not change on every day tap**. **`extraData`** still includes `selectedDate`, so FlashList recycles visible rows correctly when selection changes (unchanged contract).
 

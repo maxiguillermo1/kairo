@@ -6,7 +6,7 @@
 ## 1. Canonical date key (single standard)
 
 - **Format:** `YYYY-MM-DD` — **local calendar day**, not UTC midnight from `toISOString().slice`.
-- **Validation:** `isValidLocalCalendarDayKey` / `isValidISODateKey` (shared semantics via `parseISODate` in `src/lib/utils/date.ts` and `src/data/model/entry.ts`).
+- **Validation:** `isValidLocalCalendarDayKey` / `isValidISODateKey` (shared semantics via `parseISODate` in `src/lib/utils/date.js` and `src/data/model/entry.js`).
 - **Rule:** Mood rows, journal list items, calendar selection, and per-day extension payloads **must** use this key. Route params that are not valid keys are **coerced** (e.g. Reminders screen → `coerceLocalDayKeyOrToday`).
 
 Mood, journal, and calendar UIs all read/write **`kairo.entries`** keyed by this string. There is **at most one** `MoodEntry` per date key.
@@ -50,7 +50,7 @@ Mood, journal, and calendar UIs all read/write **`kairo.entries`** keyed by this
 
 ## 6. Migration strategy
 
-- **Version:** `CURRENT_SCHEMA_VERSION` in `src/data/persistence/schemaConstants.ts`; on-disk stamp in `kairo.schemaMeta`.
+- **Version:** `CURRENT_SCHEMA_VERSION` in `src/data/persistence/schemaConstants.js`; on-disk stamp in `kairo.schemaMeta`.
 - **Runner:** `ensureLocalPersistenceReady()` before cold reads and extension first-write paths; steps in `MIGRATIONS` (forward-only).
 - **Policy:** Disk schema **newer** than app → bootstrap fails and writes are blocked (do not downgrade, do not overwrite future payloads). Missing step → logged and thrown. Transient bootstrap failures reset the session singleton so the next storage entrypoint retries; reads may fall back safely, but writes do not proceed until bootstrap succeeds.
 
@@ -58,11 +58,11 @@ Document each new step in [`DATA_ARCHITECTURE.md`](./DATA_ARCHITECTURE.md) when 
 
 ### Pre-migration backup blobs
 
-Before each migration step, Kairo writes **`kairo.migrationBackup.<from>_to_<to>.<timestamp>`** containing `kind: kairo.migrationBackup.v1` and a **`snapshot`** map of raw string values for primary `kairo.*` keys plus day reminder shards (see `src/data/persistence/migrations/migrationBackup.ts`). If a step fails after backup, support can inspect the latest backup; the app does **not** auto-restore (avoid re-running half-applied transforms). A full local wipe (Clear All Data or sign-out) deletes these backups and all `.corrupt.` quarantines, so no copy of journal text survives a wipe.
+Before each migration step, Kairo writes **`kairo.migrationBackup.<from>_to_<to>.<timestamp>`** containing `kind: kairo.migrationBackup.v1` and a **`snapshot`** map of raw string values for primary `kairo.*` keys plus day reminder shards (see `src/data/persistence/migrations/migrationBackup.js`). If a step fails after backup, support can inspect the latest backup; the app does **not** auto-restore (avoid re-running half-applied transforms). A full local wipe (Clear All Data or sign-out) deletes these backups and all `.corrupt.` quarantines, so no copy of journal text survives a wipe.
 
 ### User export / import (Settings)
 
-`src/data/persistence/localExport/kairoLocalExport.ts` defines **`kairo.localExport.v1`** — a validated JSON shape for a full local key snapshot. Settings → **Export My Data** / **Import Data** uses `userDataExportRepository` (`buildKairoUserExportV1`, `applyKairoLocalImportV1`). Export merges SQLite snapshots for mood entries, habit selections, and goals into `kv` before share; import restores AsyncStorage then re-imports SQLite domains.
+`src/data/persistence/localExport/kairoLocalExport.js` defines **`kairo.localExport.v1`** — a validated JSON shape for a full local key snapshot. Settings → **Export My Data** / **Import Data** uses `userDataExportRepository` (`buildKairoUserExportV1`, `applyKairoLocalImportV1`). Export merges SQLite snapshots for mood entries, habit selections, and goals into `kv` before share; import restores AsyncStorage then re-imports SQLite domains.
 
 ## 7. Repository & UI boundary
 

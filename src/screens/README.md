@@ -2,7 +2,7 @@
 
 Full-screen UI: layout, navigation wiring, **`useFocusEffect`** data loads where appropriate.
 
-**Canonical implementations** live under **`src/features/<area>/screens/`**. This folder keeps **`index.ts`**, a small **public barrel** so navigators can `import { TodayScreen, … } from '../screens'` without deep paths.
+**Canonical implementations** live under **`src/features/<area>/screens/`**. This folder keeps **`index.js`**, a small **public barrel** so navigators can `import { TodayScreen, … } from '../screens'` without deep paths.
 
 - Import persistence only from **`src/storage`** (`eslint.config.cjs` blocks **`src/data/**`** and **`@/data/**`** from UI).
 - **Calendar** screens load indexed entries + settings via **`useMoodCalendarSnapshotLoad`** → **`fetchMoodCalendarSnapshot`** (parallel, inflight-coalesced read). **Month timeline** (`CalendarScreen`) uses memoized **`CalendarTimelineMonth`** rows, coalesced card layout measurement, and per-month FlashList heights. Other screens use focused helpers (`getEntry`, `useMoodEntry`, **`getJournalEntriesSortedDescSnapshot`**, etc.).
@@ -23,5 +23,5 @@ Full-screen UI: layout, navigation wiring, **`useFocusEffect`** data loads where
 
 ### Hot paths (perf-sensitive)
 
-- `CalendarScreen.tsx` — vertical month list + viewability refs.
-- `CalendarView.tsx` — horizontal year pager + memoized **`YearPage`**.
+- `CalendarScreen.jsx` — vertical month list + viewability refs.
+- `CalendarView.jsx` — horizontal year pager + memoized **`YearPage`**.

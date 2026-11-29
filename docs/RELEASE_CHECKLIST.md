@@ -17,7 +17,7 @@ npm run validate:ios-release
 npm run validate:release
 ```
 
-For a quick iOS submission candidate, `validate:ios-release` must pass without TypeScript, lint,
+For a quick iOS submission candidate, `validate:ios-release` must pass without lint,
 Jest, focused storage-stress, Expo Doctor, iOS export, or production audit errors. Run
 `validate:release` when you want the broader all-platform release gate.
 
@@ -39,7 +39,7 @@ by itself only when iterating on persistence changes.
 ## App Store Blockers To Resolve Outside Code
 
 - Confirm Apple Developer ownership of `com.maxiguillermo.kairo`.
-- Link the Expo/EAS project and fill `extra.eas.projectId` in `app.config.ts` only after `eas init` (see [`DEPLOYMENT.md`](./DEPLOYMENT.md)).
+- Link the Expo/EAS project and fill `extra.eas.projectId` in `app.config.js` only after `eas init` (see [`DEPLOYMENT.md`](./DEPLOYMENT.md)).
 - Provide final 1024×1024 App Store icon, in-app icon, and adaptive icon assets; current placeholder splash is not a launch-quality App Store icon.
 - Decide whether the intentionally minimal splash asset remains acceptable for launch branding.
 - Prepare App Store screenshots, support URL, privacy answers, age rating, copyright, review notes,

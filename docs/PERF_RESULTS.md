@@ -16,7 +16,7 @@ This document compares **baseline** probe numbers (`docs/PERF_BASELINE.md`) to *
 - Use this doc as a **PR-friendly template** when you ship a performance change.
 
 Example of an existing “reversible switch” in the repo:
-- `src/features/journal/screens/JournalScreen.tsx` has `JOURNAL_LIST_IMPL: 'flatlist' | 'flashlist'`
+- `src/features/journal/screens/JournalScreen.jsx` has `JOURNAL_LIST_IMPL: 'flatlist' | 'flashlist'`
   - Default is currently **`'flashlist'`** (verify in source when comparing numbers)
 
   - Rollback is a one-line change back to `'flatlist'`

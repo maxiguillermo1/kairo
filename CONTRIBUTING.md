@@ -36,7 +36,6 @@ Thanks for helping improve Kairo. This project values **small, reviewable change
 ## Engineering expectations
 
 - **Behavior / UX**: Unless explicitly agreed, changes must not alter user-visible flows, layouts, or persistence semantics.
-- **TypeScript**: `strict` is on; unused locals/parameters fail the build (`tsconfig.json`).
 - **Lint**: `eqeqeq` (with `== null` allowed), `prefer-const`, `no-var`, React Hooks rules, and **import boundaries** enforced in `eslint.config.cjs`; UI layers use `no-console` (use `logger` from `src/security`).
 - **Tests**: Prefer targeted tests for **date**, **storage**, and **calendar math** when touching those areas.
 
@@ -63,7 +62,7 @@ Full map: [docs/CODEBASE_MAP.md](docs/CODEBASE_MAP.md).
 - [ ] No sensitive logging (`console.*` banned in UI)
 - [ ] `npm run validate` passes
 - [ ] `npm run test:storage-stress` for persistence / schema work
-- [ ] `npm run validate:release` for Metro, Babel, `app.config.ts`, or `eas.json` changes
+- [ ] `npm run validate:release` for Metro, Babel, `app.config.js`, or `eas.json` changes
 - [ ] Documentation updated if public API, architecture, or storage contract changed
 - [ ] No secrets or personal paths in committed files
 - [ ] PR template completed

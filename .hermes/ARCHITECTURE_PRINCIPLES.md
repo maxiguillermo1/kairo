@@ -60,7 +60,7 @@ Modules must not leak responsibilities across these boundaries.
 
 ### 8. Measured, not estimated
 
-Performance claims in documentation must come from executed measurements. See `docs/PERFORMANCE*.md` and `docs/engineering/PERFORMANCE_BUDGETS.md`.
+Performance claims in documentation must come from executed measurements. See `docs/PERFORMANCE*.md`.
 
 ---
 

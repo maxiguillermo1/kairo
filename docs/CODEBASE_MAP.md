@@ -8,23 +8,23 @@
 
 ## 1. Logical features vs physical folders
 
-Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `data/`, …) and **`src/features/*/screens/`** for route-level UI. A thin **`src/screens/index.ts`** barrel re-exports screens so existing `from '../screens'` imports stay short.
+Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `data/`, …) and **`src/features/*/screens/`** for route-level UI. A thin **`src/screens/index.js`** barrel re-exports screens so existing `from '../screens'` imports stay short.
 
 | Feature | User surface | Canonical UI | Primary data / rules |
 |--------|----------------|----------------|----------------------|
-| **Today** | Today tab | `src/features/today/screens/TodayScreen.tsx` | `useMoodEntry`, `src/components/todayExtensions/*` |
-| **Journal** | Journal tab | `src/features/journal/screens/JournalScreen.tsx`, `JournalEditModal.tsx` | `useJournalEntriesLoad`, `src/lib/journal/*`, `getJournalEntriesSortedDescSnapshot` |
-| **Calendar** | Calendar tab | `src/features/calendar/screens/CalendarScreen.tsx`, `CalendarView.tsx` | `useMoodCalendarSnapshotLoad`, `useCalendarMonthTimelineScroll`, `useCalendarEntryEdit`, `CalendarEditModal`, `fetchMoodCalendarSnapshot`, `CalendarTimelineMonth`, `src/components/calendar/*`, `src/lib/calendar/*` |
-| **Goals** | Goals stack | `src/features/goals/screens/GoalsScreen.tsx` | `goalsRepository`, `goalsStorage`, `src/lib/goals/goalMath.ts` |
-| **Reminders** | Todo route | `src/features/reminders/screens/TodoScreen.tsx` | `tasksRepository`, `tasksStorage`, `useDayTodos` |
-| **Habits** | Habits screen | `src/features/habits/screens/HabitsScreen.tsx` | `extensionsRepository`, `habitSelectionsStorage`, `habitTrackingStorage` |
-| **Settings** | Settings modal | `src/features/settings/screens/SettingsScreen.tsx` | `settingsRepository`, `settingsStorage` |
-| **Day extensions** | Shared host | `src/extensions/*` | `DayScopeContext`, `dayExtensionRegistry`, `dayExtensionSlots.tsx` |
-| **Narrative (life timeline)** | Repository + pure engine | `src/data/repositories/narrativeRepository.ts`, `src/lib/narrative/*` | **`getDayActivityRange`** bounded window; see `docs/NARRATIVE.md` |
-| **Insights (foundation)** | Repository + pure engine | `src/data/repositories/insightsRepository.ts`, `src/lib/insights/*`, `insightsReflectionStateStorage.ts` | **`getDayActivityRange`** + goals; timing key `kairo.insights.reflectionTiming`; see `docs/INSIGHTS.md` |
-| **Cross‑day read model** | Repository only | `src/data/repositories/dailyActivityRepository.ts` | Composed read — see `docs/DAILY_ACTIVITY.md` |
+| **Today** | Today tab | `src/features/today/screens/TodayScreen.jsx` | `useMoodEntry`, `src/components/todayExtensions/*` |
+| **Journal** | Journal tab | `src/features/journal/screens/JournalScreen.jsx`, `JournalEditModal.jsx` | `useJournalEntriesLoad`, `src/lib/journal/*`, `getJournalEntriesSortedDescSnapshot` |
+| **Calendar** | Calendar tab | `src/features/calendar/screens/CalendarScreen.jsx`, `CalendarView.jsx` | `useMoodCalendarSnapshotLoad`, `useCalendarMonthTimelineScroll`, `useCalendarEntryEdit`, `CalendarEditModal`, `fetchMoodCalendarSnapshot`, `CalendarTimelineMonth`, `src/components/calendar/*`, `src/lib/calendar/*` |
+| **Goals** | Goals stack | `src/features/goals/screens/GoalsScreen.jsx` | `goalsRepository`, `goalsStorage`, `src/lib/goals/goalMath.js` |
+| **Reminders** | Todo route | `src/features/reminders/screens/TodoScreen.jsx` | `tasksRepository`, `tasksStorage`, `useDayTodos` |
+| **Habits** | Habits screen | `src/features/habits/screens/HabitsScreen.jsx` | `extensionsRepository`, `habitSelectionsStorage`, `habitTrackingStorage` |
+| **Settings** | Settings modal | `src/features/settings/screens/SettingsScreen.jsx` | `settingsRepository`, `settingsStorage` |
+| **Day extensions** | Shared host | `src/extensions/*` | `DayScopeContext`, `dayExtensionRegistry`, `dayExtensionSlots.jsx` |
+| **Narrative (life timeline)** | Repository + pure engine | `src/data/repositories/narrativeRepository.js`, `src/lib/narrative/*` | **`getDayActivityRange`** bounded window; see `docs/NARRATIVE.md` |
+| **Insights (foundation)** | Repository + pure engine | `src/data/repositories/insightsRepository.js`, `src/lib/insights/*`, `insightsReflectionStateStorage.js` | **`getDayActivityRange`** + goals; timing key `kairo.insights.reflectionTiming`; see `docs/INSIGHTS.md` |
+| **Cross‑day read model** | Repository only | `src/data/repositories/dailyActivityRepository.js` | Composed read — see `docs/DAILY_ACTIVITY.md` |
 
-**Barrel:** `src/screens/index.ts` groups default exports for navigators. Prefer **`@features/...`** for new code.
+**Barrel:** `src/screens/index.js` groups default exports for navigators. Prefer **`@features/...`** for new code.
 
 ---
 
@@ -32,7 +32,7 @@ Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `da
 
 | Path | Owns | Imports from |
 |------|------|----------------|
-| `src/screens/` | **Barrel** `index.ts` → re-exports feature screens | `@features/...` |
+| `src/screens/` | **Barrel** `index.js` → re-exports feature screens | `@features/...` |
 | `src/features/` | Route-level feature screens (`README` inside folder) | `@/`, `@features/` imports |
 | `src/components/` | Reusable UI | same; **not** `src/data/storage/*` |
 | `src/hooks/` | React wiring shared by screens | same |
@@ -47,9 +47,9 @@ Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `da
 | `src/lib/insights/` | Deterministic reflection **engines** (week/month bundles); consumed by `insightsRepository` | `types`, `lib/constants/*`, `lib/utils/date` |
 | `src/lib/` | Pure rules (calendar math, goals math, dates, **journal** grouping, **insights**, **narrative**) | `types`, other `lib` per ESLint |
 | `src/utils/` | Barrel + small shared UI-adjacent helpers | per `utils` / ESLint |
-| `src/types/` | Shared TypeScript contracts | types only |
+| `src/types/` | Shared JSDoc type contracts | types only |
 | `src/security/` | Redaction + logger façade for UI | no journal blobs |
-| `src/system/` | Haptics, **a11y helpers** (`accessibility.ts`, hit slops, day-cell labels), touch primitives | minimal deps |
+| `src/system/` | Haptics, **a11y helpers** (`accessibility.js`, hit slops, day-cell labels), touch primitives | minimal deps |
 | `src/perf/` | Dev-only probes | gated by `__DEV__` |
 
 ---
@@ -59,12 +59,12 @@ Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `da
 | Kind | Convention | Example |
 |------|------------|---------|
 | **Repository** | `<domain>Repository` or `<domain>SnapshotRepository` for read-only snapshots | `calendarSnapshotRepository`, `dailyActivityRepository` |
-| **Storage module** | `<domain>Storage.ts`, mutations + parse + quarantine | `moodStorage.ts`, `goalsStorage.ts` |
-| **Screen** | `SomethingScreen.tsx` | `JournalScreen.tsx` |
+| **Storage module** | `<domain>Storage.ts`, mutations + parse + quarantine | `moodStorage.js`, `goalsStorage.js` |
+| **Screen** | `<Name>Screen.jsx` | `JournalScreen.jsx` |
 | **Hook** | `use<Thing><Role>` — verb or role last | `useMoodEntry`, `useDayTodos`, `useCoalescedEpoch` |
-| **Pure calculator** | verb or domain noun, not “utils” | `goalMath.ts` (exports `computeGoalProgress`, `canonicalizeGoalModel`) |
+| **Pure calculator** | verb or domain noun, not “utils” | `goalMath.js` (exports `computeGoalProgress`, `canonicalizeGoalModel`) |
 | **Types** | PascalCase entity + suffix when needed | `Goal`, `DayActivity`, `JournalEntry` patterns in `types/` |
-| **Read model** | `*Repository` read-only, DTO in `types/` | `dailyActivityRepository` + `dailyActivity.types.ts` |
+| **Read model** | `*Repository` read-only, DTO in `types/` | `dailyActivityRepository` + `dailyActivity.types.js` |
 
 **Anti‑patterns (do not add):** `*Manager2`, `*HelperMisc`, `processData`, `sharedStuff`, vague `core` folders, version suffixes on live code (`goalsFinal`).
 
@@ -74,12 +74,12 @@ Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `da
 
 | File | Meaning |
 |------|---------|
-| `src/data/storage/storageFaultInjection.ts` | **Deterministic test/dev fault injection** at the AsyncStorage boundary — not production logic. Prefer `globalThis.__KAIRO_STORAGE_FAULTS__`; legacy `__KAIRO_CHAOS__` still read. |
-| `src/data/storage/asyncStorage.ts` | Single integration point for persistence I/O (+ fault-injection hook). |
+| `src/data/storage/storageFaultInjection.js` | **Deterministic test/dev fault injection** at the AsyncStorage boundary — not production logic. Prefer `globalThis.__KAIRO_STORAGE_FAULTS__`; legacy `__KAIRO_CHAOS__` still read. |
+| `src/data/storage/asyncStorage.js` | Single integration point for persistence I/O (+ fault-injection hook). |
 
 ---
 
-## 5. Import aliases (TypeScript + Babel + Jest)
+## 5. Import aliases (jsconfig + Babel + Jest)
 
 | Alias | Resolves to | Example |
 |-------|-------------|---------|
@@ -88,7 +88,7 @@ Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `da
 | `@repositories/…` | `src/data/repositories/…` | `import { dailyActivityRepository } from '@repositories/dailyActivityRepository'` |
 | `@shared/…` | `src/…` (same as `@/`; optional readability) | `import theme from '@shared/theme'` |
 
-**Tooling:** `babel-plugin-module-resolver` (see `babel.config.js`), `tsconfig.json` `paths`, and Jest `moduleNameMapper` in `package.json` stay in sync.
+**Tooling:** `babel-plugin-module-resolver` (see `babel.config.js`), `jsconfig.json` `paths`, and Jest `moduleNameMapper` in `package.json` stay in sync.
 
 **Rules**
 
@@ -189,10 +189,10 @@ flowchart TB
 
 ## 8. Cleanup status
 
-- Per-file shims under `src/screens/*.tsx` have been **removed**; **`CalendarStack`** imports calendar screens from **`@features/...`**. The **`src/screens/index.ts`** barrel remains for tab navigators.
+- Per-file shims under `src/screens/*.tsx` have been **removed**; **`CalendarStack`** imports calendar screens from **`@features/...`**. The **`src/screens/index.js`** barrel remains for tab navigators.
 
 ---
 
 ## 9. Historical note
 
-Older docs may reference `chaos.ts`; the module is now **`storageFaultInjection.ts`** with legacy globals `__KAIRO_CHAOS__` still honored.
+Older docs may reference a `chaos` module; it is now **`storageFaultInjection.js`** with legacy globals `__KAIRO_CHAOS__` still honored.

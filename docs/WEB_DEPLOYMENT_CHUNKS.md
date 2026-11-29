@@ -35,7 +35,7 @@ Kairo is **optimized for native (iOS first)**. **`npm run web`** is supported vi
 
 ## Chunk 7 — Release pipeline
 
-- Mirror native discipline: **version** in `app.json` / `package.json`, **no dev-only seeds** in production builds, **`installSafeConsole`** stays at **`App.tsx`** entry.
+- Mirror native discipline: **version** in `app.config.js` / `package.json`, **no dev-only seeds** in production builds, **`installSafeConsole`** stays at **`App.js`** entry.
 - **EAS** workflows today target **native** (`eas.json`); web may use separate **static deploy** (GitHub Actions → S3/Cloudflare/etc.) when ready.
 
 ---

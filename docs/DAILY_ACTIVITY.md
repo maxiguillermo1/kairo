@@ -11,8 +11,8 @@
 | Layer | Role |
 |--------|------|
 | `kairo.entries`, `kairo.habitSelections`, `kairo.goals`, `kairo.tasks` + day shards, `kairo.trackedHabits` | **Source of truth** — persisted, validated in `*Storage.ts` |
-| `dailyActivityRepository` (`src/data/repositories/dailyActivityRepository.ts`) | **Derived read model** — composes `DayActivity` for a key or range; never mutates stores |
-| `DayActivity` DTO (`src/types/dailyActivity.types.ts`) | **UI-ready snapshot** — small sections (`mood`, `journal`, `habits`, `goals`, `reminders`, `calendar`, `summary`, `metadata`) |
+| `dailyActivityRepository` (`src/data/repositories/dailyActivityRepository.js`) | **Derived read model** — composes `DayActivity` for a key or range; never mutates stores |
+| `DayActivity` DTO (`src/types/dailyActivity.types.js`) | **UI-ready snapshot** — small sections (`mood`, `journal`, `habits`, `goals`, `reminders`, `calendar`, `summary`, `metadata`) |
 
 Comments in the repository file mark **derived** fields. Echoed natural keys (`date`) mirror the query argument.
 
@@ -27,7 +27,7 @@ Import from **`src/storage`** (same as other repositories):
 
 ## Local date keys
 
-- **Only** `YYYY-MM-DD` strings validated with `isValidISODateKey` (`src/data/model/entry.ts`).
+- **Only** `YYYY-MM-DD` strings validated with `isValidISODateKey` (`src/data/model/entry.js`).
 - **Never** derive day identity from `toISOString().slice(0, 10)` (timezone drift).
 - Invalid keys → **safe empty** `DayActivity` with `metadata.warnings` (e.g. `invalid_date`, `invalid_range`).
 
@@ -58,7 +58,7 @@ Import from **`src/storage`** (same as other repositories):
 
 ## Tests
 
-See `src/data/repositories/dailyActivityRepository.test.ts` — empty facets, single-facet days, full day, invalid date/range, range truncation, batching (`getAllEntries` once), read-only (no `upsertEntry`), today key alignment.
+See `src/data/repositories/dailyActivityRepository.test.js` — empty facets, single-facet days, full day, invalid date/range, range truncation, batching (`getAllEntries` once), read-only (no `upsertEntry`), today key alignment.
 
 ## Future extensions
 

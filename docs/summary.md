@@ -1,6 +1,6 @@
 # Kairo – Engineering Summary Log
 
-**Product versioning:** The shipped app line is **Kairo v0.6** (**`0.6.0`** in `package.json` / `app.json` / `APP_RELEASE_VERSION`). See [`CHANGELOG.md`](./CHANGELOG.md) § Versioning and [`AGENTS.md`](./AGENTS.md) § Product maturity & versioning.  
+**Product versioning:** The shipped app line is **Kairo v0.6** (**`0.6.0`** in `package.json` / `app.config.js` / `APP_RELEASE_VERSION`). See [`CHANGELOG.md`](./CHANGELOG.md) § Versioning and [`AGENTS.md`](./AGENTS.md) § Product maturity & versioning.  
 **About this file:** Dated entries below are an **engineering log**; some older internal headings use “Version 0.x” labels from earlier passes — they are **not** a second source of truth for app semver.
 
 ## Changelog Index
@@ -69,8 +69,8 @@ Scope is intentionally limited to internal quality upgrades. The app’s UI/UX a
 - **Beginner-friendly facades**: Introduced/confirmed stable import surfaces so the “right” imports are obvious:
   - `src/storage` for persistence APIs
   - `src/security` for safe logging/redaction/console patching
-  - `src/domain` for pure rules + derived selectors (and shared date/mood helpers exposed intentionally)
-- **App bootstrap clarity**: Centralized startup wiring in `src/app/RootApp.tsx` and exported from `src/app`.
+  - a `domain` layer for pure rules + derived selectors (and shared date/mood helpers exposed intentionally)
+- **App bootstrap clarity**: Centralized startup wiring in `src/bootstrap/RootApp.jsx` and exported from `src/app`.
 
 ##### Data (integrity + correctness)
 - **Storage treated as untrusted**: Safe parsing + runtime validation at boundaries for entries and settings under `src/data/storage/*`.
@@ -88,14 +88,13 @@ Scope is intentionally limited to internal quality upgrades. The app’s UI/UX a
 - **Navigation responsiveness**: Non-urgent work (e.g. demo seeding) is deferred so first paint is not blocked.
 
 ##### Docs (ownership + intent)
-- **Folder READMEs**: Added short READMEs to `src/screens`, `src/storage`, `src/domain`, `src/security` to explain responsibilities and import expectations.
+- **Folder READMEs**: Added short READMEs to `src/screens`, `src/storage`, `src/security` and a `domain` folder (since removed) to explain responsibilities and import expectations.
 - **Architecture decision docs**: Added/updated docs describing layer rules, import direction, and key invariants (dates, storage, logging).
 
 #### Files touched (high signal)
 - `src/storage`
 - `src/security`
-- `src/domain`
-- `src/app/RootApp.tsx`
+- `src/bootstrap/RootApp.jsx`
 - `src/data/storage/*`
 
 #### Failures prevented
@@ -144,34 +143,32 @@ The next milestones (0.6, 0.7) should follow the same posture: append-only decis
 - (Not separately recorded for this milestone; see “Why we did it (layman terms)”.)
 
 #### Fixes added (engineering summary)
-- Added a **structured logger** with **levels** (BOOT/PERF/CACHE/DATA/WARN/DEV/ERROR) and **channels** (`app`, `storage`, `session`, `calendar`, `journal`, `settings`) in `src/lib/security/logger.ts`.
+- Added a **structured logger** with **levels** (BOOT/PERF/CACHE/DATA/WARN/DEV/ERROR) and **channels** (`app`, `storage`, `session`, `calendar`, `journal`, `settings`) in `src/lib/security/logger.js`.
 - Enforced a **standard log shape**: `[LEVEL][channel] event { meta }` (no interpolated strings; metadata object only).
 - Made **PERF/CACHE/DEV/BOOT/DATA dev-only**; allowed **WARN/ERROR in production** (metadata-only) with **WARN rate limiting**.
 - Added a **log budget** (per session + per channel) with suppression notices to prevent runaway console noise.
-- Updated console hardening (`src/lib/logging/patchConsole.ts`) to **silence non-logger logs** in prod while still allowing structured WARN/ERROR output.
+- Updated console hardening (`src/lib/logging/patchConsole.js`) to **silence non-logger logs** in prod while still allowing structured WARN/ERROR output.
 - Replaced “stringy” logs (e.g. `"[moodStorage] ..."`) with **event + metadata** calls across storage/session/screens/hooks (no payload blobs).
 - Added a **session cache snapshot** log (`CACHE session.ready`) including counts + derived cache list (no notes/entries content).
 - Kept perf timing **dev-only** and added measured logs around key loads (Calendar/Journal/Settings/session warm).
-- Updated legacy perf helpers (`src/lib/utils/devPerf.ts`) to emit structured PERF logs via the logger (still dev-only).
+- Updated legacy perf helpers (`devPerf`, since removed) to emit structured PERF logs via the logger (still dev-only).
 
 Example PERF line format (metadata-only):
 `[PERF][calendar] calendar.loadData { phase: 'warm', source: 'sessionCache', durationMs: 1.6, monthsIndexed: 24 }`
 
 #### Files touched (high signal)
 - **storage/**
-  - `src/data/storage/moodStorage.ts`
-  - `src/data/storage/settingsStorage.ts`
-  - `src/data/storage/sessionStore.ts`
-  - `src/data/storage/demoSeed.ts`
+  - `src/data/storage/moodStorage.js`
+  - `src/data/storage/settingsStorage.js`
+  - `src/data/storage/sessionStore.js`
 - **screens/**
-  - `src/features/calendar/screens/CalendarScreen.tsx`
-  - `src/features/calendar/screens/CalendarView.tsx`
-  - `src/features/journal/screens/JournalScreen.tsx`
-  - `src/features/settings/screens/SettingsScreen.tsx`
+  - `src/features/calendar/screens/CalendarScreen.jsx`
+  - `src/features/calendar/screens/CalendarView.jsx`
+  - `src/features/journal/screens/JournalScreen.jsx`
+  - `src/features/settings/screens/SettingsScreen.jsx`
 - **security/logging/**
-  - `src/lib/security/logger.ts`
-  - `src/lib/logging/patchConsole.ts`
-  - `src/lib/utils/devPerf.ts`
+  - `src/lib/security/logger.js`
+  - `src/lib/logging/patchConsole.js`
 - **docs/**
   - `docs/logger.md`
 
@@ -230,12 +227,12 @@ Example PERF line format (metadata-only):
 
 #### Files touched (high signal)
 - **storage (reliability)**
-  - `src/data/storage/moodStorage.ts` (entries write queue + persist-first cache commits)
-  - `src/data/storage/settingsStorage.ts` (settings write queue + persist-first cache commits)
+  - `src/data/storage/moodStorage.js` (entries write queue + persist-first cache commits)
+  - `src/data/storage/settingsStorage.js` (settings write queue + persist-first cache commits)
 - **screens (safe error handling / race guards)**
-  - `src/features/calendar/screens/CalendarScreen.tsx` (save spam guard, never-throw save, stale read guard)
-  - `src/features/journal/screens/JournalScreen.tsx` (catch delete/save failures)
-  - `src/features/settings/screens/SettingsScreen.tsx` (catch toggle + clear failures, resync on error)
+  - `src/features/calendar/screens/CalendarScreen.jsx` (save spam guard, never-throw save, stale read guard)
+  - `src/features/journal/screens/JournalScreen.jsx` (catch delete/save failures)
+  - `src/features/settings/screens/SettingsScreen.jsx` (catch toggle + clear failures, resync on error)
 
 #### Failures prevented
 - ✅ Silent data loss from overlapping writes (double-tap / multi-screen write races)
@@ -273,19 +270,19 @@ Example PERF line format (metadata-only):
 v0.6 adds a reliability layer that makes storage writes **deterministic and race-safe** under real user behavior. The app remains local-first and feature-identical, but is significantly less likely to corrupt data or crash under chaos.
 
 #### Phase 1 code links (exact functions changed)
-- **Entries (write safety) — `src/data/storage/moodStorage.ts`**
+- **Entries (write safety) — `src/data/storage/moodStorage.js`**
   - `withEntriesWriteLock` (new): serializes all mutations
   - `upsertEntry` (updated): persist-first, then update caches
   - `deleteEntry` (updated): persist-first, then update caches
   - `clearAllEntries` (updated): persist-first, then clear caches
   - `setAllEntries` (updated): persist-first, then set caches
-- **Settings (write safety) — `src/data/storage/settingsStorage.ts`**
+- **Settings (write safety) — `src/data/storage/settingsStorage.js`**
   - `withSettingsWriteLock` (new): serializes settings writes
   - `setSettings` (updated): persist-first, then update cache (+ structured error log)
 - **UI handlers (never crash-loop)**
-  - `src/features/calendar/screens/CalendarScreen.tsx`: modal save `onPress` (no throw), `handlePressDate` (stale-read guard), save spam guard (`isSavingRef`)
-  - `src/features/journal/screens/JournalScreen.tsx`: `handleSaveEdit`, delete confirm `onPress` (try/catch + user-safe alerts)
-  - `src/features/settings/screens/SettingsScreen.tsx`: toggle `onValueChange` handlers + `handleClearData` (try/catch + resync)
+  - `src/features/calendar/screens/CalendarScreen.jsx`: modal save `onPress` (no throw), `handlePressDate` (stale-read guard), save spam guard (`isSavingRef`)
+  - `src/features/journal/screens/JournalScreen.jsx`: `handleSaveEdit`, delete confirm `onPress` (try/catch + user-safe alerts)
+  - `src/features/settings/screens/SettingsScreen.jsx`: toggle `onValueChange` handlers + `handleClearData` (try/catch + resync)
 
 ---
 
@@ -308,10 +305,10 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 - Reduced year pager prop churn by stabilizing mini-month layout styles and avoiding per-item empty-map allocations.
 
 #### Files touched (high signal)
-- `src/perf/probe.ts`
-- `src/features/calendar/screens/CalendarScreen.tsx`
-- `src/features/calendar/screens/CalendarView.tsx`
-- `src/components/calendar/MonthGrid.tsx`
+- `src/perf/probe.js`
+- `src/features/calendar/screens/CalendarScreen.jsx`
+- `src/features/calendar/screens/CalendarView.jsx`
+- `src/components/calendar/MonthGrid.jsx`
 - `docs/perf-calendar.md`
 
 #### Failures prevented
@@ -426,11 +423,11 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
   - Prewarm work is cancellable and focus-aware to avoid leaking compute across navigation.
 
 #### Files touched (high signal)
-- `src/perf/probe.ts`
-- `src/components/calendar/MonthGrid.tsx`
-- `src/components/calendar/monthModel.ts`
-- `src/features/calendar/screens/CalendarScreen.tsx`
-- `src/features/calendar/screens/CalendarView.tsx`
+- `src/perf/probe.js`
+- `src/components/calendar/MonthGrid.jsx`
+- `src/components/calendar/monthModel.js`
+- `src/features/calendar/screens/CalendarScreen.jsx`
+- `src/features/calendar/screens/CalendarView.jsx`
 - `docs/summary.md`
 
 #### Metrics (from dev perf.report)
@@ -480,15 +477,14 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
   - Updated `docs/logger.md` with a clear legend for breadcrumbs, `perf.report` fields, and attribution rules.
 
 #### Files touched (high signal)
-- `src/features/calendar/screens/CalendarView.tsx`
-- `src/features/calendar/screens/CalendarScreen.tsx`
-- `src/components/calendar/MonthGrid.tsx`
-- `src/lib/calendar/monthMatrix.ts`
-- `src/data/storage/storageFaultInjection.ts`
-- `src/data/storage/moodStorage.ts`
-- `src/data/storage/settingsStorage.ts`
-- `src/data/storage/demoSeed.ts`
-- `src/perf/probe.ts`
+- `src/features/calendar/screens/CalendarView.jsx`
+- `src/features/calendar/screens/CalendarScreen.jsx`
+- `src/components/calendar/MonthGrid.jsx`
+- `src/lib/calendar/monthMatrix.js`
+- `src/data/storage/storageFaultInjection.js`
+- `src/data/storage/moodStorage.js`
+- `src/data/storage/settingsStorage.js`
+- `src/perf/probe.js`
 - `docs/logger.md`
 - `docs/summary.md`
 
@@ -538,16 +534,15 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
   - Added a dev-only “Debug Scenarios” runner callable from Metro console (no UI changes).
 
 #### Files touched (high signal)
-- `src/hooks/useTodayKey.ts`
-- `src/lib/utils/date.ts`
-- `src/features/calendar/screens/CalendarScreen.tsx`
-- `src/features/calendar/screens/CalendarView.tsx`
-- `src/data/storage/asyncStorage.ts`
-- `src/data/storage/storageFaultInjection.ts`
-- `src/data/storage/moodStorage.ts`
-- `src/data/storage/settingsStorage.ts`
-- `src/data/storage/demoSeed.ts`
-- `src/dev/debugScenarios.ts`
+- `src/hooks/useTodayKey.js`
+- `src/lib/utils/date.js`
+- `src/features/calendar/screens/CalendarScreen.jsx`
+- `src/features/calendar/screens/CalendarView.jsx`
+- `src/data/storage/asyncStorage.js`
+- `src/data/storage/storageFaultInjection.js`
+- `src/data/storage/moodStorage.js`
+- `src/data/storage/settingsStorage.js`
+- `src/dev/debugScenarios.js`
 - `docs/logger.md`
 - `docs/summary.md`
 
@@ -618,7 +613,7 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 - **Pure helpers**: **`src/lib/todos/`** re-exported via **`src/utils`** for ESLint-safe imports.
 
 #### Files touched (high signal)
-- `src/extensions/*`, `src/components/todayExtensions/*`, `src/components/todo/*`, `src/features/reminders/screens/TodoScreen.tsx`, `src/data/storage/dayTodosStorage.ts`, `src/hooks/useDayTodos.ts`, `docs/AGENTS.md`, `src/data/DATA_CONTRACT.md`
+- `src/extensions/*`, `src/components/todayExtensions/*`, `src/components/todo/*`, `src/features/reminders/screens/TodoScreen.jsx`, `src/data/storage/dayTodosStorage.js`, `src/hooks/useDayTodos.js`, `docs/AGENTS.md`, `src/data/DATA_CONTRACT.md`
 
 #### What remains out of scope
 - **`expo-notifications`** (or similar) for firing at **`reminderMinutes`**.
@@ -637,19 +632,19 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 - Reduce surprise at **real deploy** time: native identifiers, crash containment, calendar load consistency, and CI that catches broken Metro bundles early.
 
 #### Fixes added (engineering summary)
-- **`app.json`**: URL **`scheme`**, **`ios.bundleIdentifier`**, **`android.package`** (interim **`com.maxiguillermo.kairo`** — replace when final).
+- **`app.config.js`**: URL **`scheme`**, **`ios.bundleIdentifier`**, **`android.package`** (interim **`com.maxiguillermo.kairo`** — replace when final).
 - **`AppErrorBoundary`**: fallback UI + **Try again** inside **`AppThemeProvider`**; **`app.boundary.render`** (error name only).
 - **`eas.json`**: starter EAS profiles (**development** / **preview** / **production**).
 - **Calendar**: **`fetchMoodCalendarSnapshot`**, **`dateKeys`**, shared **`afterNextFrame`**.
-- **Dates**: stricter **`parseISODate`**, safe display formatters for bad keys (**`src/lib/utils/date.ts`**).
+- **Dates**: stricter **`parseISODate`**, safe display formatters for bad keys (**`src/lib/utils/date.js`**).
 - **npm / CI**: **`doctor`**, **`export:ios-check`**, **`export:bundles-check`**; workflow runs **`expo-doctor`** + bundle export; **20 min** timeout.
-- **Tests**: **`calendarSnapshot.test.ts`**, **`entry.test.ts`**, continued calendar/date tests.
+- **Tests**: **`calendarSnapshot.test.js`**, **`entry.test.js`**, continued calendar/date tests.
 - **Docs**: **`docs/WEB_DEPLOYMENT_CHUNKS.md`** plus README / handbook / checklists synced.
 
 #### Files touched (high signal)
-- `app.json`, `eas.json`, `package.json`, `.github/workflows/ci.yml`, `.gitignore`
-- `src/app/AppErrorBoundary.tsx`, `src/app/RootApp.tsx`, `src/app/index.ts`
-- `src/data/storage/calendarSnapshot.ts` (+ test), `src/lib/utils/date.ts`, `dateKeys.ts`, `afterNextFrame.ts`
+- `app.config.js`, `eas.json`, `package.json`, `.github/workflows/ci.yml`, `.gitignore`
+- `src/bootstrap/AppErrorBoundary.jsx`, `src/bootstrap/RootApp.jsx`
+- `src/data/storage/calendarSnapshot.js` (+ test), `src/lib/utils/date.js`, `dateKeys.js`, `afterNextFrame.js`
 - `docs/*.md`, `README.md`, `docs/ENGINEERING_HANDOFF.md`, `docs/SECURITY_CHECKLIST.md`
 
 #### What remains intentionally out of scope
@@ -683,10 +678,10 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 
 | Topic | Verified source |
 |--------|----------------|
-| Appearance modes | `src/types/settings.types.ts`, `AppThemeContext`, `SettingsScreen` |
-| `userInterfaceStyle: automatic` in **app.json** vs in-app Appearance lock | `app.json`, `docs/DECISIONS.md` §12, `docs/DESIGN_SYSTEM.md` |
-| Journal **`JOURNAL_LIST_IMPL`** FlashList default | `src/features/journal/screens/JournalScreen.tsx` |
-| Journal **`freezeOnBlur: false`** | `src/navigation/RootNavigator.tsx` |
+| Appearance modes | `src/types/settings.types.js`, `AppThemeContext`, `SettingsScreen` |
+| `userInterfaceStyle: automatic` in **app.config.js** vs in-app Appearance lock | `app.config.js`, `docs/DECISIONS.md` §12, `docs/DESIGN_SYSTEM.md` |
+| Journal **`JOURNAL_LIST_IMPL`** FlashList default | `src/features/journal/screens/JournalScreen.jsx` |
+| Journal **`freezeOnBlur: false`** | `src/navigation/RootNavigator.jsx` |
 | ESLint **`domain`/`insights`** patterns | `eslint.config.cjs` (directories may be absent) |
 
 #### Quick validation checklist (docs-only pass)
@@ -698,7 +693,7 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 #### Follow-ups (tooling + native chrome)
 
 - **`eslint.config.cjs`**: **`no-restricted-imports`** UI messages now consistently direct engineers to **`src/storage`** (not `src/data`); domain AsyncStorage hint aligned; **`src/lib`** hint references **`utils`** + facades instead of non-existent **`domain`** in typical paths.
-- **`app.json`**: **`userInterfaceStyle`** set from **`light`** → **`automatic`** so Expo/native surfaces can track system appearance while **`AppThemeProvider`** still resolves locked Light/Dark in-app.
+- **`app.config.js`**: **`userInterfaceStyle`** set from **`light`** → **`automatic`** so Expo/native surfaces can track system appearance while **`AppThemeProvider`** still resolves locked Light/Dark in-app.
 - **Theme-aware splash**: **`expo-splash-screen`** plugin + **`splash` / `ios.splash` / `android.splash`** **`dark`** backgrounds (`#F2F2F7` light, `#000000` dark); placeholder **`assets/images/splash-icon.png`** (replace with branded art); **`android.adaptiveIcon.backgroundColor`** → `#F2F2F7`.
 
 ---
@@ -708,17 +703,17 @@ v0.6 adds a reliability layer that makes storage writes **deterministic and race
 #### Summary
 
 - **Settings → Appearance**: second segmented control **Solid | Gradient**, persisted as **`AppSettings.moodGradeColorStyle`** (`settingsStorage`; default **`solid`**). **`AppThemeProvider`** exposes **`moodGradeColorStyle`** + **`setMoodGradeColorStyle`** for instant UI reaction.
-- **Rendering**: **`moodGradeBloom.ts`** implements the design **135°** stops: **`mood` → `moodGradientMid` → `moodBloomAccent` (#FFB7E5)** at **0 / 0.7 / 1** (**TL→BR**). **`MoodGradeSurface`**, calendar **`MonthGrid`**, **`MoodPicker`**, **`MoodBadge`**, **`JournalScreen`**, **`CalendarView`** stay wired through **`extraData`** / props. **Solid** avoids gradient cost as the default fallback.
+- **Rendering**: **`moodGradeBloom.js`** implements the design **135°** stops: **`mood` → `moodGradientMid` → `moodBloomAccent` (#FFB7E5)** at **0 / 0.7 / 1** (**TL→BR**). **`MoodGradeSurface`**, calendar **`MonthGrid`**, **`MoodPicker`**, **`MoodBadge`**, **`JournalScreen`**, **`CalendarView`** stay wired through **`extraData`** / props. **Solid** avoids gradient cost as the default fallback.
 
 #### Touch list
 
 | File / area | Notes |
 |-------------|-------|
-| `src/types/settings.types.ts`, `settingsStorage*` | Persisted **moodGradeColorStyle** validation + corrupt handling |
-| `src/theme/AppThemeContext.tsx`, `moodGradeBloom.ts`, `MoodGradeSurface.tsx` | Gradient math + reusable surface primitive |
-| `src/theme/colors.ts` | **`mood`**, **`moodGradientMid`**, **`moodBloomAccent`**, **`moodBackground`** (Bloom spec) |
-| `monthModel.ts`, `MonthGrid.tsx` | **`moodGradeByDay`** + gradient dots/fills |
-| `CalendarScreen.tsx`, `CalendarView.tsx`, `JournalScreen.tsx` | Props + **`extraData`** wiring where lists recycle rows |
-| `SettingsScreen.tsx` | Second LiquidGlass segment row under Appearance |
+| `src/types/settings.types.js`, `settingsStorage*` | Persisted **moodGradeColorStyle** validation + corrupt handling |
+| `src/theme/AppThemeContext.jsx`, `moodGradeBloom.js`, `MoodGradeSurface.jsx` | Gradient math + reusable surface primitive |
+| `src/theme/colors.js` | **`mood`**, **`moodGradientMid`**, **`moodBloomAccent`**, **`moodBackground`** (Bloom spec) |
+| `monthModel.js`, `MonthGrid.jsx` | **`moodGradeByDay`** + gradient dots/fills |
+| `CalendarScreen.jsx`, `CalendarView.jsx`, `JournalScreen.jsx` | Props + **`extraData`** wiring where lists recycle rows |
+| `SettingsScreen.jsx` | Second LiquidGlass segment row under Appearance |
 | `src/data/DATA_CONTRACT.md`, **`docs/DESIGN_SYSTEM.md`**, **`README.md`**, **`docs/CHANGELOG.md`** | Contract + design + product notes |
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Fails when a doc names an npm script that does not exist, or an agent instruction file names a
- * repo path that does not exist.
+ * Fails when a tracked doc names an npm script or a repo path that does not exist, or a path on
+ * one person's machine.
  * Agents follow these files literally, so a stale command or path sends them the wrong way
  * (the TypeScript-to-JavaScript migration left `npm run typecheck` and many `.ts` paths behind).
  */
@@ -36,17 +36,27 @@ const allDocs = tracked.filter(
   (f) => /\.mdc?$/.test(f) && !f.startsWith('node_modules/') && !HISTORICAL.has(f) && fs.existsSync(path.join(root, f)),
 );
 const docs = [...new Set([...agentDocs, ...allDocs])];
-const checksPaths = new Set(agentDocs);
 
 const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.cjs', '.json', '/index.js'];
 const PATH_PREFIX = /^(?:\.\.?\/)*(?:src|scripts|docs|supabase|assets|\.claude|\.cursor|\.github|\.hermes)\//;
 const ROOT_FILE = /^[\w.-]+\.(?:md|json|js|cjs|mjs)$/;
 const CODE_FILE = /^[\w.-]+\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
 
+// A path git ignores is a local-only file (e.g. .cursor/mcp.json), so a doc may name it.
+const isIgnored = (p) => {
+  try {
+    execFileSync('git', ['check-ignore', '-q', p], { cwd: root });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 function resolves(candidate, docDir) {
   const clean = candidate.replace(/[#?].*$/, '').replace(/\/$/, '');
-  return [root, path.join(root, docDir)].some((base) =>
-    SUFFIXES.some((s) => fs.existsSync(path.join(base, clean + s))),
+  return (
+    [root, path.join(root, docDir)].some((base) => SUFFIXES.some((s) => fs.existsSync(path.join(base, clean + s)))) ||
+    isIgnored(path.relative(root, path.resolve(root, docDir, clean)))
   );
 }
 
@@ -60,14 +70,17 @@ for (const doc of docs) {
       if (!scripts.has(name)) problems.push(`${where}  unknown npm script: npm run ${name}`);
     }
     if (/\bnpm test\b/.test(line) && !scripts.has('test')) problems.push(`${where}  unknown npm script: npm test`);
-    if (!checksPaths.has(doc)) return;
 
     const tokens = [
       ...[...line.matchAll(/`([^`]+)`/g)].flatMap((m) => m[1].trim().split(/\s+/)),
       ...[...line.matchAll(/\]\((?!https?:|mailto:|#)([^)\s]+)\)/g)].map((m) => m[1]),
     ];
     for (const token of tokens) {
-      if (/[*{}<>$]/.test(token)) continue;
+      if (/^\/(?:Users|home)\/[^/]+/.test(token)) {
+        problems.push(`${where}  machine-specific path: ${token}`);
+        continue;
+      }
+      if (/[*{}<>$…]/.test(token)) continue;
       if (PATH_PREFIX.test(token) || (ROOT_FILE.test(token) && !token.includes('/'))) {
         if (ROOT_FILE.test(token) && !PATH_PREFIX.test(token) && !resolves(token, docDir) && !basenames.has(token)) {
           problems.push(`${where}  missing file: ${token}`);

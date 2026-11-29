@@ -39,7 +39,7 @@ npm run validate          # typecheck + lint + 280 tests — PASS
 
 | Area | Change |
 |------|--------|
-| Config | **`app.config.ts`**, **`eas.json`**, production build/submit scripts, **`.env.example`**. |
+| Config | **`app.config.js`**, **`eas.json`**, production build/submit scripts, **`.env.example`**. |
 | Legal / support | Settings → Privacy, Terms, Support (**`Linking`**); version via **`formatReleaseVersionLine()`**; Clear All Data footer. |
 | Docs | **`DEPLOYMENT.md`**, **`PRIVACY.md`**, **`TERMS.md`**, **`RELEASE_CHECKLIST.md`** updated. |
 
@@ -54,7 +54,7 @@ npm run validate          # typecheck + lint + 280 tests — PASS
 
 | Issue | Mitigation |
 |-------|------------|
-| Transient cold-start migration failure | **`runBootstrapWithRetry`** (3 attempts, 50–150 ms backoff) in **`bootstrap.ts`**. |
+| Transient cold-start migration failure | **`runBootstrapWithRetry`** (3 attempts, 50–150 ms backoff) in **`bootstrap.js`**. |
 | Fast calendar day taps racing **`getEntry`** | Centralized in **`useCalendarDayPress`** with request-id guard. |
 | Invalid calendar day keys opening editor / saving | Guard on tap; validate before save. |
 | Today stale after local midnight (tab open) | Focus effect re-runs when **`today`** changes. |
@@ -136,9 +136,9 @@ npm run validate          # typecheck + lint + 280 tests — PASS
 | **`useGoalsFocusLoad`** | Goals list focus reload + perf flush; keeps **GoalsScreen** free of duplicate **`InteractionManager`** wiring. |
 | **`CalendarEditModal`** + **`useCalendarEntryEdit`** | Quick-edit sheet UI + save/day-tap state; same pageSheet behavior as before extraction. |
 | **`src/storage` facade** | UI never touches raw AsyncStorage (ESLint). |
-| **`app.config.ts` + EAS profiles** | Reproducible release variants. |
+| **`app.config.js` + EAS profiles** | Reproducible release variants. |
 
-**Remaining structure debt:** **`CalendarScreen.tsx`** (~480 LOC) — month row render + large-title scroll remain; modal/save extracted to **`CalendarEditModal`** + **`useCalendarEntryEdit`**. **`GoalsScreen.tsx`** (~850 LOC) unchanged in scope.
+**Remaining structure debt:** **`CalendarScreen.jsx`** (~480 LOC) — month row render + large-title scroll remain; modal/save extracted to **`CalendarEditModal`** + **`useCalendarEntryEdit`**. **`GoalsScreen.jsx`** (~850 LOC) unchanged in scope.
 
 ---
 

@@ -16,22 +16,22 @@ Goal: a new engineer can ship safely in ~10 minutes.
 
 | Layer | Location |
 |--------|-----------|
-| UI | `src/features/*/screens/`, `src/screens/index.ts` (barrel), `src/components/`, `src/hooks/` |
-| Cross-cutting constants | **`src/constants/`** (e.g. `APP_RELEASE_VERSION` — keep in sync with `app.json`) |
+| UI | `src/features/*/screens/`, `src/screens/index.js` (barrel), `src/components/`, `src/hooks/` |
+| Cross-cutting constants | **`src/constants/`** (e.g. `APP_RELEASE_VERSION` — keep in sync with `app.config.js`) |
 | Pure helpers | **`src/utils/`**, **`src/lib/**`** (no React / nav / persistence in pure rules) |
 | Persistence API (screens import this) | **`src/storage/`** |
 | Persistence implementation | `src/data/storage/` |
 | Logging / console safety | **`src/security/`** (implementation under `src/lib/security/`) |
-| Theme + appearance runtime | **`src/theme/AppThemeContext.tsx`** (`useAppTheme()`) |
+| Theme + appearance runtime | **`src/theme/AppThemeContext.jsx`** (`useAppTheme()`) |
 | Dev perf probes | **`src/perf/`** |
 
 See **`docs/architecture.md`** for enforced import boundaries and ESLint rationale.
 
-Reserved-but-empty ESLint buckets **`src/domain/`**, **`src/logic/`**, **`src/insights/`** may appear in tooling; **`src/utils`** is where most pure helpers live today (**`docs/PROJECT_STRUCTURE.md`**). For **web-only** deployment sequencing (non-primary today), see **`docs/WEB_DEPLOYMENT_CHUNKS.md`**.
+ESLint reserves `domain`, `logic` and `insights` folders under `src` that don't exist yet; **`src/utils`** is where most pure helpers live today (**`docs/PROJECT_STRUCTURE.md`**). For **web-only** deployment sequencing (non-primary today), see **`docs/WEB_DEPLOYMENT_CHUNKS.md`**.
 
 ### Navigation & chrome (shipping UI)
 
-- **Tabs** + **`FloatingTabBar`**: Calendar (stack), Today, Journal — `src/navigation/RootNavigator.tsx`.
+- **Tabs** + **`FloatingTabBar`**: Calendar (stack), Today, Journal — `src/navigation/RootNavigator.jsx`.
 - **`FloatingTabBar`**: **`LiquidGlass`** capsule, **`useSafeAreaInsets()`** for bottom inset, narrower than legacy tab bars.
 - **Settings**: modal stack screen (**not** a tab); Appearance = **segmented capsule** (**Auto / Light / Dark**) + Theme row (calendar dot vs fill). Gear from `ScreenHeader` / Calendar toolbar.
 - **Journal**: **`FlashList`** by default (`JOURNAL_LIST_IMPL` in `JournalScreen`); **`freezeOnBlur: false`** on that tab only to reduce thaw hitches — see **`docs/PERFORMANCE.md`**.
@@ -40,7 +40,7 @@ Reserved-but-empty ESLint buckets **`src/domain/`**, **`src/logic/`**, **`src/in
 ### Data flow: “tap day → edit → save”
 
 1) User taps a day in **MonthGrid**  
-   → render model maps day → **`YYYY-MM-DD`** (`src/components/calendar/monthModel.ts`).
+   → render model maps day → **`YYYY-MM-DD`** (`src/components/calendar/monthModel.js`).
 
 2) **CalendarScreen** updates selection and loads entry (`getEntry`) with latest-only/async guards.
 

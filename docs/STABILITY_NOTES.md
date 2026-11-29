@@ -7,7 +7,7 @@ Companion to **storage corruption** docs (`src/data/DATA_CONTRACT.md`) and **per
 ### Persistence bootstrap retry (2026-05)
 
 - **`ensureLocalPersistenceReady`** runs migrations through **`runBootstrapWithRetry`** (3 attempts, short backoff) so a single transient AsyncStorage read failure on cold start does not brick the session.
-- Tests: `persistence.test.ts` — transient key failure succeeds; sustained `getItem` failure rejects after retries.
+- Tests: `persistence.test.js` — transient key failure succeeds; sustained `getItem` failure rejects after retries.
 
 ### Calendar day tap (shared hook)
 
@@ -22,13 +22,13 @@ Companion to **storage corruption** docs (`src/data/DATA_CONTRACT.md`) and **per
 
 ### Clear All Data (store compliance)
 
-- **`clearAllUserData`** (`src/data/storage/userDataReset.ts`) wipes mood entries, habit selections, tracked habits (defaults), goals, and tasks/reminder shards. **Settings** appearance prefs are preserved.
-- Test: `userDataReset.test.ts`.
+- **`clearAllUserData`** (`src/data/storage/userDataReset.js`) wipes mood entries, habit selections, tracked habits (defaults), goals, and tasks/reminder shards. **Settings** appearance prefs are preserved.
+- Test: `userDataReset.test.js`.
 
 ### Single source for local calendar-day validity
 
-- **`isValidLocalCalendarDayKey`** (`src/lib/utils/date.ts`) — `YYYY-MM-DD` strings that are real calendar dates (leap years, month lengths), via shared `parseISODate`.
-- **`isValidISODateKey`** in `src/data/model/entry.ts` delegates to that helper so storage and UI agree.
+- **`isValidLocalCalendarDayKey`** (`src/lib/utils/date.js`) — `YYYY-MM-DD` strings that are real calendar dates (leap years, month lengths), via shared `parseISODate`.
+- **`isValidISODateKey`** in `src/data/model/entry.js` delegates to that helper so storage and UI agree.
 
 ### Calendar day tap
 
@@ -53,15 +53,15 @@ Companion to **storage corruption** docs (`src/data/DATA_CONTRACT.md`) and **per
 
 ### Daily Activity range reads
 
-- **`getDayActivityRange`** batches **`getTasksForDate`** (day Reminder shards) so a **wide local date range** cannot fire unbounded parallel AsyncStorage reads. Ordering stays aligned with the enumerated date list (regression: `dailyActivityRepository.test.ts`).
+- **`getDayActivityRange`** batches **`getTasksForDate`** (day Reminder shards) so a **wide local date range** cannot fire unbounded parallel AsyncStorage reads. Ordering stays aligned with the enumerated date list (regression: `dailyActivityRepository.test.js`).
 
 ## Tests
 
-- `src/lib/utils/date.test.ts` — validity + coercion.
-- `src/lib/calendar/timeline/routeParams.test.ts` — anchor + initial selection keys.
-- `src/lib/utils/latestOnly.test.ts` — rapid-tap request semantics.
-- `src/data/storage/moodStorage.test.ts` — upsert rejects invalid date/mood without writing.
-- `src/data/repositories/dailyActivityRepository.test.ts` — composed read model, range truncation, **wide-range reminder batching alignment**.
+- `src/lib/utils/date.test.js` — validity + coercion.
+- `src/lib/calendar/timeline/routeParams.test.js` — anchor + initial selection keys.
+- `src/lib/utils/latestOnly.test.js` — rapid-tap request semantics.
+- `src/data/storage/moodStorage.test.js` — upsert rejects invalid date/mood without writing.
+- `src/data/repositories/dailyActivityRepository.test.js` — composed read model, range truncation, **wide-range reminder batching alignment**.
 
 ## Verification
 

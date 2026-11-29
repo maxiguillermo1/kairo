@@ -7,9 +7,9 @@ If you change one of these, update this doc and the relevant module comments.
 
 - **Decision**: The canonical day identifier is a local date key string `YYYY-MM-DD`.
 - **Where enforced**:
-  - `src/lib/utils/date.ts` (`toLocalDayKey`, `formatDateToISO`, `parseISODate` — rejects malformed keys and impossible calendar dates)
-  - `src/lib/utils/dateKeys.ts` (strict `YYYY-MM-DD` string helpers for calendar mapping)
-  - `src/data/model/entry.ts` (`isValidISODateKey`)
+  - `src/lib/utils/date.js` (`toLocalDayKey`, `formatDateToISO`, `parseISODate` — rejects malformed keys and impossible calendar dates)
+  - `src/lib/utils/dateKeys.js` (strict `YYYY-MM-DD` string helpers for calendar mapping)
+  - `src/data/model/entry.js` (`isValidISODateKey`)
 - **Why**: Product semantics are “how was *my day*”, which is naturally local time.
 - **Failure mode**: using `toISOString().slice(0,10)` (UTC) can shift days near midnight and break streaks/history.
 - **Do not change casually**: switching to UTC keys is a migration-level decision.
@@ -18,16 +18,16 @@ If you change one of these, update this doc and the relevant module comments.
 
 - **Decision**: Calendar UI components use `monthIndex0` (`0..11`) because JS `Date` does.
 - **Where**:
-  - `src/components/calendar/MonthGrid.tsx`
-  - `src/features/calendar/screens/CalendarView.tsx`, `src/features/calendar/screens/CalendarScreen.tsx`
+  - `src/components/calendar/MonthGrid.jsx`
+  - `src/features/calendar/screens/CalendarView.jsx`, `src/features/calendar/screens/CalendarScreen.jsx`
 - **Failure mode**: off-by-one month bugs when mixing with `YYYY-MM` strings (which are 1-based).
 
 ### 3) “Today” is a **single source of truth** that updates across midnight (no polling)
 
 - **Decision**: Calendar screens own `todayKey` via `useTodayKey()` (one timer to next local midnight + AppState “active” resync).
 - **Where**:
-  - `src/hooks/useTodayKey.ts`
-  - `src/features/calendar/screens/CalendarScreen.tsx`, `src/features/calendar/screens/CalendarView.tsx` (pass `todayKey` to `MonthGrid`)
+  - `src/hooks/useTodayKey.js`
+  - `src/features/calendar/screens/CalendarScreen.jsx`, `src/features/calendar/screens/CalendarView.jsx` (pass `todayKey` to `MonthGrid`)
 - **Why**: fixes “app open across midnight” staleness **without polling** and without putting `new Date()` calls in hot loops.
 - **Failure mode**: stale “today” highlight/title until remount if this hook is bypassed.
 - **Enforcement**: keep `todayKey` a primitive string; avoid propagating new objects/arrays that could cause rerenders during scroll.
@@ -45,7 +45,7 @@ If you change one of these, update this doc and the relevant module comments.
 ### 5) Session caches are allowed (performance), but must be invalidated on writes
 
 - **Decision**: data layer uses in-memory caches and derived caches (group-by-month, sorted lists).
-- **Where**: `src/data/storage/moodStorage.ts`
+- **Where**: `src/data/storage/moodStorage.js`
 - **Invariant**: *all writes must be immutable-on-write and must invalidate/update derived caches*.
 - **Failure mode**: stale derived caches causing UI to show outdated data until restart.
 
@@ -65,8 +65,8 @@ If you change one of these, update this doc and the relevant module comments.
 
 - **Decision**: UI code must not call `console.*`; use `logger` which redacts and is production-safe.
 - **Where**:
-  - `src/security/*` facade (impl: `src/lib/security/logger.ts`)
-  - console patch: `src/lib/logging/patchConsole.ts`
+  - `src/security/*` facade (impl: `src/lib/security/logger.js`)
+  - console patch: `src/lib/logging/patchConsole.js`
   - enforced in UI: `eslint.config.cjs` (`no-console`)
 - **Failure mode**: leaking notes/entries into device logs or crash reports.
 
@@ -74,40 +74,40 @@ If you change one of these, update this doc and the relevant module comments.
 
 - **Decision**: Calendar grids and year/month lists avoid per-cell/per-item allocations where possible.
 - **Where**:
-  - `src/components/calendar/MonthGrid.tsx`
-  - `src/features/calendar/screens/CalendarView.tsx`, `src/features/calendar/screens/CalendarScreen.tsx`
+  - `src/components/calendar/MonthGrid.jsx`
+  - `src/features/calendar/screens/CalendarView.jsx`, `src/features/calendar/screens/CalendarScreen.jsx`
 - **If you change**: re-check scroll smoothness and navigation transitions; prefer memoized callbacks and stable styles.
 
 ### 9) Dev-only fail-fast at module boundaries
 
 - **Decision**: In development, invalid inputs to data-layer boundaries should throw early (faster debugging).
 - **Where**:
-  - `src/data/storage/moodStorage.ts` (`getEntry`, `upsertEntry`, `createEntry`, range helpers)
-  - `src/data/storage/settingsStorage.ts` (settings invariants)
+  - `src/data/storage/moodStorage.js` (`getEntry`, `upsertEntry`, `createEntry`, range helpers)
+  - `src/data/storage/settingsStorage.js` (settings invariants)
 - **Production behavior**: remains resilient (logs metadata and uses safe fallbacks instead of crashing).
 
 ### 10) Writes are serialized (no lost updates)
 
 - **Decision**: Overlapping writes must not race. Storage uses a simple promise “tail” lock per key to serialize mutations.
 - **Where**:
-  - `src/data/storage/moodStorage.ts`
-  - `src/data/storage/settingsStorage.ts`
+  - `src/data/storage/moodStorage.js`
+  - `src/data/storage/settingsStorage.js`
 - **Failure mode**: two saves overlap → last writer wins → silent data loss.
 
 ### 11) Deterministic fault injection exists (dev/test only)
 
 - **Decision**: Storage has a deterministic chaos injector (seeded) to reproduce AsyncStorage failures/delays.
 - **Where**:
-  - injection point: `src/data/storage/asyncStorage.ts`
-  - fault injection config: `src/data/storage/storageFaultInjection.ts`
-  - dev runner: `src/dev/debugScenarios.ts` (installed in dev by `src/app/RootApp.tsx`)
+  - injection point: `src/data/storage/asyncStorage.js`
+  - fault injection config: `src/data/storage/storageFaultInjection.js`
+  - dev runner: `src/dev/debugScenarios.js` (installed in dev by `src/bootstrap/RootApp.jsx`)
 - **Why**: reliability issues must be reproducible, not “it happened once”.
 
 ### 12) Runtime appearance follows persisted settings (`system` \| `light` \| `dark`)
 
 - **Decision**: Users can pin **Light**, **Dark**, or follow **System** (`AppearancePreference` → `appearance` field in persisted settings).
-- **Where resolved**: `src/theme/AppThemeContext.tsx` (`useAppTheme()`), UI `SettingsScreen` Appearance segmented capsule (persists via `setAppearancePreference`).
-- **`app.json` note**: Expo `userInterfaceStyle` is **`automatic`** so native chrome follows the OS scheme. **Launch splash**: light `#F2F2F7`, dark `#000000` via **`expo-splash-screen`** (`app.json` + `plugins`). **`AppThemeProvider`** + persisted **`appearance`** still override in-app UI when the user locks Light or Dark (splash vs first React frame can differ briefly).
+- **Where resolved**: `src/theme/AppThemeContext.jsx` (`useAppTheme()`), UI `SettingsScreen` Appearance segmented capsule (persists via `setAppearancePreference`).
+- **`app.config.js` note**: Expo `userInterfaceStyle` is **`automatic`** so native chrome follows the OS scheme. **Launch splash**: light `#F2F2F7`, dark `#000000` via **`expo-splash-screen`** (`app.config.js` + `plugins`). **`AppThemeProvider`** + persisted **`appearance`** still override in-app UI when the user locks Light or Dark (splash vs first React frame can differ briefly).
 - **Failure mode**: reading settings after first paint defaults briefly to **`system`** until AsyncStorage hydrate completes (potential one-frame/theme tick on cold boot if we don’t gate UI — known trade-off).
 
 ### 13) Native-first ship; web is optional
@@ -118,7 +118,7 @@ If you change one of these, update this doc and the relevant module comments.
 ### 14) Day-scoped **Reminders** (`kairo.dayTodos`) — in-app times, not push by default
 
 - **Decision**: Per local **`YYYY-MM-DD`**, users get a **Reminders** list (user-facing name). Optional **`reminderMinutes`** (`0..1439`, local wall clock) drives **UI** ordering/teasers/overdue styling on **that day** only. **No OS notification** is scheduled unless a future feature adds **`expo-notifications`** (or similar) with explicit permission UX.
-- **Where**: `src/data/storage/dayTodosStorage.ts`, `src/types/todo.types.ts`, `src/lib/todos/reminderTime.ts`, `src/features/reminders/screens/TodoScreen.tsx`, `DayExtensionsHostContext` for modal → stack navigation.
+- **Where**: `src/data/storage/dayTodosStorage.js`, `src/types/todo.types.js`, `src/lib/todos/reminderTime.js`, `src/features/reminders/screens/TodoScreen.jsx`, `DayExtensionsHostContext` for modal → stack navigation.
 - **Route naming**: Stack route stays **`Todo`** for stability; UI strings say **Reminders**.
 - **Failure mode**: Marketing or copy that promises alarms without implementing scheduling — keep docs and in-app hints honest.
 

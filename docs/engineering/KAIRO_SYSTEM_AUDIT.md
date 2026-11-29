@@ -1,6 +1,6 @@
 # Kairo System Audit
 
-**Repository:** `/Users/astrofy/Desktop/Kairo`  
+**Repository:** `maxiguillermo1/kairo`  
 **Branch:** `engineering/kairo-full-system-audit`  
 **Baseline commit:** `7ac0eaf` (tag: `checkpoint/pre-audit-20260731-124441`)  
 **Audit date:** 2026-07-31  

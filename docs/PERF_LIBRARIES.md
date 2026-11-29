@@ -9,7 +9,7 @@ This file is intentionally strict: **only** libraries with clear benefit, low ri
 - Navigation: **React Navigation v7**, `native-stack` already in use
 - List perf:
   - Calendar month timeline uses **FlashList**.
-  - Journal timeline defaults to **`FlashList`** as well (`JOURNAL_LIST_IMPL === 'flashlist'` in `src/features/journal/screens/JournalScreen.tsx`; set to **`'flatlist'`** locally if you need a regression comparison).
+  - Journal timeline defaults to **`FlashList`** as well (`JOURNAL_LIST_IMPL === 'flashlist'` in `src/features/journal/screens/JournalScreen.jsx`; set to **`'flatlist'`** locally if you need a regression comparison).
 
 ---
 
@@ -36,5 +36,5 @@ These are **not** new libraries; they’re config/code-level best practices. We 
 - **`react-native-screens`**: calling `enableScreens()` can improve navigation memory/perf in some setups (docs: [react-native-screens](https://docs.expo.dev/versions/latest/sdk/screens/)).  
   - Risk note: usually safe, but we’ll treat it as an optimization behind baseline proof, because it can subtly change lifecycle/mounting.
 
-- **Avoid blanket “freeze inactive screens” toggles across all tabs**: React Navigation **`freezeOnBlur`** saves work for inactive routes but thawing **`FlashList`** can hitch. Kairo freezes **Calendar** and **Today**, but **`Journal`** opts into **`freezeOnBlur: false`** (`RootNavigator.tsx`) as a pragmatic trade-off.
+- **Avoid blanket “freeze inactive screens” toggles across all tabs**: React Navigation **`freezeOnBlur`** saves work for inactive routes but thawing **`FlashList`** can hitch. Kairo freezes **Calendar** and **Today**, but **`Journal`** opts into **`freezeOnBlur: false`** (`RootNavigator.jsx`) as a pragmatic trade-off.
 

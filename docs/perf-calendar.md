@@ -21,7 +21,7 @@ This document describes Kairo’s calendar hot paths and the “rules of engagem
 - **Data load**: **`fetchMoodCalendarSnapshot`** on focus (deferred via **`InteractionManager.runAfterInteractions`**) pulls **entries-by-month index + settings** in one parallel, coalesced read (`calendar.loadData` perf event in dev).
 - **Month rows**: **`CalendarTimelineMonth`** (`React.memo` + `timelineMonthPropsEqual`) is the production row component; **`selectedDateRef`** keeps **`renderMonthItem`** stable across day taps while **`extraData`** still carries `selectedDate` for recycled rows.
 - **Recycle epoch**: **`calendarListEpoch`** bumps only when local **today** changes across blur (`didLocalTodayChangeAcrossBlur`) or at midnight while focused — not on every tab focus.
-- **FlashList sizing**: **`overrideItemLayout`** uses **`computeMonthTimelineRowHeights`** (5- vs 6-week months) from `src/lib/calendar/timeline/flashListLayout.ts` (re-exported via **`src/utils`**).
+- **FlashList sizing**: **`overrideItemLayout`** uses **`computeMonthTimelineRowHeights`** (5- vs 6-week months) from `src/lib/calendar/timeline/flashListLayout.js` (re-exported via **`src/utils`**).
 - **Deferred work**: window extend / recenter **`InteractionManager`** tasks are **cancelled on blur** and guarded with **`isFocusedRef`** so hidden tabs do not apply stale list mutations.
 
 #### Year pager (`CalendarView`)
@@ -121,7 +121,7 @@ This is emitted after interactions by `usePerfScreen` and summarizes commit dura
    - `calendar.dayTapToModalOpen` and `calendar.modalSave.*`
 3) Record a short “before/after” snapshot (same device, same dataset).
 
-Optional **worst-case list** profiling (device, local-only): temporarily widen the anchored month window in `src/lib/calendar/timeline/constants.ts` / `CalendarScreen` initial offsets while keeping `renderMonthItem`, `extraData`, and `setCulpritPhase` tags unchanged; compare `perf.listRenderSummary` and hitch phases, then revert before shipping.
+Optional **worst-case list** profiling (device, local-only): temporarily widen the anchored month window in `src/lib/calendar/timeline/constants.js` / `CalendarScreen` initial offsets while keeping `renderMonthItem`, `extraData`, and `setCulpritPhase` tags unchanged; compare `perf.listRenderSummary` and hitch phases, then revert before shipping.
 
 Suggested table to paste into a PR/summary:
 

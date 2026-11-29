@@ -55,8 +55,7 @@ Boot resilience: `AppErrorBoundary` offers retry on subtree failures. Details: [
 | Technology | What it is |
 |------------|------------|
 | **Expo** | A toolkit that wraps React Native so you can build iOS/Android apps with one codebase and simpler native tooling. |
-| **React Native** | A framework for building mobile apps using JavaScript/TypeScript and native UI components. |
-| **TypeScript** | JavaScript with static types — catches many bugs before runtime. |
+| **React Native** | A framework for building mobile apps using JavaScript and native UI components. |
 | **SQLite** | A small on-device database (via `expo-sqlite`) for structured mood/habit/goal data. |
 | **AsyncStorage** | Key-value storage on the device for settings and some legacy blobs. |
 | **Supabase** (optional) | An open-source backend service (Postgres + auth). Kairo uses it only when you set env vars — for optional cloud sync, not for core offline use. |
@@ -119,7 +118,7 @@ npm run start:clear
 | `src/navigation/` | Tab bar and stacks |
 | `docs/` | Full developer documentation (54 files) |
 | `.hermes/` | Engineering standards and policies |
-| `app.config.ts` | Expo config (bundle IDs, icons, version) |
+| `app.config.js` | Expo config (bundle IDs, icons, version) |
 | `eas.json` | EAS build profiles |
 
 Full tree: [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) · Plain-English map: [docs/CODEBASE_MAP.md](docs/CODEBASE_MAP.md).

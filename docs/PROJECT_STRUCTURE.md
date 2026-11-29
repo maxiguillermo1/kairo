@@ -5,12 +5,12 @@
 Abbreviated layout of **`src/`** as implemented. Ignore `node_modules/`, `.expo/`, `ios/`, `android/` unless you are shipping a dev client.
 
 ```
-App.tsx                 # Re-exports src/App (Expo AppEntry resolves App from project root)
+App.js                  # Re-exports src/App (Expo AppEntry resolves App from project root)
 src/
-  App.tsx               # Gesture handler + safe console + RootApp
+  App.jsx               # Gesture handler + safe console + RootApp
   app/                  # RootApp bootstrap, AppErrorBoundary, AppThemeProvider, NavigationContainer, SafeAreaProvider
   components/           # Reusable UI — ui/, mood/, calendar/, habits/, todayExtensions/, todo/ — see docs/COMPONENTS.md
-  constants/            # Release metadata (APP_RELEASE_VERSION) — keep in sync with app.json / package.json
+  constants/            # Release metadata (APP_RELEASE_VERSION) — keep in sync with app.config.js / package.json
   data/
     persistence/        # Schema version rail, bootstrap, KeyValueStore, migrations
     repositories/       # Domain facades over storage implementations
@@ -36,7 +36,7 @@ assets/
   images/
     splash-icon.png
 
-app.json
+app.config.js
 eas.json
 package.json
 
@@ -58,7 +58,7 @@ Root **`README.md`** and **`LICENSE`** are the only long-form docs at the repo r
 
 ### Folders ESLint mentions but does not ship yet
 
-- `src/domain/`, `src/logic/`, `src/insights/` — **optional future** pure-code homes; today most pure helpers live in **`src/utils`** and `src/lib/**`. Adding these directories is fine if they stay free of React, navigation, and storage imports (see `eslint.config.cjs`).
+- `domain`, `logic`, `insights` under `src` — **optional future** pure-code homes (not created yet); today most pure helpers live in **`src/utils`** and `src/lib/**`. Adding these directories is fine if they stay free of React, navigation, and storage imports (see `eslint.config.cjs`).
 
 ### Ownership examples
 

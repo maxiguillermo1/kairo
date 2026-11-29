@@ -38,7 +38,7 @@ Kairo is a local‑first journaling app. User notes can be sensitive. This check
 ### Release hygiene (v0.5 phase, 2026)
 
 - **`npm audit fix`** (non–breaking) was applied during the foundation-hardening passes; some **moderate/low** advisories may remain tied to **Expo SDK / Metro / jest-expo** until those packages publish patched trees.
-- **Version surfaces**: `app.json` → `expo.version`, `package.json` → `version`, **`scheme`**, **`ios.bundleIdentifier`**, **`android.package`**, and `APP_RELEASE_VERSION` in `src/constants/app.ts` should match or be intentionally updated before tagging a build (replace **`com.maxiguillermo.kairo`** if your Apple / Play registration uses another id).
+- **Version surfaces**: `app.config.js` → `version`, `package.json` → `version`, **`scheme`**, **`ios.bundleIdentifier`**, **`android.package`**, and `APP_RELEASE_VERSION` in `src/constants/app.js` should match or be intentionally updated before tagging a build (replace **`com.maxiguillermo.kairo`** if your Apple / Play registration uses another id).
 
 - **ESLint guardrails**: `eslint.config.cjs`
   - bans AsyncStorage in UI code
