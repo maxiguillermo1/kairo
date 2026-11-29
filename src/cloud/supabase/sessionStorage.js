@@ -71,3 +71,18 @@ export async function hasPersistedAuthSession() {
         return false;
     }
 }
+
+/**
+ * The user id in supabase-js's saved login, or null. Reads SecureStore only (no network). Used once
+ * to derive the sync link for a user who signed in before the link existed.
+ */
+export async function readPersistedAuthUserId() {
+    try {
+        const raw = await SecureStore.getItemAsync(getSupabaseAuthStorageKey());
+        const id = raw ? JSON.parse(raw)?.user?.id : null;
+        return typeof id === 'string' && id.length > 0 ? id : null;
+    }
+    catch {
+        return null;
+    }
+}

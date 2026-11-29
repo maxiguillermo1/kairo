@@ -14,7 +14,7 @@
 | Storage stress | Integration | Concurrent writes | Jest | No corruption | Pass | ✅ | `npm run test:storage-stress` |
 | Auth session storage | Unit | SecureStore read/write failures logged | Jest | Graceful degradation | Pass | ✅ | `sessionStorage.test.js` |
 | Fresh sign-in flow | Unit | Snapshot enqueue on sign-in | Jest | Outbox populated | Pass | ✅ | `freshSignInFlow.test.js` |
-| Account switch wipe | Integration | User A → User B without sign-out | — | Local wipe before restore | **Gap** | ❌ | Manual / future test needed |
+| Account switch | Integration | User A → User B without sign-out | `src/cloud/auth/AuthContext.test.jsx` | Ask first; Cancel keeps A's entries, Delete wipes, Add keeps | Covered | ✅ | Decision D3 in `docs/engineering/SYNC_DESIGN.md` |
 | Cloud pull all errors | Unit | All query errors throw | Jest | Partial — error checks added | Partial | ⚠️ | Code review; no dedicated test |
 | iOS bundle | Build | expo export ios | CLI | Bundle succeeds | Not re-run | — | Baseline green at 7ac0eaf |
 | Simulator smoke | Manual | Today/Calendar/Journal flows | iOS Sim | No regression | Not run | — | Recommend `npm run start:ios` |

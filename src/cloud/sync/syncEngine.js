@@ -12,6 +12,7 @@ import { reconcileOutboxAfterPull } from './outboxReconcile';
 import { requeueLocalMoodsOnce } from './moodRequeue';
 import { clearOutbox } from './syncOutbox';
 import { setSyncStatus } from './syncStatusStore';
+import { peekSyncLink } from './syncLink';
 let cloudPullActive = false;
 let syncInFlight = null;
 let retryTimer = null;
@@ -45,8 +46,13 @@ function scheduleRetry() {
         void restoreAuthSession().then((session) => runSyncCycle(session));
     }, RETRY_MS);
 }
+/** Pushes only into the account this device is linked to (never during sign-out or a pending D3 prompt). */
+function sessionMatchesLink(session) {
+    const link = peekSyncLink();
+    return !link || (link.state === 'linked' && link.userId === session.user.id);
+}
 export async function runSyncCycle(session) {
-    if (!isSupabaseConfigured() || !session?.user || !applier) {
+    if (!isSupabaseConfigured() || !session?.user || !applier || !sessionMatchesLink(session)) {
         setSyncStatus('idle');
         return;
     }
@@ -107,13 +113,17 @@ export async function runInitialCloudRestore(user) {
     setSyncStatus('saved');
     setTimeout(() => setSyncStatus('idle'), 2000);
 }
-export async function onUserSignedOut() {
+/** The login went away without a sign-out: stop retrying, keep the outbox for the next sign-in. */
+export function pauseSync() {
     if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = null;
     }
-    await clearOutbox();
     setSyncStatus('idle');
+}
+export async function onUserSignedOut() {
+    pauseSync();
+    await clearOutbox();
 }
 /** @internal Jest */
 export function resetSyncEngineForTests() {

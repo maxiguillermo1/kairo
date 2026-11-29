@@ -72,13 +72,14 @@ function AuthBootstrapLoading({ label = 'Loading account' }) {
 const authGateStyles = StyleSheet.create({
     loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });
-/** Shows login gate when cloud is enabled and user is signed out; otherwise main app. */
+/** Shows the login gate when cloud is enabled and this device isn't linked to an account; otherwise the app. */
 export default function RootNavigator() {
-    const { cloudEnabled, initialized, restoring, user, localOnlyMode, settingsLoaded } = useAuth();
+    const { cloudEnabled, initialized, restoring, user, localOnlyMode, settingsLoaded, deviceLinked } = useAuth();
     if (cloudEnabled && !settingsLoaded) {
         return _jsx(AuthBootstrapLoading, { label: "Loading Kairo" });
     }
-    if (cloudEnabled && !user && !localOnlyMode) {
+    // A linked device stays open without a session (offline, or waiting to sign in again): its data is here.
+    if (cloudEnabled && !user && !localOnlyMode && !deviceLinked) {
         if (!initialized) {
             return _jsx(AuthBootstrapLoading, { label: "Loading sign in" });
         }

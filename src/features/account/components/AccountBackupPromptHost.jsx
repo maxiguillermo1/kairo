@@ -12,11 +12,11 @@ import { getMoodStats, getSettings, setCloudBackupPromptDismissed } from '@/stor
 const MIN_ENTRIES_FOR_PROMPT = 1;
 export function AccountBackupPromptHost() {
     const navigation = useNavigation();
-    const { cloudEnabled, initialized, user } = useAuth();
+    const { cloudEnabled, initialized, user, deviceLinked } = useAuth();
     const [visible, setVisible] = useState(false);
     const checkedRef = useRef(false);
     useEffect(() => {
-        if (!cloudEnabled || !initialized || user || checkedRef.current)
+        if (!cloudEnabled || !initialized || user || deviceLinked || checkedRef.current)
             return;
         let cancelled = false;
         const task = InteractionManager.runAfterInteractions(() => {
@@ -43,7 +43,7 @@ export function AccountBackupPromptHost() {
             cancelled = true;
             task.cancel();
         };
-    }, [cloudEnabled, initialized, user]);
+    }, [cloudEnabled, initialized, user, deviceLinked]);
     const dismiss = useCallback(async () => {
         setVisible(false);
         await setCloudBackupPromptDismissed(true);

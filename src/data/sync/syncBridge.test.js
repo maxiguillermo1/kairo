@@ -1,13 +1,15 @@
 /**
- * @fileoverview syncBridge integration tests — pull guard + debounced sync.
+ * @fileoverview syncBridge: which local writes are queued for upload, in what order, and when a
+ * sync is scheduled. The queue decision comes from the sync link (docs/engineering/SYNC_DESIGN.md §1).
  */
 import { notifyMoodEntryUpserted, notifyGoalsChanged, resetSyncBridgeForTests } from './syncBridge';
 import { isCloudPullActive, runSyncCycle } from '../../cloud/sync/syncEngine';
 import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
-import { resetAuthSessionCacheForTests, setCachedAuthSession, } from '../../cloud/auth/authSessionCache';
+import { resetAuthSessionCacheForTests, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
-import { hasPersistedAuthSession } from '../../cloud/supabase/sessionStorage';
+import { readPersistedAuthUserId } from '../../cloud/supabase/sessionStorage';
+import { peekSyncLink, resetSyncLinkForTests, setSyncLink } from '../../cloud/sync/syncLink';
 jest.mock('../../cloud/sync/syncEngine', () => ({
     isCloudPullActive: jest.fn(),
     runSyncCycle: jest.fn(async () => undefined),
@@ -19,7 +21,7 @@ jest.mock('../../cloud/auth/authService', () => ({
     restoreAuthSession: jest.fn(),
 }));
 jest.mock('../../cloud/supabase/sessionStorage', () => ({
-    hasPersistedAuthSession: jest.fn(async () => false),
+    readPersistedAuthUserId: jest.fn(async () => null),
 }));
 jest.mock('../../cloud/supabase/client', () => ({
     isSupabaseConfigured: jest.fn(() => true),
@@ -31,15 +33,21 @@ const sampleEntry = {
     createdAt: 1,
     updatedAt: 1,
 };
+const flush = async () => {
+    for (let i = 0; i < 10; i += 1)
+        await Promise.resolve();
+};
 describe('syncBridge', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         resetSyncBridgeForTests();
         resetAuthSessionCacheForTests();
+        resetSyncLinkForTests();
         jest.clearAllMocks();
         isSupabaseConfigured.mockReturnValue(true);
         isCloudPullActive.mockReturnValue(false);
         restoreAuthSession.mockResolvedValue({ user: { id: 'user-1' } });
-        hasPersistedAuthSession.mockResolvedValue(false);
+        readPersistedAuthUserId.mockResolvedValue(null);
+        await setSyncLink({ state: 'linked', userId: 'user-1' });
     });
     it('skips enqueue and sync trigger while cloud pull is active', () => {
         isCloudPullActive.mockReturnValue(true);
@@ -50,28 +58,24 @@ describe('syncBridge', () => {
     it('enqueues mood upsert and debounces runSyncCycle when pull is inactive', async () => {
         jest.useFakeTimers();
         notifyMoodEntryUpserted(sampleEntry);
-        await Promise.resolve();
-        await Promise.resolve();
-        await Promise.resolve();
         expect(enqueueSyncOperation).toHaveBeenCalledWith({ kind: 'mood_upsert', entry: sampleEntry });
+        await flush();
         expect(runSyncCycle).not.toHaveBeenCalled();
         jest.advanceTimersByTime(400);
-        await Promise.resolve();
+        await flush();
         expect(restoreAuthSession).toHaveBeenCalledTimes(1);
         expect(runSyncCycle).toHaveBeenCalledTimes(1);
         jest.useRealTimers();
     });
     it('uses cached session without SecureStore read on debounced sync', async () => {
         jest.useFakeTimers();
-        setCachedAuthSession({ user: { id: 'user-cached' } });
+        setCachedAuthSession({ user: { id: 'user-1' } });
         notifyMoodEntryUpserted(sampleEntry);
-        await Promise.resolve();
-        await Promise.resolve();
-        await Promise.resolve();
+        await flush();
         jest.advanceTimersByTime(400);
-        await Promise.resolve();
+        await flush();
         expect(restoreAuthSession).not.toHaveBeenCalled();
-        expect(runSyncCycle).toHaveBeenCalledWith({ user: { id: 'user-cached' } });
+        expect(runSyncCycle).toHaveBeenCalledWith({ user: { id: 'user-1' } });
         jest.useRealTimers();
     });
     it('skips entirely when Supabase is not configured', () => {
@@ -79,52 +83,42 @@ describe('syncBridge', () => {
         notifyMoodEntryUpserted(sampleEntry);
         expect(enqueueSyncOperation).not.toHaveBeenCalled();
     });
-    describe('before the user signs in', () => {
-        const flush = async () => {
-            for (let i = 0; i < 6; i += 1)
-                await Promise.resolve();
-        };
-        it('does not queue a note for upload', async () => {
-            restoreAuthSession.mockResolvedValue(null);
+    it('queues ops in write order, whatever order the session lookups finish in (row 36)', async () => {
+        const delays = [40, 5];
+        restoreAuthSession.mockImplementation(() => new Promise((r) => setTimeout(() => r({ user: { id: 'user-1' } }), delays.shift() ?? 0)));
+        notifyGoalsChanged({ version: 2, goalsById: { g: { title: 'older' } } });
+        notifyGoalsChanged({ version: 2, goalsById: { g: { title: 'newer' } } });
+        expect(enqueueSyncOperation.mock.calls.map(([op]) => op.record.goalsById.g.title)).toEqual(['older', 'newer']);
+    });
+    describe('a device that was never linked, or has signed out', () => {
+        beforeEach(async () => {
+            await setSyncLink({ state: 'never_linked' });
+        });
+        it('does not queue a note for upload, even if a session resolves', async () => {
             notifyMoodEntryUpserted({ ...sampleEntry, note: 'private note' });
             await flush();
             expect(enqueueSyncOperation).not.toHaveBeenCalled();
             expect(runSyncCycle).not.toHaveBeenCalled();
         });
         it('does not queue domain snapshots either', async () => {
-            restoreAuthSession.mockResolvedValue(null);
             notifyGoalsChanged({ version: 2, goalsById: {} });
             await flush();
             expect(enqueueSyncOperation).not.toHaveBeenCalled();
         });
-        it('still queues once a session exists', async () => {
-            notifyMoodEntryUpserted(sampleEntry);
-            await flush();
-            expect(enqueueSyncOperation).toHaveBeenCalledWith({ kind: 'mood_upsert', entry: sampleEntry });
-        });
     });
-    describe('signed in but offline with an expired access token', () => {
-        const flush = async () => {
-            for (let i = 0; i < 8; i += 1)
-                await Promise.resolve();
-        };
-        it('queues a write while the saved login cannot refresh', async () => {
-            // supabase-js getSession() returns no session (AuthRetryableFetchError) but keeps the login on disk.
-            restoreAuthSession.mockResolvedValue(null);
-            hasPersistedAuthSession.mockResolvedValue(true);
-            notifyMoodEntryUpserted({ ...sampleEntry, note: 'written on a plane' });
-            await flush();
-            // Back online: TOKEN_REFRESHED stores the refreshed session in the cache (AuthContext).
-            setCachedAuthSession({ user: { id: 'user-1' } });
-            await flush();
-            expect(enqueueSyncOperation).toHaveBeenCalledWith({ kind: 'mood_upsert', entry: { ...sampleEntry, note: 'written on a plane' } });
-        });
-        it('starts a sync for writes queued offline once a session resolves', async () => {
+    it('does not queue while a sign-out is wiping the device', async () => {
+        await setSyncLink({ state: 'signing_out', userId: 'user-1' });
+        notifyMoodEntryUpserted(sampleEntry);
+        await flush();
+        expect(enqueueSyncOperation).not.toHaveBeenCalled();
+    });
+    describe('linked but offline with an expired access token', () => {
+        it('queues the write, then syncs once a session resolves', async () => {
             jest.useFakeTimers();
             restoreAuthSession.mockResolvedValue(null);
-            hasPersistedAuthSession.mockResolvedValue(true);
-            notifyMoodEntryUpserted(sampleEntry);
+            notifyMoodEntryUpserted({ ...sampleEntry, note: 'written on a plane' });
             await flush();
+            expect(enqueueSyncOperation).toHaveBeenCalledWith({ kind: 'mood_upsert', entry: { ...sampleEntry, note: 'written on a plane' } });
             expect(runSyncCycle).not.toHaveBeenCalled();
             const session = { user: { id: 'user-1' } };
             setCachedAuthSession(session);
@@ -133,11 +127,49 @@ describe('syncBridge', () => {
             expect(runSyncCycle).toHaveBeenCalledWith(session);
             jest.useRealTimers();
         });
-        it('still queues nothing when no login is saved (never signed in, or signed out)', async () => {
-            restoreAuthSession.mockResolvedValue(null);
-            hasPersistedAuthSession.mockResolvedValue(false);
+    });
+    describe('waiting for the user to sign in again after a revoked login', () => {
+        beforeEach(async () => {
+            await setSyncLink({ state: 'needs_sign_in', userId: 'user-1', since: 1 });
+        });
+        it('queues the write but schedules no sync', async () => {
+            jest.useFakeTimers();
             notifyMoodEntryUpserted(sampleEntry);
             await flush();
+            jest.advanceTimersByTime(400);
+            await flush();
+            expect(enqueueSyncOperation).toHaveBeenCalledTimes(1);
+            expect(runSyncCycle).not.toHaveBeenCalled();
+            jest.useRealTimers();
+        });
+    });
+    it('never schedules a sync with a session for a different account', async () => {
+        jest.useFakeTimers();
+        setCachedAuthSession({ user: { id: 'someone-else' } });
+        notifyMoodEntryUpserted(sampleEntry);
+        await flush();
+        jest.advanceTimersByTime(400);
+        await flush();
+        expect(runSyncCycle).not.toHaveBeenCalled();
+        jest.useRealTimers();
+    });
+    describe('first write after launch, before the link has loaded', () => {
+        beforeEach(async () => {
+            const AsyncStorage = require('@react-native-async-storage/async-storage');
+            await (AsyncStorage.default ?? AsyncStorage).clear();
+            resetSyncLinkForTests();
+        });
+        it('derives the link from the saved login and queues for a signed-in user', async () => {
+            readPersistedAuthUserId.mockResolvedValue('user-1');
+            notifyMoodEntryUpserted(sampleEntry);
+            await new Promise((r) => setTimeout(r, 20)); // AsyncStorage + SecureStore reads
+            expect(peekSyncLink()).toEqual({ state: 'linked', userId: 'user-1' });
+            expect(enqueueSyncOperation).toHaveBeenCalledTimes(1);
+        });
+        it('queues nothing when no login is saved', async () => {
+            notifyMoodEntryUpserted(sampleEntry);
+            await new Promise((r) => setTimeout(r, 20)); // AsyncStorage + SecureStore reads
+            expect(peekSyncLink()).toEqual({ state: 'never_linked' });
             expect(enqueueSyncOperation).not.toHaveBeenCalled();
         });
     });

@@ -9,7 +9,7 @@ jest.mock('../supabase/client', () => ({
     getSupabaseClient: () => mockCloud.client,
 }));
 jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
-jest.mock('../supabase/sessionStorage', () => ({ hasPersistedAuthSession: async () => true }));
+jest.mock('../supabase/sessionStorage', () => ({ hasPersistedAuthSession: async () => true, readPersistedAuthUserId: async () => 'user-1' }));
 
 /** Minimal PostgREST-shaped fake: select/eq/maybeSingle, upsert(onConflict), delete/eq, insert. */
 const mockCloud = (() => {
@@ -206,7 +206,7 @@ describe('sync design observations', () => {
     // Outbox order: the bridge awaits a session lookup before enqueueing, so a later write can
     // enter the outbox first. The outbox keeps only the last-enqueued snapshot of each kind, so the
     // older snapshot replaces the newer one.
-    it.failing('the outbox keeps the newest goals snapshot when session lookups finish out of order', async () => {
+    it('the outbox keeps the newest goals snapshot when session lookups finish out of order', async () => {
         const cache = require('../auth/authSessionCache');
         cache.resetAuthSessionCacheForTests();
         const auth = require('../auth/authService');

@@ -7,8 +7,11 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { logger } from '../../lib/security/logger';
 import { isSupabaseConfigured } from '../supabase/client';
 import { deleteCloudAccount, onAuthStateChange, signInWithApple, signInWithEmail, signInWithGoogle, signOut, signUpWithEmail, } from './authService';
-import { shouldBlockUiDuringRestore, shouldEnqueueFullLocalSnapshot, shouldRunCloudRestore, } from './authSessionPolicy';
-import { runSyncCycle, onUserSignedOut } from '../sync/syncEngine';
+import { shouldBlockUiDuringRestore, shouldRunCloudRestore } from './authSessionPolicy';
+import { runSyncCycle, onUserSignedOut, pauseSync } from '../sync/syncEngine';
+import { NEVER_LINKED, linkAfterSessionLost, linkKeepsAppOpen, loadSyncLink, peekSyncLink, sessionAction, setSyncLink, subscribeSyncLink, } from '../sync/syncLink';
+import { hasPersistedAuthSession } from '../supabase/sessionStorage';
+import { askAccountSwitch } from './accountSwitchPrompt';
 import { runFreshSignInFlow } from './freshSignInFlow';
 import { setCachedAuthSession } from './authSessionCache';
 import { registerKairoCloudPullApplier } from '../../data/sync/cloudPullApplier';
@@ -24,9 +27,64 @@ async function handleSessionResume(session) {
     await registerKairoCloudPullApplier();
     await runSyncCycle(session);
 }
-async function handleSignedOut() {
+/** Clears the outbox and every local domain. Only sign-out, account deletion and D3's Delete call it. */
+async function wipeDevice() {
     await onUserSignedOut();
     await clearLocalUserDataOnLogout();
+}
+/** A sign-out that crashed before its wipe finished completes it on the next launch. */
+async function finishInterruptedSignOut() {
+    const link = await loadSyncLink();
+    if (link.state !== 'signing_out')
+        return;
+    await wipeDevice();
+    await setSyncLink(NEVER_LINKED);
+}
+/**
+ * Moves the sync link for one auth event (docs/engineering/SYNC_DESIGN.md §1) and returns the session
+ * the app should use (null when there is none, or the user cancelled an account switch) and which
+ * restore to run.
+ * @returns {Promise<{ session: object | null, restore: 'fresh' | 'resume' | null }>}
+ */
+async function applyAuthEventToLink(event, session) {
+    const link = await loadSyncLink();
+    if (!session) {
+        if (link.state === 'signing_out')
+            return { session: null, restore: null };
+        const next = linkAfterSessionLost(link, await hasPersistedAuthSession());
+        if (next !== link) {
+            // Revoked or expired login: keep the device data and the outbox (audit row 33).
+            pauseSync();
+            await setSyncLink(next);
+        }
+        return { session: null, restore: null };
+    }
+    const userId = session.user.id;
+    switch (sessionAction(link, userId)) {
+        case 'ignore':
+            return { session: null, restore: null };
+        case 'ask': {
+            const choice = await askAccountSwitch();
+            if (choice === 'cancel') {
+                await setSyncLink(link.state === 'needs_sign_in' ? link : { state: 'needs_sign_in', userId: link.userId, since: Date.now() });
+                await signOut().catch((e) => logger.warn('auth.accountSwitch.signOut.failed', { error: e }));
+                return { session: null, restore: null };
+            }
+            if (choice === 'delete')
+                await wipeDevice();
+            await setSyncLink({ state: 'linked', userId });
+            return { session, restore: 'fresh' };
+        }
+        case 'fresh':
+            await setSyncLink({ state: 'linked', userId });
+            return { session, restore: 'fresh' };
+        default: {
+            const wasWaiting = link.state === 'needs_sign_in';
+            if (wasWaiting)
+                await setSyncLink({ state: 'linked', userId });
+            return { session, restore: wasWaiting || shouldRunCloudRestore(event) ? 'resume' : null };
+        }
+    }
 }
 export function AuthProvider({ children }) {
     const cloudEnabled = isSupabaseConfigured();
@@ -38,14 +96,14 @@ export function AuthProvider({ children }) {
         session: null,
         user: null,
     });
-    const hadSessionRef = useRef(false);
+    const [syncLink, setSyncLinkState] = useState(() => peekSyncLink());
     const restoredUserIdRef = useRef(null);
-    const activeUserIdRef = useRef(null);
     const sessionRef = useRef(null);
     const localOnlyModeRef = useRef(false);
     useEffect(() => {
         localOnlyModeRef.current = localOnlyMode;
     }, [localOnlyMode]);
+    useEffect(() => subscribeSyncLink(setSyncLinkState), []);
     useEffect(() => {
         if (!cloudEnabled)
             return;
@@ -75,7 +133,7 @@ export function AuthProvider({ children }) {
         if (!cloudEnabled)
             return;
         let mounted = true;
-        const runRestoreForSession = async (session, event, blockUi) => {
+        const runRestoreForSession = async (session, mode, blockUi) => {
             const userId = session.user.id;
             if (restoredUserIdRef.current === userId)
                 return;
@@ -83,7 +141,7 @@ export function AuthProvider({ children }) {
                 setState((prev) => ({ ...prev, restoring: true }));
             }
             try {
-                if (shouldEnqueueFullLocalSnapshot(event)) {
+                if (mode === 'fresh') {
                     await handleFreshSignIn(session);
                 }
                 else {
@@ -101,12 +159,31 @@ export function AuthProvider({ children }) {
                 }
             }
         };
-        const handleAuthEvent = async (event, session) => {
+        // Link changes run one at a time, in event order, after any interrupted sign-out finishes.
+        let linkTail = finishInterruptedSignOut().catch((e) => logger.warn('auth.signOutResume.failed', { error: e }));
+        const serialize = (fn) => {
+            const run = linkTail.then(fn);
+            linkTail = run.catch(() => undefined);
+            return run;
+        };
+        const handleAuthEvent = async (event, rawSession) => {
             if (!mounted)
                 return;
+            let outcome;
+            try {
+                outcome = await serialize(() => applyAuthEventToLink(event, rawSession));
+            }
+            catch (e) {
+                logger.warn('auth.link.failed', { error: e });
+                outcome = { session: null, restore: null };
+            }
+            if (!mounted)
+                return;
+            const { session, restore } = outcome;
+            if (!session || session.user.id !== restoredUserIdRef.current)
+                restoredUserIdRef.current = null;
             sessionRef.current = session;
             setCachedAuthSession(session);
-            const wasSignedIn = hadSessionRef.current;
             setState((prev) => {
                 const nextUserId = session?.user?.id ?? null;
                 const prevUserId = prev.user?.id ?? null;
@@ -116,49 +193,21 @@ export function AuthProvider({ children }) {
                 return {
                     ...prev,
                     initialized: true,
+                    restoring: session ? prev.restoring : false,
                     session,
                     user: session?.user ?? null,
                 };
             });
-            if (session) {
-                const nextUserId = session.user.id;
-                const prevUserId = activeUserIdRef.current;
-                if (prevUserId && prevUserId !== nextUserId) {
-                    restoredUserIdRef.current = null;
-                    try {
-                        await handleSignedOut();
-                    }
-                    catch (e) {
-                        logger.warn('auth.accountSwitch.cleanup.failed', { error: e });
-                    }
-                }
-                activeUserIdRef.current = nextUserId;
-                hadSessionRef.current = true;
-                if (localOnlyModeRef.current) {
-                    void setLocalOnlyMode(false).then(() => {
-                        if (mounted)
-                            setLocalOnlyModeState(false);
-                    });
-                }
-                if (shouldRunCloudRestore(event)) {
-                    const blockUi = shouldBlockUiDuringRestore(event);
-                    await runRestoreForSession(session, event, blockUi);
-                }
+            if (!session)
                 return;
+            if (localOnlyModeRef.current) {
+                void setLocalOnlyMode(false).then(() => {
+                    if (mounted)
+                        setLocalOnlyModeState(false);
+                });
             }
-            if (wasSignedIn) {
-                hadSessionRef.current = false;
-                activeUserIdRef.current = null;
-                restoredUserIdRef.current = null;
-                sessionRef.current = null;
-                setCachedAuthSession(null);
-                setState((prev) => ({ ...prev, restoring: false }));
-                try {
-                    await handleSignedOut();
-                }
-                catch (e) {
-                    logger.warn('auth.signOutCleanup.failed', { error: e });
-                }
+            if (restore) {
+                await runRestoreForSession(session, restore, shouldBlockUiDuringRestore(event));
             }
         };
         const unsubscribe = onAuthStateChange((event, session) => {
@@ -173,17 +222,35 @@ export function AuthProvider({ children }) {
     const signUpEmail = useCallback(async (email, password) => signUpWithEmail(email, password), []);
     const signInApple = useCallback(async () => signInWithApple(), []);
     const signInGoogle = useCallback(async () => signInWithGoogle(), []);
+    /** User sign-out and account deletion are the only paths that wipe the device. */
     const signOutUser = useCallback(async () => {
+        const previous = await loadSyncLink();
+        const userId = sessionRef.current?.user?.id ?? previous.userId;
+        await setSyncLink({ state: 'signing_out', userId });
         try {
             await signOut();
-            await handleSignedOut();
         }
         catch (e) {
             logger.warn('auth.signOut.failed', { error: e });
+            await setSyncLink(previous);
             throw e;
         }
+        await wipeDevice();
+        await setSyncLink(NEVER_LINKED);
     }, []);
-    const deleteAccount = useCallback(async () => deleteCloudAccount(), []);
+    const deleteAccount = useCallback(async () => {
+        const previous = await loadSyncLink();
+        const userId = sessionRef.current?.user?.id ?? previous.userId;
+        await setSyncLink({ state: 'signing_out', userId });
+        const result = await deleteCloudAccount();
+        if (!result.ok) {
+            await setSyncLink(previous);
+            return result;
+        }
+        await wipeDevice();
+        await setSyncLink(NEVER_LINKED);
+        return result;
+    }, []);
     const refreshSync = useCallback(async () => {
         const session = sessionRef.current;
         if (session)
@@ -194,6 +261,8 @@ export function AuthProvider({ children }) {
         cloudEnabled,
         localOnlyMode,
         settingsLoaded,
+        syncLink,
+        deviceLinked: linkKeepsAppOpen(syncLink),
         continueOffline,
         signInEmail,
         signUpEmail,
@@ -202,7 +271,7 @@ export function AuthProvider({ children }) {
         signOutUser,
         deleteAccount,
         refreshSync,
-    }), [state, cloudEnabled, localOnlyMode, settingsLoaded, continueOffline, signInEmail, signUpEmail, signInApple, signInGoogle, signOutUser, deleteAccount, refreshSync]);
+    }), [state, cloudEnabled, localOnlyMode, settingsLoaded, syncLink, continueOffline, signInEmail, signUpEmail, signInApple, signInGoogle, signOutUser, deleteAccount, refreshSync]);
     return _jsx(AuthContext.Provider, { value: value, children: children });
 }
 export function useAuth() {

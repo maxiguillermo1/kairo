@@ -103,10 +103,14 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 3. Reinstall / new device → sign in → full cloud restore.
 4. First sign-in on device with existing local data → full local snapshot enqueued, then merge + push.
 
-### Sign out
+### Sign out, revoked logins and account switches
 
-- Supabase session cleared; **local journal cache wiped** (privacy on shared devices).
-- **Cloud data preserved** in Postgres.
+The sync link (`kairo.sync.link`, `src/cloud/sync/syncLink.js`) records whether this device's data belongs to an account. See `docs/engineering/SYNC_DESIGN.md` §1.
+
+- **User taps Sign out:** Supabase session cleared; **local journal cache and outbox wiped** (privacy on shared devices). Cloud copy preserved in Postgres.
+- **Login revoked or expired** (password change, revoke from another device): supabase-js deletes the saved login and fires `SIGNED_OUT`. The device keeps its data and outbox, keeps queueing edits, and Account shows "Sign in again to keep syncing". Signing in as the same account resumes sync.
+- **Offline with an expired token:** supabase-js keeps the saved login. The device stays linked and the app stays open.
+- **A different account signs in** on a linked device: Kairo asks first (Cancel, Delete Entries, Add to This Account). Cancel is the default; nothing moves to the new account unless the user picks Add.
 
 ### Delete account
 

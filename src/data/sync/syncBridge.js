@@ -9,19 +9,20 @@ import { isCloudPullActive, runSyncCycle } from '../../cloud/sync/syncEngine';
 import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
 import { getCachedAuthSession, onAuthSessionAvailable, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
-import { hasPersistedAuthSession } from '../../cloud/supabase/sessionStorage';
+import { linkQueuesWrites, loadSyncLink, peekSyncLink } from '../../cloud/sync/syncLink';
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
 let debounceTimer = null;
 function skipSync() {
     return !isSupabaseConfigured() || isCloudPullActive();
 }
-async function resolveAuthSession() {
-    const cached = getCachedAuthSession();
-    if (cached)
-        return cached;
-    const session = await restoreAuthSession();
-    if (session)
-        setCachedAuthSession(session);
+/** A session for the linked account, from the cache or SecureStore; null while waiting for sign-in. */
+async function resolveLinkedSession(link) {
+    if (link.state !== 'linked')
+        return null;
+    const session = getCachedAuthSession() ?? (await restoreAuthSession());
+    if (session?.user?.id !== link.userId)
+        return null;
+    setCachedAuthSession(session);
     return session;
 }
 function scheduleSync(session) {
@@ -32,7 +33,7 @@ function scheduleSync(session) {
         void runSyncCycle(session);
     }, 400);
 }
-/** Set when a write was queued for a saved login that had no usable session yet (e.g. offline). */
+/** Set when a write was queued with no usable session (offline, or waiting for sign-in again). */
 let queuedWithoutSession = false;
 onAuthSessionAvailable((session) => {
     if (!queuedWithoutSession)
@@ -40,54 +41,63 @@ onAuthSessionAvailable((session) => {
     queuedWithoutSession = false;
     scheduleSync(session);
 });
+async function scheduleAfterEnqueue(link, enqueued) {
+    await enqueued;
+    const session = await resolveLinkedSession(link);
+    if (session)
+        scheduleSync(session);
+    else
+        queuedWithoutSession = true;
+}
 /**
- * The only path from a local write to the outbox. Writes are queued when a session resolves or a
- * login is saved on this device (offline with an expired token still counts). Nothing is queued
- * for a user who never signed in or has signed out: on sign-in, `enqueueFullLocalSnapshotForCloud`
- * uploads everything written while signed out.
+ * The only path from a local write to the outbox. A write is queued while this device's data
+ * belongs to an account (`linked`, or `needs_sign_in` after a revoked login), decided from the
+ * in-memory sync link with no await, so ops enter the outbox in write order. Nothing is queued for
+ * a device that was never linked or has signed out: on sign-in, `enqueueFullLocalSnapshotForCloud`
+ * uploads everything written before.
  */
-function enqueueWhenSignedIn(op) {
+function enqueueWhenLinked(op) {
     if (skipSync())
         return;
-    void (async () => {
-        const session = await resolveAuthSession();
-        if (!session && !(await hasPersistedAuthSession()))
-            return;
-        if (skipSync())
-            return;
-        await enqueueSyncOperation(op);
-        if (session)
-            scheduleSync(session);
-        else
-            queuedWithoutSession = true;
-    })();
+    const link = peekSyncLink();
+    if (link) {
+        if (linkQueuesWrites(link))
+            void scheduleAfterEnqueue(link, enqueueSyncOperation(op));
+        return;
+    }
+    // Before the link has loaded (first writes after launch): same decision once it has.
+    void loadSyncLink().then((loaded) => {
+        if (linkQueuesWrites(loaded) && !skipSync())
+            return scheduleAfterEnqueue(loaded, enqueueSyncOperation(op));
+        return undefined;
+    });
 }
 export function notifyMoodEntryUpserted(entry) {
-    enqueueWhenSignedIn({ kind: 'mood_upsert', entry });
+    enqueueWhenLinked({ kind: 'mood_upsert', entry });
 }
 export function notifyMoodEntryDeleted(date) {
-    enqueueWhenSignedIn({ kind: 'mood_delete', date });
+    enqueueWhenLinked({ kind: 'mood_delete', date });
 }
 export function notifyHabitSelectionsChanged(selections) {
-    enqueueWhenSignedIn({ kind: 'habits_snapshot', selections });
+    enqueueWhenLinked({ kind: 'habits_snapshot', selections });
 }
 export function notifyTrackedHabitsChanged(habitIds) {
-    enqueueWhenSignedIn({ kind: 'tracked_habits_snapshot', habitIds });
+    enqueueWhenLinked({ kind: 'tracked_habits_snapshot', habitIds });
 }
 export function notifyGoalsChanged(record) {
-    enqueueWhenSignedIn({ kind: 'goals_snapshot', record });
+    enqueueWhenLinked({ kind: 'goals_snapshot', record });
 }
 export function notifySettingsChanged(settings) {
-    enqueueWhenSignedIn({ kind: 'settings_snapshot', settings });
+    enqueueWhenLinked({ kind: 'settings_snapshot', settings });
 }
 export function notifyTasksRecordChanged(record) {
-    enqueueWhenSignedIn({ kind: 'tasks_snapshot', record });
+    enqueueWhenLinked({ kind: 'tasks_snapshot', record });
 }
 export function notifyTaskDayChanged(date, items) {
-    enqueueWhenSignedIn({ kind: 'task_day_snapshot', date, items });
+    enqueueWhenLinked({ kind: 'task_day_snapshot', date, items });
 }
 export function notifyInsightsTimingChanged(payload) {
-    enqueueWhenSignedIn({ kind: 'insights_timing_snapshot', payload });
+    enqueueWhenLinked({ kind: 'insights_timing_snapshot', payload });
 }
 /** @internal Jest */
 export function resetSyncBridgeForTests() {
