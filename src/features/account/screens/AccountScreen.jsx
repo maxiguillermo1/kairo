@@ -18,7 +18,7 @@ import { Touchable } from '@/ui/Touchable';
 export default function AccountScreen() {
     const navigation = useNavigation();
     const { system: s, groupedCanvas } = useAppTheme();
-    const { cloudEnabled, initialized, user, syncLink, signInEmail, signUpEmail, signInApple, signInGoogle, signOutUser, deleteAccount, refreshSync, } = useAuth();
+    const { cloudEnabled, initialized, user, syncLink, signInEmail, signUpEmail, signInApple, signInGoogle, prepareSignOut, signOutUser, deleteAccount, refreshSync, } = useAuth();
     const { status, detail } = useCloudSyncStatus();
     const [refreshing, setRefreshing] = useState(false);
     const backAccessory = useMemo(() => (_jsx(Touchable, { onPress: () => navigation.goBack(), accessibilityLabel: "Back", children: _jsx(Ionicons, { name: "chevron-back", size: 28, color: s.blue }) })), [navigation, s.blue]);
@@ -51,6 +51,6 @@ export default function AccountScreen() {
     const authForm = _jsx(AccountAuthForm, { onSignInEmail: signInEmail, onSignUpEmail: signUpEmail, onSignInApple: signInApple, onSignInGoogle: signInGoogle });
     // Decision D4: a revoked or expired login gets this notice here only. No modal, no badge.
     const signInAgainNotice = syncLink?.state === 'needs_sign_in' ? (_jsx(GroupedSection, { footer: "Your entries are still on this device. Changes you make now will sync after you sign in to the same account.", children: _jsx(GroupedRow, { symbol: { name: 'cloud-offline-outline', wellColor: s.orange }, label: "Sign in again to keep syncing", showChevron: false, isFirst: true, isLast: true }) })) : null;
-    const body = user ? (_jsx(AccountSignedInPanel, { user: user, syncStatus: status, syncDetail: detail, refreshing: refreshing || status === 'syncing', onRefreshSync: handleRefreshSync, onSignOut: signOutUser, onDeleteAccount: deleteAccount })) : (_jsxs(_Fragment, { children: [signInAgainNotice, authForm] }));
+    const body = user ? (_jsx(AccountSignedInPanel, { user: user, syncStatus: status, syncDetail: detail, refreshing: refreshing || status === 'syncing', onRefreshSync: handleRefreshSync, onPrepareSignOut: prepareSignOut, onSignOut: signOutUser, onDeleteAccount: deleteAccount })) : (_jsxs(_Fragment, { children: [signInAgainNotice, authForm] }));
     return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top'], children: [_jsx(ScreenHeader, { title: "Account", leftAccessory: backAccessory, showSettings: false }), _jsx(KeyboardAvoidingView, { style: styles.container, behavior: Platform.OS === 'ios' ? 'padding' : undefined, keyboardVerticalOffset: Platform.OS === 'ios' ? 8 : 0, children: _jsx(ScrollView, { contentContainerStyle: styles.scroll, keyboardShouldPersistTaps: "handled", children: body }) })] }));
 }

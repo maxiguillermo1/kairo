@@ -178,6 +178,21 @@ describe('D3: a different account signs in on a device waiting for the previous 
     });
 });
 
+describe('D2: before the user signs out', () => {
+    it('prepareSignOut tries one upload, then reports what is still queued', async () => {
+        await mount();
+        await emit('INITIAL_SESSION', A);
+        await savePendingEntry('2026-11-28', 'not uploaded');
+        engine.runSyncCycle.mockClear();
+        let result;
+        await act(async () => { result = await ctx.prepareSignOut(); });
+        expect(engine.runSyncCycle).toHaveBeenCalledWith(A);
+        expect(result).toEqual({ pending: 1 });
+        // Nothing was wiped by asking.
+        expect((await mood.getEntry('2026-11-28'))?.note).toBe('not uploaded');
+    });
+});
+
 describe('user-initiated sign-out and account deletion still wipe', () => {
     it('Sign out wipes the device and unlinks it', async () => {
         await mount();

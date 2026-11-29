@@ -219,7 +219,8 @@ describe('sync design observations', () => {
         expect(titles).toEqual(['newer']);
     });
 
-    // Row 33: sign-out clears the outbox and wipes local data with no check for unsynced edits.
+    // Row 33: the sign-out wipe itself still discards unsynced edits. The guard is in front of it:
+    // confirmSignOut (D2) tries one upload and warns before the user confirms.
     it('row 33 sign-out discards an edit that never reached the cloud', async () => {
         await mood.upsertEntry({ date: '2026-11-25', mood: 'B', note: 'offline note' });
         await flush();

@@ -1,0 +1,64 @@
+/**
+ * @fileoverview Decision D2: Sign out first tries one upload. With edits still pending it says how
+ * many and defaults to Stay Signed In; otherwise it says the entries are backed up. Audit row 33.
+ */
+import { Alert } from 'react-native';
+import { confirmSignOut } from './confirmSignOut';
+
+const buttonsOf = () => Alert.alert.mock.calls[0][2];
+const press = (text) => buttonsOf().find((b) => b.text === text).onPress?.();
+
+describe('confirmSignOut', () => {
+    let signOutUser;
+    beforeEach(() => {
+        jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+        signOutUser = jest.fn(async () => undefined);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('with edits still pending after one upload, says how many and defaults to staying signed in', async () => {
+        const prepareSignOut = jest.fn(async () => ({ pending: 3 }));
+        await confirmSignOut({ prepareSignOut, signOutUser });
+        expect(prepareSignOut).toHaveBeenCalledTimes(1);
+        const [title, body, buttons] = Alert.alert.mock.calls[0];
+        expect(title).toBe('Changes not backed up');
+        expect(body).toMatch(/3 changes/);
+        expect(body).not.toMatch(/stays safe/i);
+        expect(buttons.map((b) => b.text)).toEqual(['Stay Signed In', 'Sign Out and Delete']);
+        expect(buttons.find((b) => b.style === 'cancel').text).toBe('Stay Signed In');
+        press('Stay Signed In');
+        expect(signOutUser).not.toHaveBeenCalled();
+        press('Sign Out and Delete');
+        expect(signOutUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the singular for one pending change', async () => {
+        await confirmSignOut({ prepareSignOut: async () => ({ pending: 1 }), signOutUser });
+        expect(Alert.alert.mock.calls[0][1]).toMatch(/^1 change on this device hasn/);
+    });
+
+    it('with nothing pending, says everything is backed up', async () => {
+        await confirmSignOut({ prepareSignOut: async () => ({ pending: 0 }), signOutUser });
+        const [title, body, buttons] = Alert.alert.mock.calls[0];
+        expect(title).toBe('Sign out');
+        expect(body).toMatch(/backed up/);
+        expect(body).not.toMatch(/stays safe/i);
+        expect(buttons.map((b) => b.text)).toEqual(['Cancel', 'Sign Out']);
+        press('Sign Out');
+        expect(signOutUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats a failed check as pending, so nothing is deleted without a warning', async () => {
+        await confirmSignOut({ prepareSignOut: async () => { throw new Error('offline'); }, signOutUser });
+        expect(Alert.alert.mock.calls[0][0]).toBe('Changes not backed up');
+    });
+
+    it('reports a failed sign-out', async () => {
+        signOutUser.mockRejectedValueOnce(new Error('x'));
+        await confirmSignOut({ prepareSignOut: async () => ({ pending: 0 }), signOutUser });
+        press('Sign Out');
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(Alert.alert).toHaveBeenLastCalledWith('Could not sign out', 'Please try again.');
+    });
+});

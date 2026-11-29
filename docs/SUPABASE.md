@@ -107,7 +107,7 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 
 The sync link (`kairo.sync.link`, `src/cloud/sync/syncLink.js`) records whether this device's data belongs to an account. See `docs/engineering/SYNC_DESIGN.md` §1.
 
-- **User taps Sign out:** Supabase session cleared; **local journal cache and outbox wiped** (privacy on shared devices). Cloud copy preserved in Postgres.
+- **User taps Sign out:** Kairo first tries one upload. If changes are still queued, the alert says how many and defaults to Stay Signed In. On confirm, the Supabase session is cleared; **local journal cache and outbox wiped** (privacy on shared devices). Cloud copy preserved in Postgres.
 - **Login revoked or expired** (password change, revoke from another device): supabase-js deletes the saved login and fires `SIGNED_OUT`. The device keeps its data and outbox, keeps queueing edits, and Account shows "Sign in again to keep syncing". Signing in as the same account resumes sync.
 - **Offline with an expired token:** supabase-js keeps the saved login. The device stays linked and the app stays open.
 - **A different account signs in** on a linked device: Kairo asks first (Cancel, Delete Entries, Add to This Account). Cancel is the default; nothing moves to the new account unless the user picks Add.

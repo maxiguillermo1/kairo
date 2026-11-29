@@ -1,6 +1,6 @@
 # Sync design, November 2026
 
-**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Steps 1 (row 34) and 2 (link state, row 33's revoked branch, D3, D4) have landed.
+**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Steps 1–3 have landed: row 34, the link state with row 33's revoked branch, D3 and D4, and row 33's user branch with D2. Next is step 4 (row 35).
 **Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
 **Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).
 
@@ -101,7 +101,7 @@ Each step is one commit with its failing test first. The prototype's `it.failing
 
 1. **Done.** Row 34 minimal fix (`>=` to `>`), so mood edits upload again. Prototype Q1 passes. Each device also re-queues its local mood entries once (`moodRequeue.js`), so edits dropped since `9d576d7` reach the cloud. Moods only: habits and goals still push as delete-all snapshots (row 11).
 2. **Done.** Row 33, revoked branch: `SIGNED_OUT` that the user didn't ask for no longer wipes. This needs the link state (§1). Shipped with D3's prompt and D4's notice. The link is derived from the saved login on the first launch after the update. Because the bridge now decides from the in-memory link with no await, ops enter the outbox in write order, and the row 36 prototype passes. Sequence numbers (step 5) are no longer needed for that case.
-3. Row 33, user branch: check pending edits before signing out, and change the alert copy (D2).
+3. **Done.** Row 33, user branch: check pending edits before signing out, and change the alert copy (D2). One confirmation (`src/features/account/confirmSignOut.js`) serves Settings and Account.
 4. Row 35: local tombstones.
 5. Row 36: sequence numbers at write time.
 6. Rows 8 and 11: dirty set in pull, then the transactional replace (or per-row ops) in push. Remove `outboxReconcile.js`.

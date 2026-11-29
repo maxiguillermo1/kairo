@@ -8,6 +8,7 @@ import { ScrollView, StyleSheet, Alert, Switch, Platform, InteractionManager, } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '@/hooks/useAuth';
+import { confirmSignOut } from '@features/account/confirmSignOut';
 import { useCloudSyncStatus } from '@/hooks/useCloudSyncStatus';
 import { ScreenHeader, GroupedSection, GroupedRow, HabitsSettingsRow, GoalsTodaySettingsRow, TodoTodaySettingsRow, } from '@/components';
 import { exportUserDataJson, getMoodStats, importUserDataFromJson, pickJsonImport, clearAllUserJournalData, shareJsonExport, } from '@/storage';
@@ -22,7 +23,7 @@ import { formatMoodA11yLabel } from '@/system/accessibility';
 export default function SettingsScreen() {
     usePerfScreen('Settings');
     const navigation = useNavigation();
-    const { cloudEnabled, user, signOutUser } = useAuth();
+    const { cloudEnabled, user, prepareSignOut, signOutUser } = useAuth();
     const { status: syncStatus } = useCloudSyncStatus();
     const { system: s, groupedCanvas, appearancePreference, setAppearancePreference, isDark, moodGradeColorStyle, setMoodGradeColorStyle, habitsEnabled, setHabitsEnabled, todayGoalsEnabled, setTodayGoalsEnabled, todayTodoEnabled, setTodayTodoEnabled, } = useAppTheme();
     const styles = useMemo(() => StyleSheet.create({
@@ -186,20 +187,8 @@ export default function SettingsScreen() {
         await openExternalUrl(url, label);
     }, []);
     const handleSignOut = useCallback(() => {
-        Alert.alert('Sign out', 'Local copies of your journal will be cleared from this device. Cloud data stays safe.', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Sign out',
-                style: 'destructive',
-                onPress: () => {
-                    haptics.select();
-                    void signOutUser().catch(() => {
-                        Alert.alert('Could not sign out', 'Please try again.');
-                    });
-                },
-            },
-        ]);
-    }, [signOutUser]);
+        void confirmSignOut({ prepareSignOut, signOutUser, onConfirm: haptics.select });
+    }, [prepareSignOut, signOutUser]);
     return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top', 'bottom'], children: [_jsx(ScreenHeader, { title: "Settings", showSettings: false }), _jsxs(ScrollView, { style: groupedScrollSurfaceStyle, contentContainerStyle: styles.scrollContent, showsVerticalScrollIndicator: false, keyboardShouldPersistTaps: "handled", keyboardDismissMode: "on-drag", contentInsetAdjustmentBehavior: "automatic", automaticallyAdjustKeyboardInsets: Platform.OS === 'ios', children: [_jsxs(GroupedSection, { header: "Statistics", children: [_jsx(GroupedRow, { symbol: { name: 'stats-chart-outline', wellColor: s.blue }, label: "Total Entries", value: String(totalEntries), showChevron: false, isFirst: true }), _jsx(GroupedRow, { symbol: { name: 'trophy-outline', wellColor: s.orange }, label: "Most Common Mood", value: topMood ? `${topMood}` : '—', showChevron: false, isLast: true })] }), _jsxs(GroupedSection, { header: "Appearance", footer: "Automatic uses your device\u2019s Light or Dark mode. Turn it off to pin Light or Dark with the switch below. Gradient adds the bloom ramp on mood surfaces (calendar, picker, badges).", children: [_jsx(GroupedRow, { symbol: { name: 'contrast-outline', wellColor: s.indigo }, label: "Automatic", showChevron: false, isFirst: true, right: (_jsx(Switch, { value: appearancePreference === 'system', onValueChange: (v) => void handleAutomaticSwitch(v), trackColor: switchTrack, ios_backgroundColor: switchIosBg, thumbColor: switchThumb, accessibilityLabel: "Match system appearance", accessibilityState: { checked: appearancePreference === 'system' } })) }), _jsx(GroupedRow, { symbol: { name: 'moon-outline', wellColor: s.purple }, label: "Dark Mode", showChevron: false, right: (_jsx(Switch, { value: darkSwitchValue, disabled: darkSwitchDisabled, onValueChange: (v) => void handleDarkModeSwitch(v), trackColor: switchTrack, ios_backgroundColor: switchIosBg, thumbColor: switchThumb, accessibilityLabel: "Dark appearance", accessibilityHint: darkSwitchDisabled ? 'Turn off Automatic to change light or dark' : undefined, accessibilityState: { checked: darkSwitchValue, disabled: darkSwitchDisabled } })) }), _jsx(GroupedRow, { symbol: { name: 'color-filter-outline', wellColor: s.teal }, label: "Gradient moods", showChevron: false, isLast: true, right: (_jsx(Switch, { value: moodGradeColorStyle === 'gradient', onValueChange: (v) => void handleGradientSwitch(v), trackColor: switchTrack, ios_backgroundColor: switchIosBg, thumbColor: switchThumb, accessibilityLabel: "Gradient mood colors", accessibilityState: { checked: moodGradeColorStyle === 'gradient' } })) })] }), _jsxs(GroupedSection, { header: "Extensions", footer: "Extensions appear on the Today, Journal, and Calendar day editors when enabled. Tap Habits, Goals, or To-do to open their screen; use each switch to show or hide that section on Today.", children: [_jsx(HabitsSettingsRow, { enabled: habitsEnabled, onToggle: setHabitsEnabled, isFirst: true, isLast: false }), _jsx(GoalsTodaySettingsRow, { enabled: todayGoalsEnabled, onToggle: setTodayGoalsEnabled, isLast: false }), _jsx(TodoTodaySettingsRow, { enabled: todayTodoEnabled, onToggle: setTodayTodoEnabled, isLast: true })] }), _jsx(GroupedSection, { header: "Mood Breakdown", children: MOOD_GRADES.map((grade, index) => {
                             const count = moodCounts[grade];
                             const percent = totalEntries > 0 ? Math.round((count / totalEntries) * 100) : 0;

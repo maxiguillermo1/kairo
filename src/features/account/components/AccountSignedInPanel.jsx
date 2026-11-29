@@ -7,6 +7,7 @@ import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { GroupedRow, GroupedSection } from '@/components';
 import { syncStatusLabel } from '../syncStatusLabel';
+import { confirmSignOut } from '../confirmSignOut';
 import { borderRadius, spacing, typography, useAppTheme } from '@/theme';
 function syncStatusSymbol(status) {
     switch (status) {
@@ -22,7 +23,7 @@ function syncStatusSymbol(status) {
             return { name: 'cloud-done-outline', color: '#34C759' };
     }
 }
-export function AccountSignedInPanel({ user, syncStatus, syncDetail, refreshing, onRefreshSync, onSignOut, onDeleteAccount, }) {
+export function AccountSignedInPanel({ user, syncStatus, syncDetail, refreshing, onRefreshSync, onPrepareSignOut, onSignOut, onDeleteAccount, }) {
     const { system: s } = useAppTheme();
     const statusCopy = syncStatusLabel(syncStatus, syncDetail);
     const statusIcon = syncStatusSymbol(syncStatus);
@@ -53,17 +54,8 @@ export function AccountSignedInPanel({ user, syncStatus, syncDetail, refreshing,
         },
     }), [s]);
     const handleSignOut = useCallback(() => {
-        Alert.alert('Sign out', 'Local copies of your journal will be cleared from this device. Cloud data stays safe.', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Sign out',
-                style: 'destructive',
-                onPress: () => {
-                    void onSignOut();
-                },
-            },
-        ]);
-    }, [onSignOut]);
+        void confirmSignOut({ prepareSignOut: onPrepareSignOut, signOutUser: onSignOut });
+    }, [onPrepareSignOut, onSignOut]);
     const handleDeleteAccount = useCallback(() => {
         Alert.alert('Delete account', 'This permanently deletes your Kairo account and all cloud journal data. This cannot be undone.', [
             { text: 'Cancel', style: 'cancel' },

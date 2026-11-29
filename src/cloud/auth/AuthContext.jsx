@@ -12,6 +12,7 @@ import { runSyncCycle, onUserSignedOut, pauseSync } from '../sync/syncEngine';
 import { NEVER_LINKED, linkAfterSessionLost, linkKeepsAppOpen, loadSyncLink, peekSyncLink, sessionAction, setSyncLink, subscribeSyncLink, } from '../sync/syncLink';
 import { hasPersistedAuthSession } from '../supabase/sessionStorage';
 import { askAccountSwitch } from './accountSwitchPrompt';
+import { peekOutbox } from '../sync/syncOutbox';
 import { runFreshSignInFlow } from './freshSignInFlow';
 import { setCachedAuthSession } from './authSessionCache';
 import { registerKairoCloudPullApplier } from '../../data/sync/cloudPullApplier';
@@ -222,6 +223,13 @@ export function AuthProvider({ children }) {
     const signUpEmail = useCallback(async (email, password) => signUpWithEmail(email, password), []);
     const signInApple = useCallback(async () => signInWithApple(), []);
     const signInGoogle = useCallback(async () => signInWithGoogle(), []);
+    /** Decision D2: one upload attempt, then how many queued changes signing out would delete. */
+    const prepareSignOut = useCallback(async () => {
+        const session = sessionRef.current;
+        if (session)
+            await runSyncCycle(session);
+        return { pending: (await peekOutbox()).length };
+    }, []);
     /** User sign-out and account deletion are the only paths that wipe the device. */
     const signOutUser = useCallback(async () => {
         const previous = await loadSyncLink();
@@ -268,10 +276,11 @@ export function AuthProvider({ children }) {
         signUpEmail,
         signInApple,
         signInGoogle,
+        prepareSignOut,
         signOutUser,
         deleteAccount,
         refreshSync,
-    }), [state, cloudEnabled, localOnlyMode, settingsLoaded, syncLink, continueOffline, signInEmail, signUpEmail, signInApple, signInGoogle, signOutUser, deleteAccount, refreshSync]);
+    }), [state, cloudEnabled, localOnlyMode, settingsLoaded, syncLink, continueOffline, signInEmail, signUpEmail, signInApple, signInGoogle, prepareSignOut, signOutUser, deleteAccount, refreshSync]);
     return _jsx(AuthContext.Provider, { value: value, children: children });
 }
 export function useAuth() {
