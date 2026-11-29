@@ -3,6 +3,7 @@
  * @module lib/todos/taskModel
  */
 import { isValidISODateKey, normalizeNote } from '../../data/model/entry';
+import { toLocalDayKey } from '../utils/date';
 export function newTaskId(now = Date.now()) {
     return `task-${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -73,9 +74,6 @@ function toDate(dateKey) {
     const [y, m, d] = dateKey.split('-').map(Number);
     return new Date(y || 1970, (m || 1) - 1, d || 1);
 }
-function toKey(date) {
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 function daysBetween(a, b) {
     const start = toDate(a);
     const end = toDate(b);
@@ -96,7 +94,7 @@ export function nextRecurrenceDate(recurrence, fromDate) {
         const target = new Date(base.getFullYear(), targetMonth, 1);
         const clampedDay = Math.min(base.getDate(), lastDayOfMonth(target.getFullYear(), target.getMonth()));
         target.setDate(clampedDay);
-        const out = toKey(target);
+        const out = toLocalDayKey(target);
         if (recurrence.endDate && out > recurrence.endDate)
             return null;
         return out;
@@ -105,7 +103,7 @@ export function nextRecurrenceDate(recurrence, fromDate) {
     const allowedWeekdays = new Set(recurrence.weekdays);
     for (let guard = 0; guard < 740; guard += 1) {
         cursor.setDate(cursor.getDate() + 1);
-        const out = toKey(cursor);
+        const out = toLocalDayKey(cursor);
         if (recurrence.endDate && out > recurrence.endDate)
             return null;
         if (recurrence.frequency === 'daily') {

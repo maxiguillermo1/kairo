@@ -7,7 +7,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import React, { useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { MoodGradeSurface } from '../mood/MoodGradeSurface';
-import { getMonthMatrix } from '../../utils';
+import { getMonthMatrix, getToday } from '../../utils';
 import { useAppTheme, getCalendarTextLimits } from '../../theme';
 import { getMonthRenderModel } from './monthModel';
 import { perfProbe } from '../../perf';
@@ -226,10 +226,7 @@ export const MonthGrid = React.memo(function MonthGrid({ year, monthIndex0, vari
     const todayIso = useMemo(() => {
         if (typeof todayKey === 'string' && todayKey.length === 10)
             return todayKey;
-        const d = new Date();
-        const mm = String(d.getMonth() + 1).padStart(2, '0');
-        const dd = String(d.getDate()).padStart(2, '0');
-        return `${d.getFullYear()}-${mm}-${dd}`;
+        return getToday();
     }, [todayKey]);
     useEffect(() => {
         if (!perfProbe.enabled)

@@ -4,7 +4,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * @module features/journal/screens/JournalScreen
  */
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import { View, Text, FlatList, StyleSheet, Alert, SectionList, ActivityIndicator, } from 'react-native';
+import { View, Text, StyleSheet, Alert, SectionList, ActivityIndicator, } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -28,15 +28,6 @@ const JOURNAL_VIEW_OPTIONS = [
     { mode: 'byDay', label: 'By weekday (Mon–Sun)' },
     { mode: 'byMood', label: 'By mood (A+–F)' },
 ];
-/**
- * PERF experiment toggle (small + reversible).
- *
- * Default: `'flashlist'` for smoother scrolling and lower memory on long timelines.
- *
- * Rollback:
- * - Set to `'flatlist'` if you need to compare baselines or hit a FlashList edge case.
- */
-const JOURNAL_LIST_IMPL = 'flashlist';
 export default function JournalScreen() {
     usePerfScreen('Journal', { listIds: ['list.journal'] });
     const { showTabBar, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, } = useScrollDrivenTabBarVisibility();
@@ -517,13 +508,7 @@ export default function JournalScreen() {
                         ? `journal-weekday-${byDaySoloWeekday ?? 'all'}`
                         : viewMode === 'byMonth'
                             ? `journal-month-${byMonthSoloKey ?? 'all'}`
-                            : `journal-${viewMode}`)) : JOURNAL_LIST_IMPL === 'flashlist' ? (
-                /**
-                 * PERF: FlashList improves virtualization + memory behavior for large lists.
-                 * This is a low-risk swap because it’s a FlatList-compatible surface for our usage.
-                 *
-                 * @shopify/flash-list note:
-                 * - `estimatedItemSize` is deprecated/removed, so we do NOT pass it.
-                 */
-                _jsx(FlashList, { data: flatEntries, keyExtractor: keyExtractor, renderItem: renderEntry, ListHeaderComponent: renderSortHeader, ListEmptyComponent: renderListEmpty, style: listSurfaceStyle, contentContainerStyle: listContentStyle, drawDistance: 500, showsVerticalScrollIndicator: false, removeClippedSubviews: true, ...scrollListProps, extraData: journalListExtraData })) : (_jsx(FlatList, { data: flatEntries, keyExtractor: keyExtractor, renderItem: renderEntry, ListHeaderComponent: renderSortHeader, ListEmptyComponent: renderListEmpty, style: listSurfaceStyle, contentContainerStyle: listContentStyle, showsVerticalScrollIndicator: false, removeClippedSubviews: true, initialNumToRender: 12, windowSize: 7, maxToRenderPerBatch: 12, updateCellsBatchingPeriod: 50, ...scrollListProps, extraData: journalListExtraData })) }), _jsx(JournalEditModal, { editingEntry: editingEntry, editMood: editMood, editNote: editNote, setEditMood: setEditMood, setEditNote: setEditNote, onCancel: handleCloseEdit, onSave: handleSaveEdit })] }));
+                            : `journal-${viewMode}`)) : (
+                // FlashList v2 removed `estimatedItemSize`; don't pass it.
+                _jsx(FlashList, { data: flatEntries, keyExtractor: keyExtractor, renderItem: renderEntry, ListHeaderComponent: renderSortHeader, ListEmptyComponent: renderListEmpty, style: listSurfaceStyle, contentContainerStyle: listContentStyle, drawDistance: 500, showsVerticalScrollIndicator: false, removeClippedSubviews: true, ...scrollListProps, extraData: journalListExtraData })) }), _jsx(JournalEditModal, { editingEntry: editingEntry, editMood: editMood, editNote: editNote, setEditMood: setEditMood, setEditNote: setEditNote, onCancel: handleCloseEdit, onSave: handleSaveEdit })] }));
 }
