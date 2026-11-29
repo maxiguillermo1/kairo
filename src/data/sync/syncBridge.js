@@ -76,7 +76,7 @@ export function notifyMoodEntryUpserted(entry) {
     enqueueWhenLinked({ kind: 'mood_upsert', entry });
 }
 export function notifyMoodEntryDeleted(date) {
-    enqueueWhenLinked({ kind: 'mood_delete', date });
+    enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: Date.now() });
 }
 export function notifyHabitSelectionsChanged(selections) {
     enqueueWhenLinked({ kind: 'habits_snapshot', selections });

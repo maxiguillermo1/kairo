@@ -99,7 +99,7 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 ### Read path / recovery
 
 1. App launch or sign-in → `pullCloudDataToLocal` merges cloud into local cache.
-2. **Conflict policy:** per mood row, higher `updated_at_ms` wins.
+2. **Conflict policy:** per mood row, higher `updated_at_ms` wins. Deletes count: a delete still queued on this device keeps an older cloud row from coming back, and a cloud tombstone (`deleted_at`) newer than the local entry removes it.
 3. Reinstall / new device → sign in → full cloud restore.
 4. First sign-in on device with existing local data → full local snapshot enqueued, then merge + push.
 

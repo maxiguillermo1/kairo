@@ -6,13 +6,18 @@ import { isHabitId } from '../../lib/constants/habitsCatalog';
 import { isValidISODateKey } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries } from './moodMerge';
+import { moodDeleteTime, peekOutbox } from './syncOutbox';
+/** Live rows by date, plus cloud tombstones (date → updated_at_ms). */
 function parseCloudMoods(rows) {
     const cloudMoods = {};
+    const cloudDeletes = {};
     for (const row of rows ?? []) {
-        if (row.deleted_at)
-            continue;
         if (!isValidISODateKey(row.date))
             continue;
+        if (row.deleted_at) {
+            cloudDeletes[row.date] = Number(row.updated_at_ms) || 0;
+            continue;
+        }
         cloudMoods[row.date] = {
             date: row.date,
             mood: row.mood,
@@ -21,7 +26,16 @@ function parseCloudMoods(rows) {
             updatedAt: row.updated_at_ms,
         };
     }
-    return cloudMoods;
+    return { cloudMoods, cloudDeletes };
+}
+/** Deletes queued on this device: tombstones until the cloud confirms them (audit row 35). */
+async function queuedMoodDeletes() {
+    const deletes = {};
+    for (const op of await peekOutbox()) {
+        if (op.kind === 'mood_delete')
+            deletes[op.date] = moodDeleteTime(op);
+    }
+    return deletes;
 }
 function parseHabitSelections(rows) {
     let _a;
@@ -91,9 +105,10 @@ export async function pullCloudDataToLocal(user, applier) {
         throw dayResult.error;
     if (insightsResult.error)
         throw insightsResult.error;
-    const cloudMoods = parseCloudMoods(moodResult.data);
+    const { cloudMoods, cloudDeletes } = parseCloudMoods(moodResult.data);
     const localMoods = await applier.getLocalMoodEntries();
-    await applier.applyMoodEntries(mergeMoodEntries(localMoods, cloudMoods));
+    const localDeletes = await queuedMoodDeletes();
+    await applier.applyMoodEntries(mergeMoodEntries(localMoods, cloudMoods, { localDeletes, cloudDeletes }));
     await applier.applyHabitSelections(parseHabitSelections(habitResult.data));
     const trackedRow = trackedResult.data;
     if (trackedRow?.habit_ids && Array.isArray(trackedRow.habit_ids)) {

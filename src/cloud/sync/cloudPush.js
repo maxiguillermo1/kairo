@@ -4,7 +4,7 @@
  */
 import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
-import { peekOutbox, removeFromOutbox } from './syncOutbox';
+import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 async function pushOperation(userId, op) {
     const client = getSupabaseClient();
     if (!client)
@@ -25,14 +25,16 @@ async function pushOperation(userId, op) {
             return;
         }
         case 'mood_delete': {
+            // The tombstone carries the time of the delete, so other devices order it against edits.
+            const deletedAt = moodDeleteTime(op) || Date.now();
             const { error } = await client.from('mood_entries').upsert({
                 user_id: userId,
                 date: op.date,
                 mood: 'F',
                 note: '',
-                created_at_ms: Date.now(),
-                updated_at_ms: Date.now(),
-                deleted_at: new Date().toISOString(),
+                created_at_ms: deletedAt,
+                updated_at_ms: deletedAt,
+                deleted_at: new Date(deletedAt).toISOString(),
             }, { onConflict: 'user_id,date' });
             if (error)
                 throw error;

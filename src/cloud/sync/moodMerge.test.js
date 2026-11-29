@@ -31,4 +31,25 @@ describe('mergeMoodEntries', () => {
         const cloud = { '2026-05-05': entry('2026-05-05', 'B', 150) };
         expect(mergeMoodEntries(local, cloud)['2026-05-05']?.mood).toBe('B');
     });
+    // Row 35: a delete queued on this device is a tombstone until the cloud confirms it.
+    it('does not bring back an entry this device deleted, while the delete is queued', () => {
+        const cloud = { '2026-05-04': entry('2026-05-04', 'B', 100) };
+        const merged = mergeMoodEntries({}, cloud, { localDeletes: { '2026-05-04': 500 } });
+        expect(merged['2026-05-04']).toBeUndefined();
+    });
+    it('takes a cloud edit made after the local delete', () => {
+        const cloud = { '2026-05-05': entry('2026-05-05', 'B', 900) };
+        const merged = mergeMoodEntries({}, cloud, { localDeletes: { '2026-05-05': 500 } });
+        expect(merged['2026-05-05']?.mood).toBe('B');
+    });
+    it('applies a delete from another device that is newer than the local entry', () => {
+        const local = { '2026-05-06': entry('2026-05-06', 'A', 100) };
+        const merged = mergeMoodEntries(local, {}, { cloudDeletes: { '2026-05-06': 500 } });
+        expect(merged['2026-05-06']).toBeUndefined();
+    });
+    it('keeps a local edit made after another device deleted the entry', () => {
+        const local = { '2026-05-07': entry('2026-05-07', 'A', 900) };
+        const merged = mergeMoodEntries(local, {}, { cloudDeletes: { '2026-05-07': 500 } });
+        expect(merged['2026-05-07']?.mood).toBe('A');
+    });
 });

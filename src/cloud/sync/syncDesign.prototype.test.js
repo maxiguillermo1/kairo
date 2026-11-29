@@ -156,7 +156,7 @@ describe('sync design observations', () => {
 
     // Q2: a deleted entry comes back: pull re-adds the cloud row (local has no entry), then
     // reconcile drops the delete because the entry exists locally again.
-    it.failing('Q2 a deleted entry stays deleted after the next sync', async () => {
+    it('Q2 a deleted entry stays deleted after the next sync', async () => {
         mockCloud.tables.mood_entries = [
             { user_id: USER.id, date: '2026-11-23', mood: 'B', note: 'private', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
         ];
@@ -165,6 +165,18 @@ describe('sync design observations', () => {
         await saveThenSync(() => mood.deleteEntry('2026-11-23'));
         expect(await mood.getEntry('2026-11-23')).toBeFalsy();
         expect(cloudMood('2026-11-23')).toBeUndefined();
+    });
+
+    it('row 35 an entry deleted on another device is removed here on the next sync', async () => {
+        await mood.upsertEntry({ date: '2026-11-17', mood: 'B', note: 'old note' });
+        await flush();
+        await outbox.clearOutbox();
+        const later = (await mood.getEntry('2026-11-17')).updatedAt + 60000;
+        mockCloud.tables.mood_entries = [
+            { user_id: USER.id, date: '2026-11-17', mood: 'F', note: '', created_at_ms: later, updated_at_ms: later, deleted_at: new Date(later).toISOString() },
+        ];
+        await engine.runSyncCycle(SESSION);
+        expect(await mood.getEntry('2026-11-17')).toBeFalsy();
     });
 
     // Row 11: goals push deletes every cloud goal, then inserts; a failed insert leaves none.

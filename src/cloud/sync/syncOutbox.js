@@ -123,6 +123,11 @@ function toSyncOperation(op) {
     };
 }
 
+/** When a queued mood delete happened. Ops queued before `deletedAt` existed fall back to enqueue time. */
+export function moodDeleteTime(op) {
+    return op.deletedAt ?? op.enqueuedAtMs ?? 0;
+}
+
 export async function enqueueSyncOperation(op) {
     await enqueueSyncOperationsBatch([op]);
 }
