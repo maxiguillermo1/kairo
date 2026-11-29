@@ -71,6 +71,7 @@ Settings, reminders and insights timing stay single-record upserts. They aren't 
 
 - **User taps Sign out.** First, try one push (at most 10 seconds, with a spinner on the Sign out row; a timeout warns like a failed check), then count what's still queued. If nothing is pending, wipe as today. If edits are pending, the alert says so and offers Stay signed in (default) or Sign out and delete them. The alert's copy changes either way, because "Cloud data stays safe" says nothing about unsynced edits. That's decision D2.
 - **Login revoked** (`SIGNED_OUT` without the user asking). Keep the device data and the outbox, and go to `needs_sign_in` (§1). Signing back in as the same user pulls, merges and pushes the outbox, with dirty records winning. A different user is decision D3.
+- **Sign out while waiting to sign in again** (added 2026-11-29). Account offers Sign out under the notice, through the same `confirmSignOut`. There's no session, so no upload is tried. The pending warning says to sign in again rather than to reconnect.
 - **Account deletion** keeps today's path: the server deletes cloud rows, then the device wipes. Pending edits don't matter, because the account is being deleted.
 
 ### 5. What sync uploads, and the options for journal text

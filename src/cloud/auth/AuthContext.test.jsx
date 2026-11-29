@@ -228,6 +228,25 @@ describe('user-initiated sign-out and account deletion still wipe', () => {
         expect(link.peekSyncLink()).toEqual({ state: 'never_linked' });
     });
 
+    it('Sign out while waiting to sign in again wipes the device and unlinks it', async () => {
+        await mount();
+        await emit('INITIAL_SESSION', A);
+        await savePendingEntry('2026-11-28', 'waiting');
+        sessionStorage.hasPersistedAuthSession.mockResolvedValue(false);
+        await emit('SIGNED_OUT', null);
+        expect(link.peekSyncLink().state).toBe('needs_sign_in');
+        let prepared;
+        await act(async () => { prepared = await ctx.prepareSignOut(); });
+        expect(prepared.pending).toBe(1);
+        expect(engine.runSyncCycle).not.toHaveBeenCalledWith(null);
+        await act(async () => { await ctx.signOutUser(); });
+        await settle();
+        expect(await mood.getEntry('2026-11-28')).toBeFalsy();
+        expect(await outbox.peekOutbox()).toHaveLength(0);
+        expect(link.peekSyncLink()).toEqual({ state: 'never_linked' });
+        expect(ctx.deviceLinked).toBe(false);
+    });
+
     it('a failed account deletion leaves the device linked and its data in place', async () => {
         await mount();
         await emit('INITIAL_SESSION', A);

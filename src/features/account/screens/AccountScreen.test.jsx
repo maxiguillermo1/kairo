@@ -3,7 +3,8 @@
  * was revoked or expired (`needs_sign_in`), above the sign-in form.
  */
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import AccountScreen from './AccountScreen';
 
 const mockAuth = { current: null };
@@ -24,7 +25,8 @@ function authWith(syncLink) {
         signUpEmail: jest.fn(),
         signInApple: jest.fn(),
         signInGoogle: jest.fn(),
-        signOutUser: jest.fn(),
+        prepareSignOut: jest.fn(async () => ({ pending: 2, notesSynced: false })),
+        signOutUser: jest.fn(async () => undefined),
         deleteAccount: jest.fn(),
         refreshSync: jest.fn(),
     };
@@ -42,5 +44,30 @@ describe('AccountScreen sign-in-again notice', () => {
         mockAuth.current = authWith({ state: 'never_linked' });
         const screen = render(React.createElement(AccountScreen));
         expect(screen.queryByText('Sign in again to keep syncing')).toBeNull();
+    });
+});
+
+describe('AccountScreen while waiting to sign in again', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('offers Sign out through the same confirmation, which says to sign in again to keep changes', async () => {
+        jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+        mockAuth.current = authWith({ state: 'needs_sign_in', userId: 'u', since: 1 });
+        const screen = render(React.createElement(AccountScreen));
+        await act(async () => { fireEvent.press(screen.getByText('Sign out')); });
+        expect(mockAuth.current.prepareSignOut).toHaveBeenCalledTimes(1);
+        const [title, body, buttons] = Alert.alert.mock.calls[0];
+        expect(title).toBe('Changes not backed up');
+        expect(body).toMatch(/Sign in again to upload them/);
+        expect(body).not.toMatch(/Connect to the internet/);
+        expect(buttons.find((b) => b.style === 'cancel').text).toBe('Stay Signed In');
+        buttons.find((b) => b.text === 'Sign Out and Delete').onPress();
+        expect(mockAuth.current.signOutUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not offer Sign out on a device that was never linked', () => {
+        mockAuth.current = authWith({ state: 'never_linked' });
+        const screen = render(React.createElement(AccountScreen));
+        expect(screen.queryByText('Sign out')).toBeNull();
     });
 });

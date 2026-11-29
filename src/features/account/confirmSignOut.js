@@ -13,10 +13,10 @@ function runSignOut(signOutUser) {
 }
 
 /**
- * @param {{ prepareSignOut: () => Promise<{ pending: number }>, signOutUser: () => Promise<void>, onConfirm?: () => void, onCheckingChange?: (checking: boolean) => void }} auth
+ * @param {{ prepareSignOut: () => Promise<{ pending: number, notesSynced?: boolean }>, signOutUser: () => Promise<void>, onConfirm?: () => void, onCheckingChange?: (checking: boolean) => void, needsSignIn?: boolean }} auth
  *   `onCheckingChange` drives the Sign out row's spinner while the upload attempt runs.
  */
-export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm, onCheckingChange }) {
+export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm, onCheckingChange, needsSignIn = false }) {
     let pending;
     let notesSynced = false;
     onCheckingChange?.(true);
@@ -48,7 +48,9 @@ export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm, o
     const what = pending == null
         ? 'Some changes on this device may not have reached the cloud yet.'
         : `${pending} ${pending === 1 ? 'change on this device hasn\u2019t' : 'changes on this device haven\u2019t'} reached the cloud yet.`;
-    Alert.alert('Changes not backed up', `${what} Signing out now deletes them. Connect to the internet and try again to keep them.${notesLine}`, [
+    // Waiting to sign in again: reconnecting won't upload anything, signing in will.
+    const keep = needsSignIn ? 'Sign in again to upload them.' : 'Connect to the internet and try again to keep them.';
+    Alert.alert('Changes not backed up', `${what} Signing out now deletes them. ${keep}${notesLine}`, [
         { text: 'Stay Signed In', style: 'cancel' },
         { text: 'Sign Out and Delete', style: 'destructive', onPress: confirm },
     ]);
