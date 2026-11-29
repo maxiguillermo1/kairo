@@ -58,16 +58,18 @@ async function load() {
         loadPromise = null;
     }
 }
-async function persist(next) {
+async function persist(next, { notify = true } = {}) {
     assertLocalPersistenceWritable();
     cache = next;
     await storage.setItem(STORAGE_KEY, JSON.stringify(next));
-    notifyInsightsTimingChanged(next);
+    if (notify)
+        notifyInsightsTimingChanged(next);
 }
+/** Cloud pull: replace timing state without queueing it for upload again. */
 export async function replaceInsightsReflectionTimingForSync(payload) {
     await ensureLocalPersistenceReady();
     const parsed = safeParse(JSON.stringify(payload));
-    await persist(parsed);
+    await persist(parsed, { notify: false });
 }
 export const insightsReflectionStateStorage = {
     async getTimingState() {

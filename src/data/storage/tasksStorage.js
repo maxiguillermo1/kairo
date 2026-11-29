@@ -533,7 +533,7 @@ async function getAllTasksRecord() {
         return cloneRecord(EMPTY_RECORD);
     }
 }
-async function persistRecord(record) {
+async function persistRecord(record, { notify = true } = {}) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
     const safeNext = cloneRecord(record);
@@ -543,7 +543,8 @@ async function persistRecord(record) {
     cachedDayIndexRecord = null;
     cachedTaskIdsByDate = null;
     cache = safeNext;
-    notifyTasksRecordChanged(safeNext);
+    if (notify)
+        notifyTasksRecordChanged(safeNext);
 }
 function taskIdsByDate(record) {
     if (cachedDayIndexRecord === record && cachedTaskIdsByDate)
@@ -826,10 +827,10 @@ export async function getTasksRecordSnapshot() {
 export async function getTaskDayIndexSnapshot() {
     return [...(await getDayIndex())];
 }
-/** Cloud sync: replace tasks metadata (during pull). */
+/** Cloud sync: replace tasks metadata (during pull) without queueing it for upload again. */
 export async function replaceTasksRecordForSync(record) {
     return withWriteLock(async () => {
-        await persistRecord(cloneRecord(record));
+        await persistRecord(cloneRecord(record), { notify: false });
     });
 }
 /** Cloud sync: replace one day shard (during pull). */

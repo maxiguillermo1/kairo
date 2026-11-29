@@ -3,7 +3,7 @@
  * sync is scheduled. The queue decision comes from the sync link (docs/engineering/SYNC_DESIGN.md §1).
  */
 import { notifyMoodEntryUpserted, notifyGoalsChanged, resetSyncBridgeForTests } from './syncBridge';
-import { isCloudPullActive, runSyncCycle } from '../../cloud/sync/syncEngine';
+import { runSyncCycle } from '../../cloud/sync/syncEngine';
 import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
 import { resetAuthSessionCacheForTests, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
@@ -11,7 +11,6 @@ import { isSupabaseConfigured } from '../../cloud/supabase/client';
 import { readPersistedAuthUserId } from '../../cloud/supabase/sessionStorage';
 import { peekSyncLink, resetSyncLinkForTests, setSyncLink } from '../../cloud/sync/syncLink';
 jest.mock('../../cloud/sync/syncEngine', () => ({
-    isCloudPullActive: jest.fn(),
     runSyncCycle: jest.fn(async () => undefined),
 }));
 jest.mock('../../cloud/sync/syncOutbox', () => ({
@@ -44,16 +43,15 @@ describe('syncBridge', () => {
         resetSyncLinkForTests();
         jest.clearAllMocks();
         isSupabaseConfigured.mockReturnValue(true);
-        isCloudPullActive.mockReturnValue(false);
         restoreAuthSession.mockResolvedValue({ user: { id: 'user-1' } });
         readPersistedAuthUserId.mockResolvedValue(null);
         await setSyncLink({ state: 'linked', userId: 'user-1' });
     });
-    it('skips enqueue and sync trigger while cloud pull is active', () => {
-        isCloudPullActive.mockReturnValue(true);
+    // Row 8: pull writes use …ForSync storage writers that never reach the bridge, so the bridge
+    // queues every write it sees, including a user's while a pull runs.
+    it('queues every write it receives; there is no pull-time skip', () => {
         notifyMoodEntryUpserted(sampleEntry);
-        expect(enqueueSyncOperation).not.toHaveBeenCalled();
-        expect(restoreAuthSession).not.toHaveBeenCalled();
+        expect(enqueueSyncOperation).toHaveBeenCalledWith({ kind: 'mood_upsert', entry: sampleEntry });
     });
     it('enqueues mood upsert and debounces runSyncCycle when pull is inactive', async () => {
         jest.useFakeTimers();

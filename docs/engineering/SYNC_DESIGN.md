@@ -1,6 +1,6 @@
 # Sync design, November 2026
 
-**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Steps 1–3 have landed: row 34, the link state with row 33's revoked branch, D3 and D4, and row 33's user branch with D2. Step 4 (row 35) and row 11 of step 6 have landed too.
+**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Steps 1–3 have landed: row 34, the link state with row 33's revoked branch, D3 and D4, and row 33's user branch with D2. Steps 4 and 6 (rows 35, 8, 11) have landed too.
 **Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
 **Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).
 
@@ -10,7 +10,7 @@ Every row below is observed in `src/cloud/sync/syncDesign.prototype.test.js`. Th
 
 | Row | What the user loses | Observed | Cause |
 |---|---|---|---|
-| 34 | **Mood entries saved after sign-in never upload.** That covers new days and edits alike. The cloud keeps the copy from sign-in. | A new entry never reaches the cloud, and the outbox is left empty, so the op was dropped, not failed. An edit to a synced entry leaves the cloud on `"old"`. With reconcile stubbed out, both pass. | `outboxReconcile.js` drops a mood op when `local.updatedAt >= op.entry.updatedAt`. The op is the stored entry (`moodStorage.js` passes `next` to the bridge), so the two are equal and every op is dropped. `runSyncCycle` always reconciles before it pushes. Only the full snapshot at sign-in skips reconcile. |
+| 34 | **Mood entries saved after sign-in never upload.** That covers new days and edits alike. The cloud keeps the copy from sign-in. | A new entry never reaches the cloud, and the outbox is left empty, so the op was dropped, not failed. An edit to a synced entry leaves the cloud on `"old"`. With reconcile stubbed out, both pass. | outboxReconcile (since removed) dropped a mood op when `local.updatedAt >= op.entry.updatedAt`. The op is the stored entry (`moodStorage.js` passes `next` to the bridge), so the two are equal and every op is dropped. `runSyncCycle` always reconciles before it pushes. Only the full snapshot at sign-in skips reconcile. |
 | 34 + 33 | **Sign out and back in, and every entry edited since sign-in reverts.** | Edit online, sync, sign out, sign in: the entry reads `"at sign-in"`, not `"edited online"`. | Row 34 kept the edit out of the cloud. Then sign-out wiped the device. |
 | 35 | **A deleted entry comes back,** note text included. | Delete a synced entry, sync: the entry with its note is back on the device. | Pull re-adds the cloud row because the device has no entry for that date. Reconcile then drops the delete because the entry exists again. |
 | 33 | **Sign-out discards unsynced edits** without warning. The alert says "Cloud data stays safe". | An unsynced entry is gone from the device, the outbox and the cloud. | `AuthContext` `handleSignedOut` runs `clearOutbox()` and then `resetLocalUserDataCompletely()`, with no check. |
@@ -60,10 +60,10 @@ A new persisted key, so the implementation updates `DATA_CONTRACT.md` in the sam
 
 The root problem is that pull and push move whole collections, and reconcile guesses which side is newer. The proposal is per-record versioning with a local dirty marker.
 
-- **Dirty set.** A record with a queued op is dirty. Pull never overwrites a dirty record. It merges every other record by `updatedAt`, and cloud wins ties only for records that aren't dirty. This replaces `outboxReconcile.js`, which closes row 34, and replaces skipping the enqueue during a pull, which closes row 8.
+- **Dirty set.** A record with a queued op is dirty. Pull never overwrites a dirty record. It merges every other record by `updatedAt`, and cloud wins ties only for records that aren't dirty. This replaces the outboxReconcile pass, which closes row 34, and replaces skipping the enqueue during a pull, which closes row 8.
 - **Local tombstones.** `deleteEntry` keeps `{date, deletedAt}` until the cloud confirms the delete. Pull skips a cloud row whose `updated_at_ms` is older than the tombstone. That closes row 35. `mood_entries.deleted_at` already exists in the cloud.
 - **No delete-all.** Goals use per-goal upserts with `deleted_at` (the column exists). Goal progress and habit selections use per-row upserts and deletes, or else one Postgres function per collection that replaces the rows in a single transaction. Either closes row 11. The function is the smaller change: one migration and one `rpc` call in place of the current delete and insert. It sends the same data to the same server, so it adds no new kind of upload.
-- **Smallest first step for row 34 alone:** change `>=` to `>` in `outboxReconcile.js`. That lets mood edits upload again, but leaves rows 8 and 35. I'd still do it first, because it's a one-character change behind the existing tests and the prototype (see the order below).
+- **Smallest first step for row 34 alone:** change `>=` to `>` in outboxReconcile. That lets mood edits upload again, but leaves rows 8 and 35. I'd still do it first, because it's a one-character change behind the existing tests and the prototype (see the order below).
 
 Settings, reminders and insights timing stay single-record upserts. They aren't delete-all, and the dirty set covers them.
 
@@ -104,7 +104,8 @@ Each step is one commit with its failing test first. The prototype's `it.failing
 3. **Done.** Row 33, user branch: check pending edits before signing out, and change the alert copy (D2). One confirmation (`src/features/account/confirmSignOut.js`) serves Settings and Account.
 4. **Done.** Row 35: local tombstones. The queued `mood_delete` op is the tombstone: it already stays in the outbox until the cloud confirms it, so no new key was needed. It now carries `deletedAt`. Pull doesn't bring back a cloud row that is no newer than a queued delete, and a cloud tombstone newer than a local entry removes it, so deletes made on another device apply here too. The pushed tombstone uses the delete time, not the push time.
 5. **Dropped.** Row 36: sequence numbers at write time. Not needed after step 2 (see §2).
-6. Rows 8 and 11: dirty set in pull, then the transactional replace (or per-row ops) in push. Remove `outboxReconcile.js`.
+6. **Done.** Rows 8 and 11: dirty set in pull, then the transactional replace (or per-row ops) in push. Remove outboxReconcile.
+   - **Row 8 done.** Every pull writer is a `…ForSync` storage function that doesn't notify the bridge, so the bridge has no pull-time skip and queues every user write. Pull reads the outbox after the network round trip. A snapshot domain with a queued op is not applied, and the queued snapshot is pushed instead. A mood date with a queued op changes only for a strictly newer cloud row or tombstone, and then the stale op is dropped. The reconcile pass and its file are gone. Remaining window: a write that lands between pull's outbox read and its local apply (milliseconds, no network) is overwritten locally, but its op still pushes, and the next pull brings it back.
    - **Row 11 done** with per-row ops, so nothing was deployed to Supabase. Habits and goals push as upserts on the existing primary keys, then delete only rows the device no longer has (`.in(...)` by date or goal). Every step's error is checked, so a failed op stays queued. A failure at any point leaves the cloud with at least what it had.
 7. D1: whichever option is chosen.
 

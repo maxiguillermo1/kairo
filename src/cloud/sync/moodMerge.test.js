@@ -1,7 +1,7 @@
 /**
  * @fileoverview Mood LWW merge unit tests.
  */
-import { mergeMoodEntries } from './moodMerge';
+import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
 function entry(date, mood, updatedAt) {
     return { date, mood, note: '', createdAt: 1, updatedAt };
 }
@@ -34,12 +34,12 @@ describe('mergeMoodEntries', () => {
     // Row 35: a delete queued on this device is a tombstone until the cloud confirms it.
     it('does not bring back an entry this device deleted, while the delete is queued', () => {
         const cloud = { '2026-05-04': entry('2026-05-04', 'B', 100) };
-        const merged = mergeMoodEntries({}, cloud, { localDeletes: { '2026-05-04': 500 } });
+        const merged = mergeMoodEntries({}, cloud, { pending: { '2026-05-04': 500 } });
         expect(merged['2026-05-04']).toBeUndefined();
     });
     it('takes a cloud edit made after the local delete', () => {
         const cloud = { '2026-05-05': entry('2026-05-05', 'B', 900) };
-        const merged = mergeMoodEntries({}, cloud, { localDeletes: { '2026-05-05': 500 } });
+        const merged = mergeMoodEntries({}, cloud, { pending: { '2026-05-05': 500 } });
         expect(merged['2026-05-05']?.mood).toBe('B');
     });
     it('applies a delete from another device that is newer than the local entry', () => {
@@ -51,5 +51,22 @@ describe('mergeMoodEntries', () => {
         const local = { '2026-05-07': entry('2026-05-07', 'A', 900) };
         const merged = mergeMoodEntries(local, {}, { cloudDeletes: { '2026-05-07': 500 } });
         expect(merged['2026-05-07']?.mood).toBe('A');
+    });
+    it('keeps a queued local edit over an older or equal cloud row', () => {
+        const local = { '2026-05-08': entry('2026-05-08', 'A', 500) };
+        const cloud = { '2026-05-08': entry('2026-05-08', 'C', 500) };
+        expect(mergeMoodEntries(local, cloud, { pending: { '2026-05-08': 500 } })['2026-05-08']?.mood).toBe('A');
+        expect(supersededPendingDates({ '2026-05-08': 500 }, cloud, {})).toEqual([]);
+    });
+    it('a newer cloud edit beats a queued local edit, and marks the op superseded', () => {
+        const local = { '2026-05-09': entry('2026-05-09', 'A', 500) };
+        const cloud = { '2026-05-09': entry('2026-05-09', 'C', 900) };
+        expect(mergeMoodEntries(local, cloud, { pending: { '2026-05-09': 500 } })['2026-05-09']?.mood).toBe('C');
+        expect(supersededPendingDates({ '2026-05-09': 500 }, cloud, {})).toEqual(['2026-05-09']);
+    });
+    it('a newer cloud delete beats a queued local edit', () => {
+        const local = { '2026-05-10': entry('2026-05-10', 'A', 500) };
+        expect(mergeMoodEntries(local, {}, { pending: { '2026-05-10': 500 }, cloudDeletes: { '2026-05-10': 900 } })['2026-05-10']).toBeUndefined();
+        expect(supersededPendingDates({ '2026-05-10': 500 }, {}, { '2026-05-10': 900 })).toEqual(['2026-05-10']);
     });
 });

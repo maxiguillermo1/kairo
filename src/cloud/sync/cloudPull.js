@@ -5,8 +5,8 @@
 import { isHabitId } from '../../lib/constants/habitsCatalog';
 import { isValidISODateKey } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
-import { mergeMoodEntries } from './moodMerge';
-import { moodDeleteTime, peekOutbox } from './syncOutbox';
+import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
+import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 /** Live rows by date, plus cloud tombstones (date → updated_at_ms). */
 function parseCloudMoods(rows) {
     const cloudMoods = {};
@@ -28,14 +28,28 @@ function parseCloudMoods(rows) {
     }
     return { cloudMoods, cloudDeletes };
 }
-/** Deletes queued on this device: tombstones until the cloud confirms them (audit row 35). */
-async function queuedMoodDeletes() {
-    const deletes = {};
-    for (const op of await peekOutbox()) {
-        if (op.kind === 'mood_delete')
-            deletes[op.date] = moodDeleteTime(op);
+/**
+ * Mood dates with a queued op, and when it happened: the dirty set (docs/engineering/SYNC_DESIGN.md
+ * §3). A queued delete is the tombstone for audit row 35.
+ */
+function pendingMoodOps(ops) {
+    const pending = {};
+    const opIds = {};
+    for (const op of ops) {
+        if (op.kind === 'mood_upsert') {
+            pending[op.entry.date] = op.entry.updatedAt;
+            opIds[op.entry.date] = op.id;
+        }
+        else if (op.kind === 'mood_delete') {
+            pending[op.date] = moodDeleteTime(op);
+            opIds[op.date] = op.id;
+        }
     }
-    return deletes;
+    return { pending, opIds };
+}
+/** True when this device has a queued change for the domain: pull leaves it alone (audit row 8). */
+async function hasQueuedOp(kind, date) {
+    return (await peekOutbox()).some((op) => op.kind === kind && (date === undefined || op.date === date));
 }
 function parseHabitSelections(rows) {
     let _a;
@@ -105,34 +119,42 @@ export async function pullCloudDataToLocal(user, applier) {
         throw dayResult.error;
     if (insightsResult.error)
         throw insightsResult.error;
+    // Dirty set: everything queued on this device, read after the network round trip so writes made
+    // during it count. Pull never overwrites a record with a queued change; for moods only a strictly
+    // newer cloud copy does, and the stale op is dropped.
     const { cloudMoods, cloudDeletes } = parseCloudMoods(moodResult.data);
+    const { pending, opIds } = pendingMoodOps(await peekOutbox());
     const localMoods = await applier.getLocalMoodEntries();
-    const localDeletes = await queuedMoodDeletes();
-    await applier.applyMoodEntries(mergeMoodEntries(localMoods, cloudMoods, { localDeletes, cloudDeletes }));
-    await applier.applyHabitSelections(parseHabitSelections(habitResult.data));
+    await applier.applyMoodEntries(mergeMoodEntries(localMoods, cloudMoods, { pending, cloudDeletes }));
+    const superseded = supersededPendingDates(pending, cloudMoods, cloudDeletes);
+    if (superseded.length > 0)
+        await removeFromOutbox(new Set(superseded.map((date) => opIds[date])));
+    if (!(await hasQueuedOp('habits_snapshot')))
+        await applier.applyHabitSelections(parseHabitSelections(habitResult.data));
     const trackedRow = trackedResult.data;
-    if (trackedRow?.habit_ids && Array.isArray(trackedRow.habit_ids)) {
+    if (trackedRow?.habit_ids && Array.isArray(trackedRow.habit_ids) && !(await hasQueuedOp('tracked_habits_snapshot'))) {
         const ids = trackedRow.habit_ids.filter((id) => typeof id === 'string' && isHabitId(id));
         await applier.applyTrackedHabitIds(ids);
     }
     const goalsById = buildGoalsRecord(goalResult.data, progressResult.data);
-    await applier.applyGoalsRecord({ version: 2, goalsById });
+    if (!(await hasQueuedOp('goals_snapshot')))
+        await applier.applyGoalsRecord({ version: 2, goalsById });
     const settingsRow = settingsResult.data;
-    if (settingsRow?.settings_json && typeof settingsRow.settings_json === 'object') {
+    if (settingsRow?.settings_json && typeof settingsRow.settings_json === 'object' && !(await hasQueuedOp('settings_snapshot'))) {
         await applier.applySettings(settingsRow.settings_json);
     }
     const tasksRow = tasksResult.data;
-    if (tasksRow?.payload_json && typeof tasksRow.payload_json === 'object') {
+    if (tasksRow?.payload_json && typeof tasksRow.payload_json === 'object' && !(await hasQueuedOp('tasks_snapshot'))) {
         await applier.applyTasksRecord(tasksRow.payload_json);
     }
     for (const row of (dayResult.data ?? [])) {
-        if (!isValidISODateKey(row.date))
+        if (!isValidISODateKey(row.date) || (await hasQueuedOp('task_day_snapshot', row.date)))
             continue;
         const items = Array.isArray(row.items_json) ? row.items_json : [];
         await applier.applyTaskDayItems(row.date, items);
     }
     const insightsRow = insightsResult.data;
-    if (insightsRow?.payload_json && typeof insightsRow.payload_json === 'object') {
+    if (insightsRow?.payload_json && typeof insightsRow.payload_json === 'object' && !(await hasQueuedOp('insights_timing_snapshot'))) {
         await applier.applyInsightsTiming(insightsRow.payload_json);
     }
     return {

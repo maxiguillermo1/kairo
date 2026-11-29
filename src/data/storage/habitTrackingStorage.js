@@ -112,26 +112,31 @@ export async function getTrackedHabitIds() {
         return [...DEFAULT_TRACKED];
     }
 }
-async function persistTracked(next) {
+async function persistTracked(next, { notify = true } = {}) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
     await storage.setItem(STORAGE_KEY, JSON.stringify(next));
     cacheGeneration += 1;
     loadPromise = null;
     cache = [...next];
-    notifyTrackedHabitsChanged(next);
+    if (notify)
+        notifyTrackedHabitsChanged(next);
 }
-export async function setTrackedHabitIds(ids) {
+export async function setTrackedHabitIds(ids, options) {
     const ordered = orderLikeCatalog(Array.from(new Set(ids)));
     return withWriteLock(async () => {
         try {
-            await persistTracked(ordered);
+            await persistTracked(ordered, options);
         }
         catch (error) {
             logger.error('storage.trackedHabits.set.failed', { error });
             throw error;
         }
     });
+}
+/** Cloud pull: replace tracked habits without queueing them for upload again. */
+export async function setTrackedHabitIdsForSync(ids) {
+    return setTrackedHabitIds(ids, { notify: false });
 }
 /** Reset to defaults (e.g. after “Clear all data”). */
 export async function resetTrackedHabitsToDefaults() {

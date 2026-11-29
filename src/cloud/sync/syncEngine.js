@@ -8,30 +8,16 @@ import { getCachedAuthSession } from '../auth/authSessionCache';
 import { isSupabaseConfigured } from '../supabase/client';
 import { pullCloudDataToLocal } from './cloudPull';
 import { pushOutboxToCloud } from './cloudPush';
-import { reconcileOutboxAfterPull } from './outboxReconcile';
 import { requeueLocalMoodsOnce } from './moodRequeue';
 import { clearOutbox } from './syncOutbox';
 import { setSyncStatus } from './syncStatusStore';
 import { peekSyncLink } from './syncLink';
-let cloudPullActive = false;
 let syncInFlight = null;
 let retryTimer = null;
 let applier = null;
 const RETRY_MS = 15000;
-export function isCloudPullActive() {
-    return cloudPullActive;
-}
 export function registerCloudPullApplier(next) {
     applier = next;
-}
-async function runWithPullGuard(fn) {
-    cloudPullActive = true;
-    try {
-        return await fn();
-    }
-    finally {
-        cloudPullActive = false;
-    }
 }
 function scheduleRetry() {
     if (retryTimer)
@@ -62,10 +48,7 @@ export async function runSyncCycle(session) {
         setSyncStatus('syncing');
         try {
             await requeueLocalMoodsOnce(applier);
-            await runWithPullGuard(async () => {
-                await pullCloudDataToLocal(session.user, applier);
-                await reconcileOutboxAfterPull(applier);
-            });
+            await pullCloudDataToLocal(session.user, applier);
             const { remaining } = await pushOutboxToCloud(session.user);
             if (remaining > 0) {
                 setSyncStatus('offline', 'Some changes will sync when connection improves.');
@@ -98,10 +81,7 @@ export async function runInitialCloudRestore(user) {
         return;
     setSyncStatus('syncing');
     try {
-        await runWithPullGuard(async () => {
-            await pullCloudDataToLocal(user, applier);
-            await reconcileOutboxAfterPull(applier);
-        });
+        await pullCloudDataToLocal(user, applier);
         await pushOutboxToCloud(user);
     }
     catch (e) {
@@ -127,7 +107,6 @@ export async function onUserSignedOut() {
 }
 /** @internal Jest */
 export function resetSyncEngineForTests() {
-    cloudPullActive = false;
     syncInFlight = null;
     if (retryTimer) {
         clearTimeout(retryTimer);

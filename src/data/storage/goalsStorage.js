@@ -171,7 +171,7 @@ async function getRecord() {
         return cloneRecord(DEFAULT_RECORD);
     }
 }
-async function persistGoalsRecordCore(record) {
+async function persistGoalsRecordCore(record, { notify = true } = {}) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
     const safeNext = cloneRecord({ ...record, version: GOALS_RECORD_VERSION });
@@ -181,7 +181,8 @@ async function persistGoalsRecordCore(record) {
     summaryCacheRecord = null;
     summaryCache = null;
     cache = safeNext;
-    notifyGoalsChanged(safeNext);
+    if (notify)
+        notifyGoalsChanged(safeNext);
 }
 async function persistRecord(record) {
     await persistGoalsRecordCore(record);
@@ -208,6 +209,13 @@ export async function getTodayGoalSummaries(limit = 3) {
  * Dev-only: replace the entire goals map (destructive). Goals are normalized like disk loads.
  */
 export async function replaceAllGoalsForDev(goals) {
+    return replaceAllGoals(goals, { notify: true });
+}
+/** Cloud pull: replace all goals without queueing them for upload again. */
+export async function replaceGoalsForSync(goals) {
+    return replaceAllGoals(goals, { notify: false });
+}
+function replaceAllGoals(goals, options) {
     return withWriteLock(async () => {
         const goalsById = {};
         for (const raw of goals) {
@@ -215,7 +223,7 @@ export async function replaceAllGoalsForDev(goals) {
             if (goal)
                 goalsById[goal.id] = goal;
         }
-        await persistRecord({ version: GOALS_RECORD_VERSION, goalsById });
+        await persistGoalsRecordCore({ version: GOALS_RECORD_VERSION, goalsById }, options);
     });
 }
 export async function upsertGoal(input) {

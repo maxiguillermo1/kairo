@@ -7,7 +7,7 @@
 |---------|-----------|-----------|----------|----------|--------|------|----------|
 | Mood entry CRUD | Unit | moodStorage upsert/get/delete | Jest | Valid entries persist | Pass | ✅ | `moodStorage.test.js` |
 | Mood midnight rollover | Unit | useMoodEntry reloads on date change | Jest | New date loads fresh entry | Pass | ✅ | `useMoodEntry.test.js` |
-| Outbox reconcile | Unit | Stale mood upsert dropped after pull | Jest | Outbox empty when local newer | Pass | ✅ | `outboxReconcile.test.js` |
+| Pull dirty set | Unit + prototype | Queued mood op vs cloud row; queued snapshot vs pull | Jest | A strictly newer cloud copy wins and drops the op; otherwise the device's change stays and pull leaves the domain alone | Pass | ✅ | `moodMerge.test.js`, `syncDesign.prototype.test.js` |
 | Outbox coalescing | Unit | Same-date mood ops coalesce | Jest | Latest op kept | Pass | ✅ | `syncOutbox.test.js` |
 | Sync retry | Unit | Partial push schedules retry | Jest | Retry at 15s | Pass | ✅ | `syncEngine.test.js` |
 | SQLite migrations | Unit | v0→v4 schema steps | Jest | Tables created | Pass | ✅ | `moodEntriesSqlite.test.js` |

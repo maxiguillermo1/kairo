@@ -3,9 +3,10 @@
  * @module data/sync/syncBridge
  *
  * Storage modules call these helpers after successful local persistence.
- * Skipped during cloud pull to avoid feedback loops.
+ * Cloud pull writes through `…ForSync` storage writers that don't call these, so a user write is
+ * queued even while a pull runs (audit row 8).
  */
-import { isCloudPullActive, runSyncCycle } from '../../cloud/sync/syncEngine';
+import { runSyncCycle } from '../../cloud/sync/syncEngine';
 import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
 import { getCachedAuthSession, onAuthSessionAvailable, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
@@ -13,7 +14,7 @@ import { linkQueuesWrites, loadSyncLink, peekSyncLink } from '../../cloud/sync/s
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
 let debounceTimer = null;
 function skipSync() {
-    return !isSupabaseConfigured() || isCloudPullActive();
+    return !isSupabaseConfigured();
 }
 /** A session for the linked account, from the cache or SecureStore; null while waiting for sign-in. */
 async function resolveLinkedSession(link) {

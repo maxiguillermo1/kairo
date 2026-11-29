@@ -112,7 +112,7 @@ Includes: client password policy, RLS assumptions, OAuth script nonce skip, proj
 ## Testing findings
 
 - Strong storage stress and migration test coverage
-- Added: `outboxReconcile.test.js` (3 cases)
+- Added: outboxReconcile tests (3 cases; removed 2026-11-29 with the module, see `docs/engineering/SYNC_DESIGN.md`)
 - Updated: `useMoodEntry.test.js` for auto-load on date change
 - Gaps: account-switch integration test, cloud pull partial-failure test
 

@@ -202,6 +202,12 @@ export async function setSettings(next) {
         await persistSettingsUnlocked(next);
     });
 }
+/** Cloud pull: replace settings without queueing them for upload again. */
+export async function setSettingsForSync(next) {
+    return withSettingsWriteLock(async () => {
+        await persistSettingsUnlocked(next, { notify: false });
+    });
+}
 function assertValidSettingsForDev(next) {
     if (typeof __DEV__ === 'undefined' || !__DEV__)
         return;
@@ -233,7 +239,7 @@ function assertValidSettingsForDev(next) {
         throw new Error(`[settingsStorage.setSettings] Invalid todayExtensionsOrder: ${String(ord)}`);
     }
 }
-async function persistSettingsUnlocked(next) {
+async function persistSettingsUnlocked(next, { notify = true } = {}) {
     const normalized = { ...next, calendarMoodStyle: 'fill' };
     assertValidSettingsForDev(normalized);
     try {
@@ -244,7 +250,8 @@ async function persistSettingsUnlocked(next) {
         await storage.setItem(SETTINGS_KEY, JSON.stringify(safeNext));
         settingsCache = safeNext;
         settingsSessionEpoch += 1;
-        notifySettingsChanged(safeNext);
+        if (notify)
+            notifySettingsChanged(safeNext);
     }
     catch (error) {
         logger.error('storage.settings.set.failed', { key: SETTINGS_KEY, error });

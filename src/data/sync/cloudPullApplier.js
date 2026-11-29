@@ -1,12 +1,14 @@
 /**
- * @fileoverview Registers cloud pull appliers that delegate to local storage modules.
+ * @fileoverview Registers cloud pull appliers that delegate to local storage modules. Every apply
+ * uses a `…ForSync` writer that does not notify the sync bridge, so pulled data is never queued for
+ * upload again, and the bridge can queue every user write, even during a pull (audit row 8).
  * @module data/sync/cloudPullApplier
  */
 import { getAllEntries, setAllEntries } from '../storage/moodStorage';
 import { setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
-import { setTrackedHabitIds } from '../storage/habitTrackingStorage';
-import { replaceAllGoalsForDev } from '../storage/goalsStorage';
-import { setSettings } from '../storage/settingsStorage';
+import { setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
+import { replaceGoalsForSync } from '../storage/goalsStorage';
+import { setSettingsForSync } from '../storage/settingsStorage';
 import { replaceTasksRecordForSync, replaceTaskDayShardForSync } from '../storage/tasksStorage';
 import { replaceInsightsReflectionTimingForSync } from '../storage/insightsReflectionStateStorage';
 export const kairoCloudPullApplier = {
@@ -15,11 +17,11 @@ export const kairoCloudPullApplier = {
     applyHabitSelections: async (selections) => {
         await setAllHabitSelectionsRecord(selections);
     },
-    applyTrackedHabitIds: setTrackedHabitIds,
+    applyTrackedHabitIds: setTrackedHabitIdsForSync,
     applyGoalsRecord: async (record) => {
-        await replaceAllGoalsForDev(Object.values(record.goalsById ?? {}));
+        await replaceGoalsForSync(Object.values(record.goalsById ?? {}));
     },
-    applySettings: setSettings,
+    applySettings: setSettingsForSync,
     applyTasksRecord: async (record) => {
         await replaceTasksRecordForSync(record);
     },

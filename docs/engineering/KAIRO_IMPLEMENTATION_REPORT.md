@@ -12,7 +12,7 @@
 - `src/lib/security/redact.js` — Auth/PII keys in redaction lists
 
 ### Sync & data integrity
-- `src/cloud/sync/outboxReconcile.js` — **New** — Prune stale mood ops after pull
+- outboxReconcile — **New** — Prune stale mood ops after pull (removed 2026-11-29: the dirty set in `src/cloud/sync/cloudPull.js` replaced it, audit row 8)
 - `src/cloud/sync/syncEngine.js` — Call reconcile after pull (sync cycle + initial restore)
 - `src/cloud/sync/syncOutbox.js` — Write lock; quarantine corrupt outbox
 - `src/cloud/sync/cloudPull.js` — Error checks on all Supabase queries
@@ -27,7 +27,7 @@
 - `src/features/habits/screens/HabitsScreen.jsx` — Use `useTodayKey()` instead of frozen `getToday()`
 
 ### Tests
-- `src/cloud/sync/outboxReconcile.test.js` — **New** (3 tests)
+- outboxReconcile tests — **New** (3 tests; removed with it, covered by `src/cloud/sync/moodMerge.test.js`)
 - `src/hooks/useMoodEntry.test.js` — Updated for auto-load behavior
 
 ## Commands executed

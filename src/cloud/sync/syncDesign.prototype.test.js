@@ -1,8 +1,7 @@
 /**
  * @fileoverview Observations for docs/engineering/SYNC_DESIGN.md. Each test runs the real storage,
- * sync bridge, outbox, pull, reconcile and push against an in-memory Supabase. `it.failing` marks
- * the behavior the design requires and today's code does not have: when a fix lands, Jest reports
- * the test as passing unexpectedly, and the fix removes `.failing`.
+ * sync bridge, outbox, pull and push against an in-memory Supabase. The tests began as `it.failing`
+ * for each bug the design had to fix (rows 8, 11, 33–36) and became plain tests as the fixes landed.
  */
 jest.mock('../supabase/client', () => ({
     isSupabaseConfigured: () => true,
@@ -132,7 +131,7 @@ describe('sync design observations', () => {
         expect(op.entry.updatedAt).toBe(local.updatedAt);
     });
 
-    // Q1: outboxReconcile drops a mood op when local.updatedAt >= op.updatedAt. The op *is* the
+    // Q1 (fixed): the old outboxReconcile dropped a mood op when local.updatedAt >= op.updatedAt. The op *is* the
     // local entry, so they are equal and the op is dropped before the push runs.
     it('Q1 a new mood entry saved while signed in reaches the cloud', async () => {
         await saveThenSync(() => mood.upsertEntry({ date: '2026-11-21', mood: 'A', note: 'new day' }));
@@ -246,9 +245,9 @@ describe('sync design observations', () => {
         expect(mockCloud.tables.habit_selections.map((r) => r.date).sort()).toEqual(['2026-11-02', '2026-11-03']);
     });
 
-    // Row 8: a habit toggled while a pull is in flight is not queued, and the pull then replaces
+    // Row 8: a habit toggled while a pull was in flight was not queued, and the pull then replaced
     // local habits with the cloud copy.
-    it.failing('row 8 a habit toggled during a pull survives the pull', async () => {
+    it('row 8 a habit toggled during a pull survives the pull', async () => {
         let release;
         const gate = new Promise((r) => (release = r));
         const realFrom = mockCloud.client.from;
@@ -268,6 +267,52 @@ describe('sync design observations', () => {
         } finally {
             mockCloud.client.from = realFrom;
         }
+    });
+
+    it('row 8 a habit toggled during a pull also reaches the cloud', async () => {
+        let release;
+        const gate = new Promise((r) => (release = r));
+        const realFrom = mockCloud.client.from;
+        let gated = false;
+        mockCloud.client.from = (table) => {
+            const api = realFrom(table);
+            if (table !== 'habit_selections' || gated) return api;
+            gated = true;
+            return { ...api, select: () => ({ eq: async (k, v) => (await gate, realFrom(table).select().eq(k, v)) }) };
+        };
+        try {
+            const sync = engine.runSyncCycle(SESSION);
+            await flush();
+            await habits.toggleHabitForDate('2026-11-24', 'workout');
+            await flush();
+            release();
+            await sync;
+            await engine.runSyncCycle(SESSION);
+            expect(mockCloud.tables.habit_selections?.map((r) => r.date)).toContain('2026-11-24');
+        } finally {
+            mockCloud.client.from = realFrom;
+        }
+    });
+
+    it('a goal changed on the device is not replaced by the older cloud copy at the next pull', async () => {
+        const goals = require('../../data/storage/goalsStorage');
+        mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Cloud title', createdAt: 1, updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }];
+        await goals.upsertGoal({ id: 'g1', type: 'habit', title: 'Device title' });
+        await flush();
+        await engine.runSyncCycle(SESSION);
+        expect((await goals.getGoalById('g1'))?.title).toBe('Device title');
+        expect(mockCloud.tables.goals.find((g) => g.id === 'g1').payload_json.title).toBe('Device title');
+    });
+
+    it('a pull queues nothing for upload (no echo of cloud data)', async () => {
+        mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }];
+        mockCloud.tables.app_settings = [{ user_id: USER.id, settings_json: { habitsEnabled: true }, updated_at_ms: 1 }];
+        mockCloud.tables.tracked_habits = [{ user_id: USER.id, habit_ids: ['workout'], updated_at_ms: 1 }];
+        mockCloud.tables.tasks_records = [{ user_id: USER.id, payload_json: { version: 1, tasksById: {} }, updated_at_ms: 1 }];
+        mockCloud.tables.insights_reflection_timing = [{ user_id: USER.id, payload_json: {}, updated_at_ms: 1 }];
+        await engine.runSyncCycle(SESSION);
+        await flush();
+        expect(await outbox.peekOutbox()).toEqual([]);
     });
 
     // Outbox order: the bridge awaits a session lookup before enqueueing, so a later write can
