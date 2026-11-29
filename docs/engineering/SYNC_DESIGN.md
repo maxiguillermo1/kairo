@@ -54,7 +54,7 @@ A new persisted key, so the implementation updates `DATA_CONTRACT.md` in the sam
 
 ### 2. Outbox order fixed at write time
 
-Each op gets a sequence number when the storage write commits, before any await. The bridge appends it to the in-memory outbox synchronously and persists in the background under the existing write lock. Coalescing keeps the op with the highest sequence number, not the last to arrive. That closes row 36. Pushes run in sequence order. A failed op blocks later ops of the same record, not the whole queue.
+**Dropped (2026-11-29). No sequence numbers.** The original proposal gave each op a sequence number at write time and coalesced by the highest number. Step 2 made it unnecessary. The bridge now decides whether to queue from the in-memory sync link with no await, and calls `enqueueSyncOperation` synchronously. That call takes the outbox write lock in call order, so ops enter the outbox in the order the writes happened, and "last to arrive" is the newest. The guard is the prototype test "the outbox keeps the newest goals snapshot when session lookups finish out of order" (`syncDesign.prototype.test.js`), plus "queues ops in write order" in `syncBridge.test.js`. If a future change puts an await before the enqueue, those tests fail. The one exception is the first write after launch, before the link has loaded. Those writes wait on the same load promise and chain in call order.
 
 ### 3. Records, not snapshots: rows 8, 11, 34, 35
 
@@ -103,7 +103,7 @@ Each step is one commit with its failing test first. The prototype's `it.failing
 2. **Done.** Row 33, revoked branch: `SIGNED_OUT` that the user didn't ask for no longer wipes. This needs the link state (§1). Shipped with D3's prompt and D4's notice. The link is derived from the saved login on the first launch after the update. Because the bridge now decides from the in-memory link with no await, ops enter the outbox in write order, and the row 36 prototype passes. Sequence numbers (step 5) are no longer needed for that case.
 3. **Done.** Row 33, user branch: check pending edits before signing out, and change the alert copy (D2). One confirmation (`src/features/account/confirmSignOut.js`) serves Settings and Account.
 4. Row 35: local tombstones.
-5. Row 36: sequence numbers at write time.
+5. **Dropped.** Row 36: sequence numbers at write time. Not needed after step 2 (see §2).
 6. Rows 8 and 11: dirty set in pull, then the transactional replace (or per-row ops) in push. Remove `outboxReconcile.js`.
 7. D1: whichever option is chosen.
 
