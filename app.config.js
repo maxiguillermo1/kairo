@@ -53,7 +53,6 @@ const config = {
         usesAppleSignIn: true,
         infoPlist: {
             CFBundleDisplayName: IS_DEV_CLIENT ? 'Kairo Dev' : 'Kairo',
-            ITSAppUsesNonExemptEncryption: false,
         },
         config: {
             usesNonExemptEncryption: false,

@@ -158,7 +158,7 @@ and one current physical iPhone using a TestFlight or release-style EAS build.
 - Complete App Store Connect metadata: screenshots, support URL, privacy nutrition labels, age rating,
   copyright, review notes, and export compliance.
 
-`app.config.ts` declares bundle IDs, icons, build numbers, and `usesNonExemptEncryption: false`.
+`app.config.js` declares bundle IDs, icons, build numbers, and `ios.config.usesNonExemptEncryption: false` (Expo writes it to Info.plist as `ITSAppUsesNonExemptEncryption`).
 Production EAS profile uses `autoIncrement`; otherwise increment `ios.buildNumber` / `android.versionCode` per submit.
 See [`DEPLOYMENT.md`](./DEPLOYMENT.md).
 
