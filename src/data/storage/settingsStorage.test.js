@@ -27,6 +27,7 @@ describe('settingsStorage corrupt JSON handling', () => {
             todayExtensionsOrder: ['habits', 'goals', 'todo'],
             cloudBackupPromptDismissed: false,
             localOnlyMode: false,
+            syncJournalNotes: false,
         }));
     });
     it('setSettings round-trips after simulated cold session (disk intact)', async () => {

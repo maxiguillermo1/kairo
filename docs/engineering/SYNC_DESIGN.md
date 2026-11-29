@@ -1,6 +1,6 @@
 # Sync design, November 2026
 
-**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Steps 1–3 have landed: row 34, the link state with row 33's revoked branch, D3 and D4, and row 33's user branch with D2. Steps 4 and 6 (rows 35, 8, 11) have landed too.
+**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Implemented: steps 1–4, 6 and 7. Step 5 was dropped (see §2). D6 is still open.
 **Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
 **Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).
 
@@ -79,7 +79,7 @@ Today, over TLS to Supabase Postgres, with row-level security on every table res
 
 | Table | Contents |
 |---|---|
-| `mood_entries` | date, mood grade, **note text as typed**, timestamps |
+| `mood_entries` | date, mood grade, timestamps; **note text only while Sync journal notes is on** (D1), otherwise `''` |
 | `goals` | each goal's full payload (title and settings) |
 | `goal_progress` | date, value, **progress note text** |
 | `tasks_records`, `task_day_items` | reminder records, including titles |
@@ -107,7 +107,7 @@ Each step is one commit with its failing test first. The prototype's `it.failing
 6. **Done.** Rows 8 and 11: dirty set in pull, then the transactional replace (or per-row ops) in push. Remove outboxReconcile.
    - **Row 8 done.** Every pull writer is a `…ForSync` storage function that doesn't notify the bridge, so the bridge has no pull-time skip and queues every user write. Pull reads the outbox after the network round trip. A snapshot domain with a queued op is not applied, and the queued snapshot is pushed instead. A mood date with a queued op changes only for a strictly newer cloud row or tombstone, and then the stale op is dropped. The reconcile pass and its file are gone. Remaining window: a write that lands between pull's outbox read and its local apply (milliseconds, no network) is overwritten locally, but its op still pushes, and the next pull brings it back.
    - **Row 11 done** with per-row ops, so nothing was deployed to Supabase. Habits and goals push as upserts on the existing primary keys, then delete only rows the device no longer has (`.in(...)` by date or goal). Every step's error is checked, so a failed op stays queued. A failure at any point leaves the cloud with at least what it had.
-7. D1: whichever option is chosen.
+7. **Done.** D1, option B. `syncJournalNotes` in settings, off by default; Account → Sync journal notes. Push sends `note: ''` while it is off (read through `src/cloud/sync/notePolicy.js`; a failed read fails the op rather than guessing); pull keeps the device's note. Changing the switch re-queues every mood entry, so on uploads existing notes and off replaces them in the cloud with `''`. The row 34 one-time re-queue also runs through this filter, so existing cloud notes are replaced on each device's first sync after the update; the device keeps every note. The sign-out alert says notes that aren't synced will be deleted, and points to Export. Not covered: goal progress notes and reminder titles, which still sync.
 
 Steps 1 and 2 are the most urgent if production builds have sync on. Until then, every mood edit since sign-in exists only on the device, and a password change wipes that device.
 

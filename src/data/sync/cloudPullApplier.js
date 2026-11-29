@@ -11,7 +11,9 @@ import { replaceGoalsForSync } from '../storage/goalsStorage';
 import { setSettingsForSync } from '../storage/settingsStorage';
 import { replaceTasksRecordForSync, replaceTaskDayShardForSync } from '../storage/tasksStorage';
 import { replaceInsightsReflectionTimingForSync } from '../storage/insightsReflectionStateStorage';
+import { journalNotesSyncEnabled } from './journalNoteSync';
 export const kairoCloudPullApplier = {
+    journalNotesEnabled: journalNotesSyncEnabled,
     getLocalMoodEntries: getAllEntries,
     applyMoodEntries: setAllEntries,
     applyHabitSelections: async (selections) => {

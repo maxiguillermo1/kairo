@@ -237,7 +237,8 @@ export function AuthProvider({ children }) {
         const session = sessionRef.current;
         if (session)
             await withTimeout(runSyncCycle(session), SIGN_OUT_SYNC_TIMEOUT_MS, 'Sign-out check timed out');
-        return { pending: (await peekOutbox()).length };
+        const notesSynced = (await getSettings()).syncJournalNotes === true;
+        return { pending: (await peekOutbox()).length, notesSynced };
     }, []);
     /** User sign-out and account deletion are the only paths that wipe the device. */
     const signOutUser = useCallback(async () => {

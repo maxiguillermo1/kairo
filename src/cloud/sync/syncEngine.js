@@ -12,12 +12,14 @@ import { requeueLocalMoodsOnce } from './moodRequeue';
 import { clearOutbox } from './syncOutbox';
 import { setSyncStatus } from './syncStatusStore';
 import { peekSyncLink } from './syncLink';
+import { registerJournalNotePolicy } from './notePolicy';
 let syncInFlight = null;
 let retryTimer = null;
 let applier = null;
 const RETRY_MS = 15000;
 export function registerCloudPullApplier(next) {
     applier = next;
+    registerJournalNotePolicy(next?.journalNotesEnabled);
 }
 function scheduleRetry() {
     if (retryTimer)

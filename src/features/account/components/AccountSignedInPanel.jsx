@@ -3,8 +3,10 @@ import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-run
  * @fileoverview Signed-in account panel with sync status and account actions.
  * @module features/account/components/AccountSignedInPanel
  */
-import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, Switch, Text, View } from 'react-native';
+import { getSettings, setSyncJournalNotes } from '@/storage';
+import { logger } from '@/security';
 import { GroupedRow, GroupedSection } from '@/components';
 import { syncStatusLabel } from '../syncStatusLabel';
 import { confirmSignOut } from '../confirmSignOut';
@@ -54,6 +56,25 @@ export function AccountSignedInPanel({ user, syncStatus, syncDetail, refreshing,
         },
     }), [s]);
     const [checkingSignOut, setCheckingSignOut] = useState(false);
+    const [syncNotes, setSyncNotes] = useState(null);
+    useEffect(() => {
+        let mounted = true;
+        void getSettings().then((settings) => {
+            if (mounted)
+                setSyncNotes(settings.syncJournalNotes === true);
+        });
+        return () => {
+            mounted = false;
+        };
+    }, []);
+    const handleSyncNotes = useCallback((enabled) => {
+        setSyncNotes(enabled);
+        void setSyncJournalNotes(enabled).catch(() => {
+            logger.warn('account.syncJournalNotes.failed');
+            setSyncNotes(!enabled);
+            Alert.alert('Could not change this setting', 'Please try again.');
+        });
+    }, []);
     const handleSignOut = useCallback(() => {
         void confirmSignOut({ prepareSignOut: onPrepareSignOut, signOutUser: onSignOut, onCheckingChange: setCheckingSignOut });
     }, [onPrepareSignOut, onSignOut]);
@@ -73,11 +94,15 @@ export function AccountSignedInPanel({ user, syncStatus, syncDetail, refreshing,
             },
         ]);
     }, [onDeleteAccount]);
-    return (_jsxs(_Fragment, { children: [_jsxs(View, { style: styles.successCard, accessibilityRole: "summary", children: [_jsx(Text, { style: styles.successTitle, allowFontScaling: true, maxFontSizeMultiplier: 1.3, children: "You're signed in" }), _jsx(Text, { style: styles.successBody, allowFontScaling: true, maxFontSizeMultiplier: 1.35, children: "Your mood timeline is backing up to the cloud. This device keeps a local cache for fast loading and offline viewing." })] }), _jsxs(GroupedSection, { header: "ACCOUNT", children: [_jsx(GroupedRow, { symbol: { name: 'mail-outline', wellColor: s.blue }, label: "Email", value: user.email ?? 'Apple / Google account', showChevron: false, isFirst: true }), _jsx(GroupedRow, { symbol: { name: statusIcon.name, wellColor: statusIcon.color }, label: "Sync", showChevron: false, right: _jsxs(View, { style: styles.syncRow, children: [syncStatus === 'syncing' || refreshing ? (_jsx(ActivityIndicator, { color: s.blue, size: "small" })) : null, _jsx(Text, { style: { ...typography.body, color: s.secondaryLabel, maxWidth: 180 }, numberOfLines: 2, allowFontScaling: true, children: statusCopy })] }), isLast: true })] }), _jsxs(GroupedSection, { children: [_jsx(GroupedRow, { symbol: { name: 'refresh-outline', wellColor: s.teal }, label: "Sync now", showChevron: false, onPress: refreshing ? undefined : () => void onRefreshSync(), accessibilityState: { disabled: refreshing, busy: refreshing }, right: refreshing ? _jsx(ActivityIndicator, { color: s.blue }) : undefined, isFirst: true }), _jsx(GroupedRow, { symbol: { name: 'log-out-outline', wellColor: s.orange }, label: "Sign out", destructive: true, showChevron: false, onPress: checkingSignOut ? undefined : handleSignOut, accessibilityState: { disabled: checkingSignOut, busy: checkingSignOut }, right: checkingSignOut ? _jsx(ActivityIndicator, { color: s.blue }) : undefined }), _jsx(GroupedRow, { symbol: { name: 'trash-outline', wellColor: s.red }, label: "Delete account", destructive: true, showChevron: false, onPress: handleDeleteAccount, isLast: true })] }), _jsx(Text, { style: {
+    return (_jsxs(_Fragment, { children: [_jsxs(View, { style: styles.successCard, accessibilityRole: "summary", children: [_jsx(Text, { style: styles.successTitle, allowFontScaling: true, maxFontSizeMultiplier: 1.3, children: "You're signed in" }), _jsx(Text, { style: styles.successBody, allowFontScaling: true, maxFontSizeMultiplier: 1.35, children: syncNotes
+                            ? "Your moods, journal notes, habits, goals and reminders back up to Kairo’s cloud. This device keeps its own copy for offline use."
+                            : "Your moods, habits, goals and reminders back up to Kairo’s cloud. Journal notes stay on this device." })] }), _jsxs(GroupedSection, { header: "ACCOUNT", children: [_jsx(GroupedRow, { symbol: { name: 'mail-outline', wellColor: s.blue }, label: "Email", value: user.email ?? 'Apple / Google account', showChevron: false, isFirst: true }), _jsx(GroupedRow, { symbol: { name: statusIcon.name, wellColor: statusIcon.color }, label: "Sync", showChevron: false, right: _jsxs(View, { style: styles.syncRow, children: [syncStatus === 'syncing' || refreshing ? (_jsx(ActivityIndicator, { color: s.blue, size: "small" })) : null, _jsx(Text, { style: { ...typography.body, color: s.secondaryLabel, maxWidth: 180 }, numberOfLines: 2, allowFontScaling: true, children: statusCopy })] }), isLast: true })] }), _jsx(GroupedSection, { header: "JOURNAL NOTES", footer: syncNotes
+                    ? "Notes upload with your moods. Turn this off to remove them from the cloud and keep them only on this device."
+                    : "Notes stay only on this device. Signing out or deleting the app deletes them unless you export your data first. Turn this on to back them up.", children: _jsx(GroupedRow, { symbol: { name: 'document-text-outline', wellColor: s.indigo }, label: "Sync journal notes", showChevron: false, isFirst: true, isLast: true, right: (_jsx(Switch, { value: syncNotes === true, disabled: syncNotes === null, onValueChange: handleSyncNotes, trackColor: { false: s.gray5, true: s.green }, ios_backgroundColor: s.gray5, accessibilityLabel: "Sync journal notes", accessibilityState: { checked: syncNotes === true, disabled: syncNotes === null } })) }) }), _jsxs(GroupedSection, { children: [_jsx(GroupedRow, { symbol: { name: 'refresh-outline', wellColor: s.teal }, label: "Sync now", showChevron: false, onPress: refreshing ? undefined : () => void onRefreshSync(), accessibilityState: { disabled: refreshing, busy: refreshing }, right: refreshing ? _jsx(ActivityIndicator, { color: s.blue }) : undefined, isFirst: true }), _jsx(GroupedRow, { symbol: { name: 'log-out-outline', wellColor: s.orange }, label: "Sign out", destructive: true, showChevron: false, onPress: checkingSignOut ? undefined : handleSignOut, accessibilityState: { disabled: checkingSignOut, busy: checkingSignOut }, right: checkingSignOut ? _jsx(ActivityIndicator, { color: s.blue }) : undefined }), _jsx(GroupedRow, { symbol: { name: 'trash-outline', wellColor: s.red }, label: "Delete account", destructive: true, showChevron: false, onPress: handleDeleteAccount, isLast: true })] }), _jsx(Text, { style: {
                     ...typography.footnote,
                     color: s.secondaryLabel,
                     paddingHorizontal: spacing[4],
                     paddingTop: spacing[2],
                     lineHeight: 17,
-                }, allowFontScaling: true, maxFontSizeMultiplier: 1.35, children: "Your mood timeline, journal entries, habits, and goals are stored securely in Supabase with row-level security. Only your account can access them." })] }));
+                }, allowFontScaling: true, maxFontSizeMultiplier: 1.35, children: "Synced data is stored in Supabase, encrypted in transit, and only your account can read it through the app. It is not end-to-end encrypted." })] }));
 }

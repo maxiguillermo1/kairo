@@ -18,9 +18,10 @@ function runSignOut(signOutUser) {
  */
 export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm, onCheckingChange }) {
     let pending;
+    let notesSynced = false;
     onCheckingChange?.(true);
     try {
-        ({ pending } = await prepareSignOut());
+        ({ pending, notesSynced = false } = await prepareSignOut());
     }
     catch {
         pending = null; // failed or timed out: warn as if edits were pending
@@ -32,8 +33,13 @@ export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm, o
         onConfirm?.();
         runSignOut(signOutUser);
     };
+    // D1: while "Sync journal notes" is off, notes exist only on this device and sign-out deletes them.
+    const notesLine = notesSynced ? '' : ' Journal notes aren\u2019t synced, so signing out deletes them from this device. To keep them, use Export My Data in Settings first.';
     if (pending === 0) {
-        Alert.alert('Sign out', 'Everything on this device is backed up. Signing out removes your entries from this device. Sign in again to get them back.', [
+        const backedUp = notesSynced
+            ? 'Everything on this device is backed up. Signing out removes your entries from this device. Sign in again to get them back.'
+            : 'Your moods, habits, goals and reminders are backed up.' + notesLine;
+        Alert.alert('Sign out', backedUp, [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Sign Out', style: 'destructive', onPress: confirm },
         ]);
@@ -41,8 +47,8 @@ export async function confirmSignOut({ prepareSignOut, signOutUser, onConfirm, o
     }
     const what = pending == null
         ? 'Some changes on this device may not have reached the cloud yet.'
-        : `${pending} ${pending === 1 ? 'change on this device hasn’t' : 'changes on this device haven’t'} reached the cloud yet.`;
-    Alert.alert('Changes not backed up', `${what} Signing out now deletes them. Connect to the internet and try again to keep them.`, [
+        : `${pending} ${pending === 1 ? 'change on this device hasn\u2019t' : 'changes on this device haven\u2019t'} reached the cloud yet.`;
+    Alert.alert('Changes not backed up', `${what} Signing out now deletes them. Connect to the internet and try again to keep them.${notesLine}`, [
         { text: 'Stay Signed In', style: 'cancel' },
         { text: 'Sign Out and Delete', style: 'destructive', onPress: confirm },
     ]);

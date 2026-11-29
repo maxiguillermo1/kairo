@@ -7,6 +7,7 @@ import { isValidISODateKey } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
+import { journalNotesSyncEnabled } from './notePolicy';
 /** Live rows by date, plus cloud tombstones (date → updated_at_ms). */
 function parseCloudMoods(rows) {
     const cloudMoods = {};
@@ -125,7 +126,16 @@ export async function pullCloudDataToLocal(user, applier) {
     const { cloudMoods, cloudDeletes } = parseCloudMoods(moodResult.data);
     const { pending, opIds } = pendingMoodOps(await peekOutbox());
     const localMoods = await applier.getLocalMoodEntries();
-    await applier.applyMoodEntries(mergeMoodEntries(localMoods, cloudMoods, { pending, cloudDeletes }));
+    const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, cloudDeletes });
+    if (!(await journalNotesSyncEnabled())) {
+        // D1: while notes don't sync, the cloud copy has no note; the device's note is the only one.
+        for (const [date, entry] of Object.entries(merged)) {
+            const localEntry = localMoods[date];
+            if (localEntry && entry !== localEntry)
+                merged[date] = { ...entry, note: localEntry.note };
+        }
+    }
+    await applier.applyMoodEntries(merged);
     const superseded = supersededPendingDates(pending, cloudMoods, cloudDeletes);
     if (superseded.length > 0)
         await removeFromOutbox(new Set(superseded.map((date) => opIds[date])));

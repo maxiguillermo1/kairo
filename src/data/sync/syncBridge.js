@@ -7,7 +7,7 @@
  * queued even while a pull runs (audit row 8).
  */
 import { runSyncCycle } from '../../cloud/sync/syncEngine';
-import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
+import { enqueueSyncOperation, enqueueSyncOperationsBatch } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
 import { getCachedAuthSession, onAuthSessionAvailable, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
 import { linkQueuesWrites, loadSyncLink, peekSyncLink } from '../../cloud/sync/syncLink';
@@ -58,23 +58,31 @@ async function scheduleAfterEnqueue(link, enqueued) {
  * uploads everything written before.
  */
 function enqueueWhenLinked(op) {
+    queueWhenLinked(() => enqueueSyncOperation(op));
+}
+function queueWhenLinked(enqueue) {
     if (skipSync())
         return;
     const link = peekSyncLink();
     if (link) {
         if (linkQueuesWrites(link))
-            void scheduleAfterEnqueue(link, enqueueSyncOperation(op));
+            void scheduleAfterEnqueue(link, enqueue());
         return;
     }
     // Before the link has loaded (first writes after launch): same decision once it has.
     void loadSyncLink().then((loaded) => {
         if (linkQueuesWrites(loaded) && !skipSync())
-            return scheduleAfterEnqueue(loaded, enqueueSyncOperation(op));
+            return scheduleAfterEnqueue(loaded, enqueue());
         return undefined;
     });
 }
 export function notifyMoodEntryUpserted(entry) {
     enqueueWhenLinked({ kind: 'mood_upsert', entry });
+}
+/** Queue many entries in one outbox write (e.g. after "Sync journal notes" changes). */
+export function notifyMoodEntriesUpserted(entries) {
+    if (entries.length > 0)
+        queueWhenLinked(() => enqueueSyncOperationsBatch(entries.map((entry) => ({ kind: 'mood_upsert', entry }))));
 }
 export function notifyMoodEntryDeleted(date) {
     enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: Date.now() });

@@ -137,6 +137,8 @@ interface AppSettings {
   cloudBackupPromptDismissed?: boolean
   /** When true, user skipped cloud sign-in and uses Kairo local-only until they sign in. */
   localOnlyMode?: boolean
+  /** Decision D1: when true, mood entry notes upload with sync. Default false. */
+  syncJournalNotes: boolean
 }
 ```
 
@@ -146,6 +148,7 @@ interface AppSettings {
 - **`habitsEnabled`**: when true, Today shows habit chips; selections persist per day under **`kairo.habitSelections`**. Source of truth: `src/types/settings.types.js` + `src/lib/constants/habitsCatalog.js` (habit ids).
 - **`todayGoalsEnabled`**: when true, Today shows compact active-goal previews from **`kairo.goals`**.
 - **`todayTodoEnabled`**: when true, Today shows **Reminders** with day-filtered tasks from **`kairo.tasks`**.
+- **`syncJournalNotes`**: `false` by default and for any non-`true` stored value. While false, sync uploads mood entries with `note: ''` and pull keeps the device's note; Account → Sync journal notes changes it through `setSyncJournalNotes`, which re-queues every mood entry so the cloud matches (on uploads notes, off replaces them with `''`). Syncs with the rest of `kairo.settings`, so it applies per account. Goal progress notes and reminder titles are not covered and still sync.
 - **`todayExtensionsOrder`**: visual stack order for visible Today extension slots; enabling a toggle moves that slot to the bottom.
 
 ### `DayTodoItem`

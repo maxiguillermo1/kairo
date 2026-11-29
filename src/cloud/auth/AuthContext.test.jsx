@@ -187,7 +187,7 @@ describe('D2: before the user signs out', () => {
         let result;
         await act(async () => { result = await ctx.prepareSignOut(); });
         expect(engine.runSyncCycle).toHaveBeenCalledWith(A);
-        expect(result).toEqual({ pending: 1 });
+        expect(result).toEqual({ pending: 1, notesSynced: false });
         // Nothing was wiped by asking.
         expect((await mood.getEntry('2026-11-28'))?.note).toBe('not uploaded');
     });

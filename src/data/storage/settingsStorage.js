@@ -18,6 +18,8 @@ const DEFAULT_SETTINGS = {
     todayExtensionsOrder: ['habits', 'goals', 'todo'],
     cloudBackupPromptDismissed: false,
     localOnlyMode: false,
+    // D1 (docs/engineering/SYNC_DESIGN.md): journal notes upload only when the user turns this on.
+    syncJournalNotes: false,
 };
 const STACK_IDS = ['habits', 'goals', 'todo'];
 const STACK_ID_SET = new Set(STACK_IDS);
@@ -100,6 +102,7 @@ function safeParseSettings(json) {
             ? raw.cloudBackupPromptDismissed
             : DEFAULT_SETTINGS.cloudBackupPromptDismissed;
         const localOnlyMode = typeof raw.localOnlyMode === 'boolean' ? raw.localOnlyMode : DEFAULT_SETTINGS.localOnlyMode;
+        const syncJournalNotes = raw.syncJournalNotes === true;
         return {
             ...DEFAULT_SETTINGS,
             appearance,
@@ -111,6 +114,7 @@ function safeParseSettings(json) {
             todayExtensionsOrder,
             cloudBackupPromptDismissed,
             localOnlyMode,
+            syncJournalNotes,
         };
     }
     catch {
@@ -311,6 +315,10 @@ export async function setCloudBackupPromptDismissed(dismissed) {
 }
 export async function setLocalOnlyMode(enabled) {
     await updateSettings((current) => ({ ...current, localOnlyMode: enabled }));
+}
+/** Use `setSyncJournalNotes` (data/sync/journalNoteSync): it also re-queues entries so the cloud matches. */
+export async function setSyncJournalNotesSetting(enabled) {
+    await updateSettings((current) => ({ ...current, syncJournalNotes: enabled === true }));
 }
 /**
  * @internal Jest-only: simulate a cold read path without `jest.resetModules()`.

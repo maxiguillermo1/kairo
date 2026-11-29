@@ -5,6 +5,7 @@
 import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
+import { journalNotesSyncEnabled } from './notePolicy';
 function check({ error }) {
     if (error)
         throw error;
@@ -88,11 +89,13 @@ async function pushOperation(userId, op) {
         throw new Error('Supabase client unavailable');
     switch (op.kind) {
         case 'mood_upsert': {
+            // D1: note text leaves the device only while "Sync journal notes" is on.
+            const note = (await journalNotesSyncEnabled()) ? op.entry.note : '';
             const { error } = await client.from('mood_entries').upsert({
                 user_id: userId,
                 date: op.entry.date,
                 mood: op.entry.mood,
-                note: op.entry.note,
+                note,
                 created_at_ms: op.entry.createdAt,
                 updated_at_ms: op.entry.updatedAt,
                 deleted_at: null,

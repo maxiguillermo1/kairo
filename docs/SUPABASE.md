@@ -88,7 +88,7 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 ### Write path (signed in)
 
 1. User saves mood/journal → local SQLite row (instant UI).
-2. `syncBridge` enqueues operation in AsyncStorage outbox (`kairo.sync.outbox`).
+2. `syncBridge` enqueues operation in AsyncStorage outbox (`kairo.sync.outbox`). Mood notes upload only while Account → Sync journal notes is on (off by default); otherwise the note is sent as `''`.
 3. Background push to Supabase (debounced ~400ms).
 4. Status: `syncing` → `saved` / `offline` (Settings + Account).
 

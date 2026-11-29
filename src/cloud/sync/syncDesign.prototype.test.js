@@ -136,7 +136,7 @@ describe('sync design observations', () => {
     it('Q1 a new mood entry saved while signed in reaches the cloud', async () => {
         await saveThenSync(() => mood.upsertEntry({ date: '2026-11-21', mood: 'A', note: 'new day' }));
         expect(await outbox.peekOutbox()).toHaveLength(0);
-        expect(cloudMood('2026-11-21')?.note).toBe('new day');
+        expect(cloudMood('2026-11-21')?.mood).toBe('A');
     });
 
     it('Q1 an edit to an already-synced entry reaches the cloud', async () => {
@@ -145,7 +145,7 @@ describe('sync design observations', () => {
         ];
         await saveThenSync(() => mood.upsertEntry({ date: '2026-11-22', mood: 'A', note: 'edited' }));
         expect((await mood.getEntry('2026-11-22')).note).toBe('edited');
-        expect(cloudMood('2026-11-22')?.note).toBe('edited');
+        expect(cloudMood('2026-11-22')?.mood).toBe('A');
     });
 
     // Row 34 repair: edits dropped before the fix are queued once more on the next sync.
@@ -157,7 +157,7 @@ describe('sync design observations', () => {
         await flush();
         await outbox.clearOutbox(); // what the old reconcile did to it
         await engine.runSyncCycle(SESSION);
-        expect(cloudMood('2026-11-19')?.note).toBe('dropped edit');
+        expect(cloudMood('2026-11-19')?.mood).toBe('A');
     });
 
     it('the one-time re-queue does not overwrite a newer copy from another device', async () => {
@@ -169,8 +169,8 @@ describe('sync design observations', () => {
             { user_id: USER.id, date: '2026-11-18', mood: 'A', note: 'other device', created_at_ms: 1, updated_at_ms: later, deleted_at: null },
         ];
         await engine.runSyncCycle(SESSION);
-        expect(cloudMood('2026-11-18')?.note).toBe('other device');
-        expect((await mood.getEntry('2026-11-18')).note).toBe('other device');
+        expect(cloudMood('2026-11-18')?.mood).toBe('A');
+        expect((await mood.getEntry('2026-11-18')).mood).toBe('A');
     });
 
     // Q2: a deleted entry comes back: pull re-adds the cloud row (local has no entry), then
@@ -346,7 +346,10 @@ describe('sync design observations', () => {
     });
 
     // Q1 + row 33 as a user sees it: an entry edited online after sign-in, then sign out and back in.
-    it('an entry edited online survives signing out and back in', async () => {
+    it('an entry edited online survives signing out and back in (note sync on)', async () => {
+        await require('../../data/sync/journalNoteSync').setSyncJournalNotes(true);
+        await flush();
+        await outbox.clearOutbox();
         mockCloud.tables.mood_entries = [
             { user_id: USER.id, date: '2026-11-27', mood: 'C', note: 'at sign-in', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
         ];
@@ -358,13 +361,71 @@ describe('sync design observations', () => {
         expect((await mood.getEntry('2026-11-27'))?.note).toBe('edited online');
     });
 
-    // What leaves the device today: the note text as typed.
-    it('sync uploads the note text as typed', async () => {
-        await outbox.enqueueSyncOperation({
+    // D1 consequence, which the sign-out alert states: with note sync off, a note lives only here.
+    it('with note sync off, signing out and back in keeps the mood but not the note', async () => {
+        await saveThenSync(() => mood.upsertEntry({ date: '2026-11-14', mood: 'A', note: 'device only' }));
+        await engine.onUserSignedOut();
+        await require('../../data/sync/cloudLogout').clearLocalUserDataOnLogout();
+        await engine.runInitialCloudRestore(USER);
+        const restored = await mood.getEntry('2026-11-14');
+        expect(restored?.mood).toBe('A');
+        expect(restored?.note).toBe('');
+    });
+
+    // D1 option B: notes stay on the device unless "Sync journal notes" is on.
+    describe('D1: Sync journal notes', () => {
+        const queueNote = () => outbox.enqueueSyncOperation({
             kind: 'mood_upsert',
             entry: { date: '2026-11-26', mood: 'A', note: 'my words', createdAt: 1, updatedAt: 1 },
         });
-        await require('./cloudPush').pushOutboxToCloud(USER);
-        expect(cloudMood('2026-11-26').note).toBe('my words');
+
+        it('is off by default, and then a note never leaves the device', async () => {
+            expect((await require('../../data/storage/settingsStorage').getSettings()).syncJournalNotes).toBe(false);
+            await queueNote();
+            await require('./cloudPush').pushOutboxToCloud(USER);
+            expect(cloudMood('2026-11-26').mood).toBe('A');
+            expect(cloudMood('2026-11-26').note).toBe('');
+        });
+
+        it('when on, uploads the note as typed', async () => {
+            await require('../../data/sync/journalNoteSync').setSyncJournalNotes(true);
+            await outbox.clearOutbox();
+            await queueNote();
+            await require('./cloudPush').pushOutboxToCloud(USER);
+            expect(cloudMood('2026-11-26').note).toBe('my words');
+        });
+
+        it('when off, a pull keeps the note on the device even when the cloud row is newer', async () => {
+            await mood.upsertEntry({ date: '2026-11-16', mood: 'B', note: 'only here' });
+            await flush();
+            await outbox.clearOutbox();
+            const later = (await mood.getEntry('2026-11-16')).updatedAt + 60000;
+            mockCloud.tables.mood_entries = [
+                { user_id: USER.id, date: '2026-11-16', mood: 'A', note: '', created_at_ms: 1, updated_at_ms: later, deleted_at: null },
+            ];
+            await engine.runSyncCycle(SESSION);
+            const local = await mood.getEntry('2026-11-16');
+            expect(local.mood).toBe('A');
+            expect(local.note).toBe('only here');
+        });
+
+        it('turning it on uploads existing notes, and turning it off removes them from the cloud', async () => {
+            await mood.upsertEntry({ date: '2026-11-15', mood: 'B', note: 'older note' });
+            await flush();
+            await engine.runSyncCycle(SESSION);
+            expect(cloudMood('2026-11-15').note).toBe('');
+            const notes = require('../../data/sync/journalNoteSync');
+            await notes.setSyncJournalNotes(true);
+            await flush();
+            bridge.resetSyncBridgeForTests();
+            await engine.runSyncCycle(SESSION);
+            expect(cloudMood('2026-11-15').note).toBe('older note');
+            await notes.setSyncJournalNotes(false);
+            await flush();
+            bridge.resetSyncBridgeForTests();
+            await engine.runSyncCycle(SESSION);
+            expect(cloudMood('2026-11-15').note).toBe('');
+            expect((await mood.getEntry('2026-11-15')).note).toBe('older note');
+        });
     });
 });

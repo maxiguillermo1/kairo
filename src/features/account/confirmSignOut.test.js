@@ -38,7 +38,7 @@ describe('confirmSignOut', () => {
     });
 
     it('with nothing pending, says everything is backed up', async () => {
-        await confirmSignOut({ prepareSignOut: async () => ({ pending: 0 }), signOutUser });
+        await confirmSignOut({ prepareSignOut: async () => ({ pending: 0, notesSynced: true }), signOutUser });
         const [title, body, buttons] = Alert.alert.mock.calls[0];
         expect(title).toBe('Sign out');
         expect(body).toMatch(/backed up/);
@@ -46,6 +46,22 @@ describe('confirmSignOut', () => {
         expect(buttons.map((b) => b.text)).toEqual(['Cancel', 'Sign Out']);
         press('Sign Out');
         expect(signOutUser).toHaveBeenCalledTimes(1);
+    });
+
+    // D1: with "Sync journal notes" off, signing out deletes the notes for good. Say so.
+    it('never says notes are backed up while note sync is off', async () => {
+        await confirmSignOut({ prepareSignOut: async () => ({ pending: 0, notesSynced: false }), signOutUser });
+        const [title, body, buttons] = Alert.alert.mock.calls[0];
+        expect(title).toBe('Sign out');
+        expect(body).not.toMatch(/Everything/);
+        expect(body).toMatch(/journal notes/i);
+        expect(body).toMatch(/Export/);
+        expect(buttons.find((b) => b.style === 'cancel').text).toBe('Cancel');
+    });
+
+    it('mentions notes in the pending warning too while note sync is off', async () => {
+        await confirmSignOut({ prepareSignOut: async () => ({ pending: 2, notesSynced: false }), signOutUser });
+        expect(Alert.alert.mock.calls[0][1]).toMatch(/journal notes/i);
     });
 
     it('treats a failed check as pending, so nothing is deleted without a warning', async () => {
