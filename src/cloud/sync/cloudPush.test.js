@@ -1,25 +1,31 @@
 /**
- * @fileoverview cloudPush integration tests (destructive snapshots + outbox drain).
+ * @fileoverview cloudPush integration tests (per-row snapshots + outbox drain).
  */
 import { pushOutboxToCloud } from './cloudPush';
 import { enqueueSyncOperationsBatch, peekOutbox, resetSyncOutboxForTests, clearOutbox } from './syncOutbox';
-const mockDelete = jest.fn();
-const mockEq = jest.fn();
 const mockInsert = jest.fn();
 const mockUpsert = jest.fn();
-mockDelete.mockReturnValue({ eq: mockEq });
-mockEq.mockResolvedValue({ error: null });
-mockInsert.mockResolvedValue({ error: null });
-mockUpsert.mockResolvedValue({ error: null });
-const mockFrom = jest.fn((table) => {
-    if (table === 'habit_selections') {
-        return { delete: mockDelete, insert: mockInsert };
-    }
-    if (table === 'goals' || table === 'goal_progress') {
-        return { delete: mockDelete, insert: mockInsert };
-    }
-    return { upsert: mockUpsert };
+/** Each delete() records its filters; `mockDeleteResult` decides its outcome. */
+const mockDeletes = [];
+const mockDeleteResult = jest.fn();
+/** Rows a select() returns, by table. */
+const mockCloudRows = {};
+const mockDelete = jest.fn((table) => {
+    const filters = {};
+    mockDeletes.push({ table, filters });
+    const chain = {
+        eq: (k, v) => ((filters[k] = v), chain),
+        in: (k, v) => ((filters[k] = [...v]), chain),
+        then: (ok, bad) => Promise.resolve(mockDeleteResult(table, filters)).then(ok, bad),
+    };
+    return chain;
 });
+const mockFrom = jest.fn((table) => ({
+    upsert: mockUpsert,
+    insert: mockInsert,
+    delete: () => mockDelete(table),
+    select: () => ({ eq: async () => ({ data: mockCloudRows[table] ?? [], error: null }) }),
+}));
 jest.mock('../supabase/client', () => ({
     getSupabaseClient: () => ({ from: mockFrom }),
 }));
@@ -33,60 +39,55 @@ describe('pushOutboxToCloud', () => {
         await getAsyncStorage().clear();
         await clearOutbox();
         jest.clearAllMocks();
-        mockEq.mockResolvedValue({ error: null });
+        mockDeletes.length = 0;
+        for (const k of Object.keys(mockCloudRows))
+            delete mockCloudRows[k];
+        mockDeleteResult.mockReturnValue({ error: null });
         mockInsert.mockResolvedValue({ error: null });
         mockUpsert.mockResolvedValue({ error: null });
     });
-    it('habits_snapshot delete-all then insert (destructive domain sync)', async () => {
-        await enqueueSyncOperationsBatch([
-            {
-                kind: 'habits_snapshot',
-                selections: { '2026-05-01': ['workout'] },
-            },
-        ]);
+    // Row 11: no delete-all. Upsert what the device has, delete only what it no longer has.
+    it('habits_snapshot upserts new selections and deletes only removed ones', async () => {
+        mockCloudRows.habit_selections = [
+            { date: '2026-05-01', habit_id: 'workout' },
+            { date: '2026-05-02', habit_id: 'workout' },
+        ];
+        await enqueueSyncOperationsBatch([{ kind: 'habits_snapshot', selections: { '2026-05-01': ['workout'], '2026-05-03': ['workout'] } }]);
         const result = await pushOutboxToCloud({ id: 'user-1' });
-        expect(result.pushed).toBe(1);
-        expect(result.remaining).toBe(0);
-        expect(mockFrom).toHaveBeenCalledWith('habit_selections');
-        expect(mockDelete).toHaveBeenCalled();
-        expect(mockEq).toHaveBeenCalledWith('user_id', 'user-1');
-        expect(mockInsert).toHaveBeenCalled();
-        expect(await peekOutbox()).toHaveLength(0);
-    });
-    it('goals_snapshot delete-all goals and progress before insert', async () => {
-        await enqueueSyncOperationsBatch([
-            {
-                kind: 'goals_snapshot',
-                record: {
-                    version: 2,
-                    goalsById: {
-                        g1: {
-                            id: 'g1',
-                            title: 'Run',
-                            createdAt: 1,
-                            updatedAt: 2,
-                            history: [],
-                        },
-                    },
-                },
-            },
-        ]);
-        await pushOutboxToCloud({ id: 'user-1' });
-        expect(mockFrom).toHaveBeenCalledWith('goal_progress');
-        expect(mockFrom).toHaveBeenCalledWith('goals');
-        expect(mockDelete).toHaveBeenCalledTimes(2);
-        expect(mockInsert).toHaveBeenCalled();
-    });
-    it('empty goals_snapshot deletes remote goals without insert', async () => {
-        await enqueueSyncOperationsBatch([
-            {
-                kind: 'goals_snapshot',
-                record: { version: 2, goalsById: {} },
-            },
-        ]);
-        await pushOutboxToCloud({ id: 'user-1' });
-        expect(mockDelete).toHaveBeenCalledTimes(2);
+        expect(result).toMatchObject({ pushed: 1, remaining: 0 });
+        expect(mockUpsert).toHaveBeenCalledWith([expect.objectContaining({ user_id: 'user-1', date: '2026-05-03', habit_id: 'workout' })], { onConflict: 'user_id,date,habit_id' });
+        expect(mockDeletes).toEqual([{ table: 'habit_selections', filters: { user_id: 'user-1', date: '2026-05-02', habit_id: ['workout'] } }]);
         expect(mockInsert).not.toHaveBeenCalled();
+    });
+    it('a failed delete keeps the habits op queued for retry', async () => {
+        mockCloudRows.habit_selections = [{ date: '2026-05-02', habit_id: 'workout' }];
+        mockDeleteResult.mockReturnValueOnce({ error: { message: 'network down' } });
+        await enqueueSyncOperationsBatch([{ kind: 'habits_snapshot', selections: {} }]);
+        const result = await pushOutboxToCloud({ id: 'user-1' });
+        expect(result.remaining).toBe(1);
+        expect(await peekOutbox()).toHaveLength(1);
+    });
+    it('goals_snapshot upserts goals and deletes only goals removed on the device', async () => {
+        mockCloudRows.goals = [{ id: 'g1' }, { id: 'g2' }];
+        await enqueueSyncOperationsBatch([
+            {
+                kind: 'goals_snapshot',
+                record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 2, history: [] } } },
+            },
+        ]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        expect(mockUpsert).toHaveBeenCalledWith([expect.objectContaining({ id: 'g1', deleted_at: null })], { onConflict: 'user_id,id' });
+        expect(mockDeletes).toEqual([
+            { table: 'goal_progress', filters: { user_id: 'user-1', goal_id: ['g2'] } },
+            { table: 'goals', filters: { user_id: 'user-1', id: ['g2'] } },
+        ]);
+    });
+    it('an empty goals_snapshot deletes the cloud goals by id, with no upsert', async () => {
+        mockCloudRows.goals = [{ id: 'g1' }];
+        await enqueueSyncOperationsBatch([{ kind: 'goals_snapshot', record: { version: 2, goalsById: {} } }]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        expect(mockUpsert).not.toHaveBeenCalled();
+        expect(mockDeletes.map((d) => d.table)).toEqual(['goal_progress', 'goals']);
     });
     it('mood_upsert uses upsert only (non-destructive)', async () => {
         await enqueueSyncOperationsBatch([

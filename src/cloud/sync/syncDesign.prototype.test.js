@@ -11,41 +11,61 @@ jest.mock('../supabase/client', () => ({
 jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
 jest.mock('../supabase/sessionStorage', () => ({ hasPersistedAuthSession: async () => true, readPersistedAuthUserId: async () => 'user-1' }));
 
-/** Minimal PostgREST-shaped fake: select/eq/maybeSingle, upsert(onConflict), delete/eq, insert. */
+/** Minimal PostgREST-shaped fake: select/eq/in/maybeSingle, upsert(onConflict), delete/eq/in, insert. */
 const mockCloud = (() => {
     const tables = {};
-    const failInsertOnce = new Set();
+    const failWriteOnce = new Set();
     const rows = (t) => (tables[t] ??= []);
+    const matches = (filters) => (r) => filters.every(([k, v]) => (Array.isArray(v) ? v.includes(r[k]) : r[k] === v));
     function query(table) {
         const filters = [];
-        const run = () => rows(table).filter((r) => filters.every(([k, v]) => r[k] === v));
+        const run = () => rows(table).filter(matches(filters));
         const q = {
             select: () => q,
             eq: (k, v) => (filters.push([k, v]), q),
+            in: (k, v) => (filters.push([k, [...v]]), q),
             maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
             then: (ok, bad) => Promise.resolve({ data: run(), error: null }).then(ok, bad),
         };
         return q;
     }
+    function del(table) {
+        const filters = [];
+        const q = {
+            eq: (k, v) => (filters.push([k, v]), q),
+            in: (k, v) => (filters.push([k, [...v]]), q),
+            then: (ok, bad) => {
+                const hit = matches(filters);
+                tables[table] = rows(table).filter((r) => !hit(r));
+                return Promise.resolve({ error: null }).then(ok, bad);
+            },
+        };
+        return q;
+    }
+    const failed = (table) => failWriteOnce.delete(table) && { error: new Error(`write to ${table} failed`) };
     const client = {
         from: (table) => ({
             select: () => query(table).select(),
-            upsert: async (row, { onConflict }) => {
+            upsert: async (input, { onConflict }) => {
+                const f = failed(table);
+                if (f)
+                    return f;
                 const keys = onConflict.split(',');
-                const list = rows(table);
-                const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
-                if (i >= 0) list[i] = { ...row };
-                else list.push({ ...row });
+                for (const row of Array.isArray(input) ? input : [input]) {
+                    const list = rows(table);
+                    const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
+                    if (i >= 0)
+                        list[i] = { ...row };
+                    else
+                        list.push({ ...row });
+                }
                 return { error: null };
             },
-            delete: () => ({
-                eq: async (k, v) => {
-                    tables[table] = rows(table).filter((r) => r[k] !== v);
-                    return { error: null };
-                },
-            }),
+            delete: () => del(table),
             insert: async (newRows) => {
-                if (failInsertOnce.delete(table)) return { error: new Error(`insert into ${table} failed`) };
+                const f = failed(table);
+                if (f)
+                    return f;
                 rows(table).push(...newRows.map((r) => ({ ...r })));
                 return { error: null };
             },
@@ -54,10 +74,10 @@ const mockCloud = (() => {
     return {
         client,
         tables,
-        failInsertOnce,
+        failWriteOnce,
         reset() {
             for (const k of Object.keys(tables)) delete tables[k];
-            failInsertOnce.clear();
+            failWriteOnce.clear();
         },
     };
 })();
@@ -179,16 +199,51 @@ describe('sync design observations', () => {
         expect(await mood.getEntry('2026-11-17')).toBeFalsy();
     });
 
-    // Row 11: goals push deletes every cloud goal, then inserts; a failed insert leaves none.
-    it.failing('row 11 a failed goals insert leaves the cloud goals in place', async () => {
+    // Row 11: goals push deleted every cloud goal, then inserted; a failed insert left none.
+    it('row 11 a failed goals write leaves the cloud goals in place', async () => {
         mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: { id: 'g1', title: 'Run' }, updated_at_ms: 1, deleted_at: null }];
-        mockCloud.failInsertOnce.add('goals');
+        mockCloud.failWriteOnce.add('goals');
         await outbox.enqueueSyncOperation({
             kind: 'goals_snapshot',
             record: { goalsById: { g1: { id: 'g1', title: 'Run', updatedAt: 2, history: [] } } },
         });
         await require('./cloudPush').pushOutboxToCloud(USER);
         expect(mockCloud.tables.goals).toHaveLength(1);
+    });
+
+    it('row 11 a goals push removes only the goals and progress deleted on the device', async () => {
+        mockCloud.tables.goals = [
+            { user_id: USER.id, id: 'keep', payload_json: { id: 'keep', title: 'Run' }, updated_at_ms: 1, deleted_at: null },
+            { user_id: USER.id, id: 'gone', payload_json: { id: 'gone', title: 'Old' }, updated_at_ms: 1, deleted_at: null },
+        ];
+        mockCloud.tables.goal_progress = [
+            { user_id: USER.id, goal_id: 'keep', date: '2026-11-01', value: 1, note: '', created_at_ms: 1, updated_at_ms: 1 },
+            { user_id: USER.id, goal_id: 'keep', date: '2026-11-02', value: 1, note: '', created_at_ms: 1, updated_at_ms: 1 },
+            { user_id: USER.id, goal_id: 'gone', date: '2026-11-01', value: 1, note: '', created_at_ms: 1, updated_at_ms: 1 },
+        ];
+        await outbox.enqueueSyncOperation({
+            kind: 'goals_snapshot',
+            record: { goalsById: { keep: { id: 'keep', title: 'Run far', updatedAt: 2, history: [{ date: '2026-11-02', value: 3, note: '', createdAt: 2 }] } } },
+        });
+        await require('./cloudPush').pushOutboxToCloud(USER);
+        expect(mockCloud.tables.goals.map((g) => [g.id, g.payload_json.title])).toEqual([['keep', 'Run far']]);
+        expect(mockCloud.tables.goal_progress.map((p) => [p.goal_id, p.date, p.value])).toEqual([['keep', '2026-11-02', 3]]);
+        expect(await outbox.peekOutbox()).toHaveLength(0);
+    });
+
+    it('row 11 a failed habits write leaves the cloud habits in place, and a push sends only the difference', async () => {
+        mockCloud.tables.habit_selections = [
+            { user_id: USER.id, date: '2026-11-01', habit_id: 'workout', updated_at_ms: 1 },
+            { user_id: USER.id, date: '2026-11-02', habit_id: 'workout', updated_at_ms: 1 },
+        ];
+        const snapshot = { kind: 'habits_snapshot', selections: { '2026-11-02': ['workout'], '2026-11-03': ['workout'] } };
+        mockCloud.failWriteOnce.add('habit_selections');
+        await outbox.enqueueSyncOperation(snapshot);
+        await require('./cloudPush').pushOutboxToCloud(USER);
+        expect(mockCloud.tables.habit_selections).toHaveLength(2);
+        expect(await outbox.peekOutbox()).toHaveLength(1);
+        await require('./cloudPush').pushOutboxToCloud(USER);
+        expect(mockCloud.tables.habit_selections.map((r) => r.date).sort()).toEqual(['2026-11-02', '2026-11-03']);
     });
 
     // Row 8: a habit toggled while a pull is in flight is not queued, and the pull then replaces

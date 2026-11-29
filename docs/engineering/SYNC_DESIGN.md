@@ -1,6 +1,6 @@
 # Sync design, November 2026
 
-**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Steps 1–3 have landed: row 34, the link state with row 33's revoked branch, D3 and D4, and row 33's user branch with D2. Step 4 (row 35) has landed too.
+**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Being implemented in the order below. Steps 1–3 have landed: row 34, the link state with row 33's revoked branch, D3 and D4, and row 33's user branch with D2. Step 4 (row 35) and row 11 of step 6 have landed too.
 **Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
 **Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).
 
@@ -105,6 +105,7 @@ Each step is one commit with its failing test first. The prototype's `it.failing
 4. **Done.** Row 35: local tombstones. The queued `mood_delete` op is the tombstone: it already stays in the outbox until the cloud confirms it, so no new key was needed. It now carries `deletedAt`. Pull doesn't bring back a cloud row that is no newer than a queued delete, and a cloud tombstone newer than a local entry removes it, so deletes made on another device apply here too. The pushed tombstone uses the delete time, not the push time.
 5. **Dropped.** Row 36: sequence numbers at write time. Not needed after step 2 (see §2).
 6. Rows 8 and 11: dirty set in pull, then the transactional replace (or per-row ops) in push. Remove `outboxReconcile.js`.
+   - **Row 11 done** with per-row ops, so nothing was deployed to Supabase. Habits and goals push as upserts on the existing primary keys, then delete only rows the device no longer has (`.in(...)` by date or goal). Every step's error is checked, so a failed op stays queued. A failure at any point leaves the cloud with at least what it had.
 7. D1: whichever option is chosen.
 
 Steps 1 and 2 are the most urgent if production builds have sync on. Until then, every mood edit since sign-in exists only on the device, and a password change wipes that device.
