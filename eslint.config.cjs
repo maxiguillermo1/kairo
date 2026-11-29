@@ -2,6 +2,39 @@
 
 const reactHooks = require('eslint-plugin-react-hooks');
 
+// Shared so a narrower files block can keep one rule while dropping the other (flat config
+// replaces a rule's whole option list per matching block instead of merging it).
+const NO_UTC_DATE_KEY = {
+  selector:
+    'CallExpression[callee.property.name="slice"][callee.object.type="CallExpression"][callee.object.callee.property.name="toISOString"]',
+  message:
+    'Do not derive date keys using `toISOString().slice(...)` (UTC). Use local date helpers (`formatDateToISO`, `getToday`) and validate with `isValidISODateKey`.',
+};
+const NO_NEW_INTERACTION_MANAGER = {
+  selector: 'MemberExpression[object.name="InteractionManager"][property.name="runAfterInteractions"]',
+  message:
+    'InteractionManager is a stub in React Native 0.81.5: runAfterInteractions runs on the next setImmediate and never waits for animations or touches (src/system/interactionManagerPlatform.test.js). Use `afterNextFrame` from src/utils for work that must wait for layout. Existing call sites are listed in eslint.config.cjs; do not add more.',
+};
+// Call sites that predate the rule. Shrink this list as they move to afterNextFrame; never grow it.
+const LEGACY_INTERACTION_MANAGER_FILES = [
+  'src/bootstrap/RootApp.jsx',
+  'src/components/todayExtensions/TodayGoalsExtension.jsx',
+  'src/features/account/components/AccountBackupPromptHost.jsx',
+  'src/features/habits/screens/HabitsScreen.jsx',
+  'src/features/journal/screens/JournalEditModal.jsx',
+  'src/features/settings/screens/SettingsScreen.jsx',
+  'src/hooks/useCalendarMonthTimelineScroll.js',
+  'src/hooks/useDayTodos.js',
+  'src/hooks/useGoalsFocusLoad.js',
+  'src/hooks/useJournalEntriesLoad.js',
+  'src/hooks/useMoodCalendarSnapshotLoad.js',
+  'src/hooks/useTodayHabitStripModel.js',
+  'src/navigation/FloatingTabBar.jsx',
+  'src/perf/usePerfScreen.js',
+  // Pins the platform behavior on purpose.
+  'src/system/interactionManagerPlatform.test.js',
+];
+
 /** @type {import('eslint').Linter.FlatConfig[]} */
 module.exports = [
   {
@@ -210,15 +243,13 @@ module.exports = [
     // This is a common footgun that breaks local-day semantics near midnight/DST.
     files: ['src/**/*.{js,jsx}'],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'CallExpression[callee.property.name="slice"][callee.object.type="CallExpression"][callee.object.callee.property.name="toISOString"]',
-          message:
-            'Do not derive date keys using `toISOString().slice(...)` (UTC). Use local date helpers (`formatDateToISO`, `getToday`) and validate with `isValidISODateKey`.',
-        },
-      ],
+      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_NEW_INTERACTION_MANAGER],
+    },
+  },
+  {
+    files: LEGACY_INTERACTION_MANAGER_FILES,
+    rules: {
+      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY],
     },
   },
   {
