@@ -7,6 +7,7 @@ import { getSupabaseClient } from '../supabase/client';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 import { selectAllRows } from './cloudRead';
+import { keysOnly } from './cloudTables';
 function check({ error }) {
     if (error)
         throw error;
@@ -33,7 +34,7 @@ async function pushHabitSelections(client, userId, selections) {
             want.push({ user_id: userId, date, habit_id: habitId, updated_at_ms: now });
     }
     const key = (r) => `${r.date}|${r.habit_id}`;
-    const existing = await selectAllRows(client, 'habit_selections', { userId, columns: 'date,habit_id', key: ['date', 'habit_id'] });
+    const existing = await selectAllRows(client, 'habit_selections', { userId, ...keysOnly('habit_selections') });
     const have = new Set(existing.map(key));
     const wanted = new Set(want.map(key));
     const toAdd = want.filter((r) => !have.has(key(r)));
@@ -66,14 +67,14 @@ async function pushGoals(client, userId, goals) {
     if (progressRows.length > 0)
         check(await client.from('goal_progress').upsert(progressRows, { onConflict: 'user_id,goal_id,date' }));
     const keptIds = new Set(goals.map((g) => g.id));
-    const cloudGoalIds = (await selectAllRows(client, 'goals', { userId, columns: 'id', key: ['id'] })).map((r) => r.id);
+    const cloudGoalIds = (await selectAllRows(client, 'goals', { userId, ...keysOnly('goals') })).map((r) => r.id);
     const removedIds = cloudGoalIds.filter((id) => !keptIds.has(id));
     if (removedIds.length > 0) {
         check(await client.from('goal_progress').delete().eq('user_id', userId).in('goal_id', removedIds));
         check(await client.from('goals').delete().eq('user_id', userId).in('id', removedIds));
     }
     const keptDays = new Set(progressRows.map((p) => `${p.goal_id}|${p.date}`));
-    const cloudProgress = await selectAllRows(client, 'goal_progress', { userId, columns: 'goal_id,date', key: ['goal_id', 'date'] });
+    const cloudProgress = await selectAllRows(client, 'goal_progress', { userId, ...keysOnly('goal_progress') });
     const staleDays = groupBy(cloudProgress.filter((p) => keptIds.has(p.goal_id) && !keptDays.has(`${p.goal_id}|${p.date}`)), 'goal_id', 'date');
     for (const [goalId, dates] of staleDays)
         check(await client.from('goal_progress').delete().eq('user_id', userId).eq('goal_id', goalId).in('date', dates));
