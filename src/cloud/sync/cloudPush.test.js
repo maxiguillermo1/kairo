@@ -20,11 +20,16 @@ const mockDelete = jest.fn((table) => {
     };
     return chain;
 });
+/** Reads go through the shared PostgREST fake, over this file's fixtures, all owned by user-1. */
+const mockReads = require('./testing/fakePostgrest').createFakePostgrest();
 const mockFrom = jest.fn((table) => ({
     upsert: mockUpsert,
     insert: mockInsert,
     delete: () => mockDelete(table),
-    select: () => ({ eq: async () => ({ data: mockCloudRows[table] ?? [], error: null }) }),
+    select: (columns, options) => {
+        mockReads.tables[table] = (mockCloudRows[table] ?? []).map((row) => ({ user_id: 'user-1', ...row }));
+        return mockReads.client.from(table).select(columns, options);
+    },
 }));
 jest.mock('../supabase/client', () => ({
     getSupabaseClient: () => ({ from: mockFrom }),

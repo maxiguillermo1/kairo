@@ -286,10 +286,10 @@ describe('sync design observations', () => {
         expect(restored?.note).toBe('');
     });
 
-    // Row 37: pull selects whole tables with no paging, and the project returns at most 1,000 rows
-    // a select, so a new phone restores only part of a long history. 2,524 daily entries is the
-    // synthetic dataset behind the audit's release measurements.
-    it.failing('row 37 a new phone restores every entry of a long history', async () => {
+    // Row 37: a Supabase project returns at most 1,000 rows a select, and pull read whole tables
+    // without paging, so a new phone restored only part of a long history. 2,524 daily entries is
+    // the synthetic dataset behind the audit's release measurements. Reads now page (cloudRead.js).
+    it('row 37 a new phone restores every entry of a long history', async () => {
         const { toLocalDayKey } = require('../../lib/utils/date');
         mockCloud.tables.mood_entries = Array.from({ length: 2524 }, (_, i) => ({
             user_id: USER.id,
@@ -306,7 +306,7 @@ describe('sync design observations', () => {
 
     // Row 37 on a phone already in use. Pull replaces local habits and goals with what it read, so a
     // read cut at 1,000 rows also removes check-offs and progress from the device at every sync.
-    it.failing('row 37 a pull keeps habit check-offs past the first 1,000 cloud rows', async () => {
+    it('row 37 a pull keeps habit check-offs past the first 1,000 cloud rows', async () => {
         const days = dayKeys(1200);
         mockCloud.tables.habit_selections = days.map((date) => ({ user_id: USER.id, date, habit_id: 'workout', updated_at_ms: 1 }));
         await habits.setAllHabitSelectionsRecord(Object.fromEntries(days.map((date) => [date, ['workout']])));
@@ -314,7 +314,7 @@ describe('sync design observations', () => {
         expect(Object.keys(await habits.getHabitSelectionsRecordSnapshot())).toHaveLength(1200);
     });
 
-    it.failing('row 37 a pull keeps goal progress past the first 1,000 cloud rows', async () => {
+    it('row 37 a pull keeps goal progress past the first 1,000 cloud rows', async () => {
         const goals = require('../../data/storage/goalsStorage');
         const goal = { id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1 };
         const history = dayKeys(1200).map((date, i) => ({ id: `g1:${date}`, date, value: 1, note: '', createdAt: i + 1 }));
@@ -329,7 +329,7 @@ describe('sync design observations', () => {
 
     // Row 37 in push. It decides what to delete from the same capped read, so a check-off removed
     // past the first 1,000 rows stays in the cloud and comes back at the next pull.
-    it.failing('row 37 a habit check-off removed past the first 1,000 cloud rows leaves the cloud', async () => {
+    it('row 37 a habit check-off removed past the first 1,000 cloud rows leaves the cloud', async () => {
         const days = dayKeys(1200);
         mockCloud.tables.habit_selections = days.map((date) => ({ user_id: USER.id, date, habit_id: 'workout', updated_at_ms: 1 }));
         await habits.setAllHabitSelectionsRecord(Object.fromEntries(days.map((date) => [date, ['workout']])));
@@ -338,7 +338,7 @@ describe('sync design observations', () => {
     });
 
     // Gate 1 in docs/engineering/SHIP_BAR.md: a 10-year user restores in full on a new phone.
-    it.failing('gate 1 a ten-year history restores in full on a new phone', async () => {
+    it('gate 1 a ten-year history restores in full on a new phone', async () => {
         const goals = require('../../data/storage/goalsStorage');
         const tasks = require('../../data/storage/tasksStorage');
         const days = dayKeys(3650);

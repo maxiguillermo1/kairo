@@ -8,6 +8,7 @@ import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
+import { selectAllRows, selectUserRow } from './cloudRead';
 /** Live rows by date, plus cloud tombstones (date → updated_at_ms). */
 function parseCloudMoods(rows) {
     const cloudMoods = {};
@@ -91,39 +92,23 @@ export async function pullCloudDataToLocal(user, applier) {
         throw new Error('Supabase client unavailable');
     const userId = user.id;
     const pulledAtMs = Date.now();
-    const [moodResult, habitResult, trackedResult, goalResult, progressResult, settingsResult, tasksResult, dayResult, insightsResult,] = await Promise.all([
-        client.from('mood_entries').select('date,mood,note,created_at_ms,updated_at_ms,deleted_at').eq('user_id', userId),
-        client.from('habit_selections').select('date,habit_id').eq('user_id', userId),
-        client.from('tracked_habits').select('habit_ids').eq('user_id', userId).maybeSingle(),
-        client.from('goals').select('id,payload_json,updated_at_ms').eq('user_id', userId),
-        client.from('goal_progress').select('goal_id,date,value,note,created_at_ms,updated_at_ms').eq('user_id', userId),
-        client.from('app_settings').select('settings_json').eq('user_id', userId).maybeSingle(),
-        client.from('tasks_records').select('payload_json').eq('user_id', userId).maybeSingle(),
-        client.from('task_day_items').select('date,items_json').eq('user_id', userId),
-        client.from('insights_reflection_timing').select('payload_json').eq('user_id', userId).maybeSingle(),
+    const all = (table, columns, key) => selectAllRows(client, table, { userId, columns, key });
+    const one = (table, columns) => selectUserRow(client, table, { userId, columns });
+    const [moodRows, habitRows, goalRows, progressRows, dayRows, trackedRow, settingsRow, tasksRow, insightsRow] = await Promise.all([
+        all('mood_entries', 'date,mood,note,created_at_ms,updated_at_ms,deleted_at', ['date']),
+        all('habit_selections', 'date,habit_id', ['date', 'habit_id']),
+        all('goals', 'id,payload_json,updated_at_ms', ['id']),
+        all('goal_progress', 'goal_id,date,value,note,created_at_ms,updated_at_ms', ['goal_id', 'date']),
+        all('task_day_items', 'date,items_json', ['date']),
+        one('tracked_habits', 'habit_ids'),
+        one('app_settings', 'settings_json'),
+        one('tasks_records', 'payload_json'),
+        one('insights_reflection_timing', 'payload_json'),
     ]);
-    if (moodResult.error)
-        throw moodResult.error;
-    if (habitResult.error)
-        throw habitResult.error;
-    if (goalResult.error)
-        throw goalResult.error;
-    if (progressResult.error)
-        throw progressResult.error;
-    if (trackedResult.error)
-        throw trackedResult.error;
-    if (settingsResult.error)
-        throw settingsResult.error;
-    if (tasksResult.error)
-        throw tasksResult.error;
-    if (dayResult.error)
-        throw dayResult.error;
-    if (insightsResult.error)
-        throw insightsResult.error;
     // Dirty set: everything queued on this device, read after the network round trip so writes made
     // during it count. Pull never overwrites a record with a queued change; for moods only a strictly
     // newer cloud copy does, and the stale op is dropped.
-    const { cloudMoods, cloudDeletes } = parseCloudMoods(moodResult.data);
+    const { cloudMoods, cloudDeletes } = parseCloudMoods(moodRows);
     const { pending, opIds } = pendingMoodOps(await peekOutbox());
     const localMoods = await applier.getLocalMoodEntries();
     const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, cloudDeletes });
@@ -140,37 +125,33 @@ export async function pullCloudDataToLocal(user, applier) {
     if (superseded.length > 0)
         await removeFromOutbox(new Set(superseded.map((date) => opIds[date])));
     if (!(await hasQueuedOp('habits_snapshot')))
-        await applier.applyHabitSelections(parseHabitSelections(habitResult.data));
-    const trackedRow = trackedResult.data;
+        await applier.applyHabitSelections(parseHabitSelections(habitRows));
     if (trackedRow?.habit_ids && Array.isArray(trackedRow.habit_ids) && !(await hasQueuedOp('tracked_habits_snapshot'))) {
         const ids = trackedRow.habit_ids.filter((id) => typeof id === 'string' && isHabitId(id));
         await applier.applyTrackedHabitIds(ids);
     }
-    const goalsById = buildGoalsRecord(goalResult.data, progressResult.data);
+    const goalsById = buildGoalsRecord(goalRows, progressRows);
     if (!(await hasQueuedOp('goals_snapshot')))
         await applier.applyGoalsRecord({ version: 2, goalsById });
-    const settingsRow = settingsResult.data;
     if (settingsRow?.settings_json && typeof settingsRow.settings_json === 'object' && !(await hasQueuedOp('settings_snapshot'))) {
         await applier.applySettings(settingsRow.settings_json);
     }
-    const tasksRow = tasksResult.data;
     if (tasksRow?.payload_json && typeof tasksRow.payload_json === 'object' && !(await hasQueuedOp('tasks_snapshot'))) {
         await applier.applyTasksRecord(tasksRow.payload_json);
     }
-    for (const row of (dayResult.data ?? [])) {
+    for (const row of dayRows) {
         if (!isValidISODateKey(row.date) || (await hasQueuedOp('task_day_snapshot', row.date)))
             continue;
         const items = Array.isArray(row.items_json) ? row.items_json : [];
         await applier.applyTaskDayItems(row.date, items);
     }
-    const insightsRow = insightsResult.data;
     if (insightsRow?.payload_json && typeof insightsRow.payload_json === 'object' && !(await hasQueuedOp('insights_timing_snapshot'))) {
         await applier.applyInsightsTiming(insightsRow.payload_json);
     }
     return {
         pulledAtMs,
         moodCount: Object.keys(cloudMoods).length,
-        habitRowCount: habitResult.data?.length ?? 0,
+        habitRowCount: habitRows.length,
         goalCount: Object.keys(goalsById).length,
     };
 }

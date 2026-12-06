@@ -96,6 +96,16 @@ Today, over TLS to Supabase Postgres, with row-level security on every table res
 | B. Notes stay on device by default | A "Sync journal notes" switch, off by default. Off means `note` uploads as `''` and pull keeps the local note. | Small: one setting, push and pull filters | Reinstalling without the switch on loses notes. Copy has to say so. |
 | C. End-to-end encrypt notes | Notes are encrypted on device with a key held in the iCloud Keychain, or derived from a passphrase | Large: key management, recovery, migrating existing rows | Losing the key loses the notes. Needs its own design and review. |
 
+### 6. Complete reads: row 37
+
+A Supabase project returns at most `max_rows` rows a request, 1,000 by default, and drops the rest without an error. Pull and push read through `src/cloud/sync/cloudRead.js`.
+
+- `selectAllRows` reads a user's rows in primary-key order, a page at a time, until the server's exact count says nothing is left. A server cap below the page size only adds pages.
+- Each page starts after the last key read (keyset paging), not at an offset. A row another device deletes behind the read doesn't shift the next page, so nothing is skipped.
+- ESLint rejects a bare `.from(...).select(...)` elsewhere in `src/cloud`.
+
+Every sync still reads whole tables. Reading only what changed is gate 8 in `docs/engineering/SHIP_BAR.md`.
+
 ## Order of work after the decisions
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.

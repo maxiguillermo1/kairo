@@ -15,6 +15,12 @@ const NO_NEW_INTERACTION_MANAGER = {
   message:
     'InteractionManager is a stub in React Native 0.81.5: runAfterInteractions runs on the next setImmediate and never waits for animations or touches (src/system/interactionManagerPlatform.test.js). Use `afterNextFrame` from src/utils for work that must wait for layout. Existing call sites are listed in eslint.config.cjs; do not add more.',
 };
+const NO_BARE_CLOUD_SELECT = {
+  selector:
+    'CallExpression[callee.property.name="select"][callee.object.type="CallExpression"][callee.object.callee.property.name="from"]',
+  message:
+    'Read Supabase tables with selectAllRows or selectUserRow from src/cloud/sync/cloudRead.js. A bare select returns at most 1,000 rows (the project max_rows) and drops the rest without an error (audit row 37).',
+};
 // Call sites that predate the rule. Shrink this list as they move to afterNextFrame; never grow it.
 const LEGACY_INTERACTION_MANAGER_FILES = [
   'src/bootstrap/RootApp.jsx',
@@ -244,6 +250,14 @@ module.exports = [
     files: ['src/**/*.{js,jsx}'],
     rules: {
       'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_NEW_INTERACTION_MANAGER],
+    },
+  },
+  {
+    // Cloud reads have one paved road, which pages past the server's row cap (audit row 37).
+    files: ['src/cloud/**/*.{js,jsx}'],
+    ignores: ['src/cloud/sync/cloudRead.js', 'src/cloud/**/*.test.{js,jsx}', 'src/cloud/sync/testing/**'],
+    rules: {
+      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_NEW_INTERACTION_MANAGER, NO_BARE_CLOUD_SELECT],
     },
   },
   {

@@ -4,7 +4,8 @@
  * - eq, neq, in, gt, gte, lt, lte and or filters, order, limit, range and exact counts behave as
  *   PostgREST documents them. Without an order, rows come back in insertion order, like a heap scan.
  * - A select returns only the columns it names. An upsert merges into the row it conflicts with.
- * Tests can hold a read open, run code right after each read, and fail the next write to a table.
+ * Tests can hold a read open, run code right after each read, and fail the next read or write of a
+ * table.
  * @module cloud/sync/testing/fakePostgrest
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
@@ -128,6 +129,7 @@ export function createFakePostgrest() {
     const tables = {};
     const limits = { maxRows: SUPABASE_DEFAULT_MAX_ROWS };
     const failWriteOnce = new Set();
+    const failReadOnce = new Set();
     const reads = {};
     const heldReads = {};
     const readHooks = {};
@@ -138,6 +140,8 @@ export function createFakePostgrest() {
         if (hold)
             await hold;
         reads[table] = (reads[table] ?? 0) + 1;
+        if (failReadOnce.delete(table))
+            return { data: null, count: null, error: new Error(`read of ${table} failed`) };
         const result = compute();
         readHooks[table]?.(reads[table]);
         return result;
@@ -173,7 +177,10 @@ export function createFakePostgrest() {
             order: (column, { ascending = true } = {}) => (orders.push([column, ascending ? 1 : -1]), query),
             limit: (n) => ((limit = n), query),
             range: (from, to) => ((offset = from), (limit = to - from + 1), query),
-            maybeSingle: async () => ({ data: (await run()).data[0] ?? null, error: null }),
+            maybeSingle: async () => {
+                const { data, error } = await run();
+                return { data: data?.[0] ?? null, error };
+            },
             then: (onFulfilled, onRejected) => run().then(onFulfilled, onRejected),
         };
         for (const operator of Object.keys(OPERATORS))
@@ -230,6 +237,7 @@ export function createFakePostgrest() {
         tables,
         limits,
         failWriteOnce,
+        failReadOnce,
         /** Reads served so far, by table. */
         reads,
         /** Holds the next read of `table` open until the returned function is called. */
@@ -248,6 +256,7 @@ export function createFakePostgrest() {
                     delete store[key];
             }
             failWriteOnce.clear();
+            failReadOnce.clear();
             limits.maxRows = SUPABASE_DEFAULT_MAX_ROWS;
         },
     };

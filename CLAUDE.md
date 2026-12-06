@@ -63,6 +63,7 @@ A Linux or cloud session cannot build or run iOS. There, the strongest evidence 
 A PostToolUse hook (`.claude/hooks/lint-edited-file.mjs`) lints every JS file you edit and reports errors back to you.
 
 - UI code never imports AsyncStorage, `src/data/*` or `src/lib/*`. Use `src/storage` and `src/utils`.
+- Sync reads Supabase tables only through `src/cloud/sync/cloudRead.js`. A bare `.from(...).select(...)` returns at most 1,000 rows and drops the rest without an error.
 - No `console.*` in UI code. Use `logger` from `src/security` with metadata only. Never log note text or settings blobs.
 - Calendar day keys are local `YYYY-MM-DD`. Never `toISOString().slice(...)`.
 - No new `InteractionManager.runAfterInteractions` call sites. It is a stub on React Native 0.81.5; use `afterNextFrame` from `src/utils`. The existing call sites are listed in `eslint.config.cjs` and that list only shrinks.
