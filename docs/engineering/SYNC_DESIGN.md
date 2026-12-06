@@ -1,6 +1,6 @@
 # Sync design, November 2026
 
-**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Implemented: steps 1–4, 6 and 7. Step 5 was dropped (see §2). D6 is still open.
+**Status:** decisions D1–D5 settled 2026-11-28 (see the end). Implemented: steps 1–4, 6 and 7. Step 5 was dropped (see §2). D6 is moot for existing users, because Kairo has never shipped (2026-12-06).
 **Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
 **Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).
 
@@ -129,7 +129,7 @@ Settled by the owner on 2026-11-28:
 - **D2, D4:** as recommended below.
 - **D3:** as recommended, with no default that moves entries into a different account.
 - **D5:** yes.
-- **D6:** still open. It needs an EAS login.
+- **D6:** Kairo has never shipped to TestFlight or the App Store (Maxi, 2026-12-06), so no user has cloud data to protect. Whether production builds turn sync on still needs an EAS check before the first TestFlight build (gate 6).
 
 The original proposals:
 
@@ -140,4 +140,4 @@ The original proposals:
 | D3 | A different account signs in on a device that's waiting for the previous user to sign in again | **Ask: keep this device's entries in the new account, or delete them first.** Never merge silently. |
 | D4 | Show a "Sign in again to keep syncing" notice in Account when the login is revoked | **Yes, in Account only.** No modal, no badge. |
 | D5 | Ship step 1 (`>=` to `>`) before the rest of the design | **Yes.** It's one character, it makes edits upload again, and the prototype already covers it. |
-| D6 | Do production builds enable sync? | Unknown until EAS is checked. If they don't, all of this can wait for the design to be finished. |
+| D6 | Do production builds enable sync? | Moot for existing users: Kairo has never shipped (2026-12-06). Check EAS before the first TestFlight build. |
