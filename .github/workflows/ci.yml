@@ -68,7 +68,11 @@ jobs:
           version: 3.5.0
 
       - name: Start Supabase with Kairo's migrations
-        run: supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        # config.toml turns on Sign in with Apple without a client_id, and the CLI refuses to start
+        # without one. Sync never signs in with Apple, so CI turns it off in its own checkout only.
+        run: |
+          sed -i '/^\[auth\.external\.apple\]/,/^\[/ s/^enabled = true/enabled = false/' supabase/config.toml
+          supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       - name: Sync reads and row-level security
         run: |
