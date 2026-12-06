@@ -2,6 +2,8 @@
 # `quality` gates every push and PR with checks whose result depends only on the commit.
 # `expo-drift` runs expo-doctor against Expo's live version data on a schedule, so a new
 # upstream patch release shows up as a red scheduled run instead of blocking unrelated changes.
+# `supabase-local` starts a local Supabase with the repo's migrations and runs sync's reads and
+# row-level security against it (audit row 37; gates 1 and 4 in docs/engineering/SHIP_BAR.md).
 name: CI
 
 on:
@@ -41,6 +43,38 @@ jobs:
 
       - name: Deterministic gate
         run: npm run validate:ci
+
+  supabase-local:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      - name: Start Supabase with Kairo's migrations
+        run: supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Sync reads and row-level security
+        run: |
+          echo "status variables: $(supabase status -o env | cut -d= -f1 | tr '\n' ' ')"
+          eval "$(supabase status -o env)"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" npm run test:supabase-local
 
   expo-drift:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

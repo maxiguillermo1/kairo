@@ -23,6 +23,7 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | All tests (pins `TZ` and `NODE_ENV`) | `npm test` |
 | One test file | `npm test -- src/lib/goals/goalMath.test.js` |
 | Storage stress suite | `npm run test:storage-stress` |
+| Sync reads and row-level security against a local Supabase (CI starts it with `supabase start`) | `npm run test:supabase-local` |
 | iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
 | Agent docs still match the code | `npm run check:agent-docs` |
 | Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |

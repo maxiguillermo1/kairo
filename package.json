@@ -17,6 +17,7 @@
     "test": "NODE_ENV=test TZ=America/Los_Angeles jest",
     "test:soak": "NODE_ENV=test KAIRO_SOAK_RUN=1 TZ=America/Los_Angeles node --expose-gc ./node_modules/jest/bin/jest.js --runTestsByPath src/qa/soak/soak.test.js --runInBand --testTimeout=2147483647",
     "test:storage-stress": "NODE_ENV=test TZ=America/Los_Angeles jest --runTestsByPath src/data/storage/moodStorage.test.js src/data/storage/dayTodosStorage.test.js src/data/storage/tasksStorage.test.js src/data/storage/goalsStorage.test.js src/data/persistence/persistence.test.js src/data/persistence/sqlite/moodEntriesSqlite.test.js src/data/persistence/sqlite/habitsGoalsSqlite.test.js src/data/repositories/userDataExportRepository.test.js src/qa/entriesScaleHarness.test.js",
+    "test:supabase-local": "node scripts/check-supabase-local.mjs",
     "doctor": "npx expo-doctor",
     "export:ios-check": "npx expo export -p ios --output-dir .tmp-expo-export -c",
     "export:bundles-check": "npx expo export -p ios -p android --output-dir .tmp-expo-export -c",

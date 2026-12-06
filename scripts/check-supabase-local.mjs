@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+/**
+ * Runs Kairo's sync reads and row-level security against a local Supabase: audit row 37, and
+ * gates 1 and 4 in docs/engineering/SHIP_BAR.md. CI starts the stack with `supabase start` and
+ * passes SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY from `supabase status -o env`.
+ *
+ * It creates two users and about 18,000 rows, so it refuses any URL that isn't on this machine.
+ */
+import { createClient } from '@supabase/supabase-js';
+import { selectAllRows, selectUserRow } from '../src/cloud/sync/cloudRead.js';
+import { MULTI_ROW_TABLES, SINGLE_ROW_TABLES } from '../src/cloud/sync/cloudTables.js';
+
+const url = process.env.SUPABASE_URL?.trim();
+const anonKey = process.env.SUPABASE_ANON_KEY?.trim();
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+if (!url || !anonKey || !serviceKey) {
+  console.error('✗ Set SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY from `supabase status -o env`.');
+  process.exit(1);
+}
+const { hostname } = new URL(url);
+if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) {
+  console.error(`✗ ${hostname} is not this machine. This check writes users and rows, so it only runs against a local Supabase.`);
+  process.exit(1);
+}
+
+let failures = 0;
+function check(ok, message, detail) {
+  if (ok) console.log(`✓ ${message}`);
+  else {
+    failures += 1;
+    console.error(`✗ ${message}${detail === undefined ? '' : ` (${detail})`}`);
+  }
+}
+
+const options = { auth: { persistSession: false, autoRefreshToken: false } };
+const admin = createClient(url, serviceKey, options);
+
+/** `count` consecutive day keys from 2016-01-01, built in UTC so no time zone can shift them. */
+function dayKeys(count) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(Date.UTC(2016, 0, 1 + i));
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  });
+}
+
+async function signedInUser(label) {
+  const email = `kairo-check-${label}-${Date.now()}@example.com`;
+  const password = `Kairo-${label}-${Math.random().toString(36).slice(2)}-9`;
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error) throw new Error(`creating user ${label}: ${error.message}`);
+  const client = createClient(url, anonKey, options);
+  const { error: signInError } = await client.auth.signInWithPassword({ email, password });
+  if (signInError) throw new Error(`signing in user ${label}: ${signInError.message}`);
+  return { id: data.user.id, client };
+}
+
+/** Inserts as the service role, which bypasses row-level security, 500 rows a request. */
+async function seed(table, rows) {
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await admin.from(table).insert(rows.slice(i, i + 500));
+    if (error) throw new Error(`seeding ${table}: ${error.message}`);
+  }
+}
+
+const HABITS = ['workout', 'read_book', 'meditate'];
+// Goal ids with every character PostgREST reserves in a filter, plus a quote, a backslash and a space.
+const GOAL_IDS = ['goal-plain', 'a,b', 'c"d', 'e\\f', 'g(h).i:j', 'k l'];
+
+async function seedHistory(userId) {
+  const days = dayKeys(3650);
+  await seed('mood_entries', days.map((date, i) => ({
+    user_id: userId, date, mood: 'B', note: '', created_at_ms: i + 1, updated_at_ms: i + 1,
+  })));
+  await seed('habit_selections', days.flatMap((date) => HABITS.map((habit_id) => ({ user_id: userId, date, habit_id, updated_at_ms: 1 }))));
+  await seed('goals', GOAL_IDS.map((id) => ({ user_id: userId, id, payload_json: { id, type: 'habit', title: id }, updated_at_ms: 1 })));
+  await seed('goal_progress', GOAL_IDS.flatMap((goal_id) => days.slice(0, 400).map((date, i) => ({
+    user_id: userId, goal_id, date, value: 1, note: '', created_at_ms: i + 1, updated_at_ms: i + 1,
+  }))));
+  await seed('task_day_items', days.slice(0, 1200).map((date) => ({ user_id: userId, date, items_json: [], updated_at_ms: 1 })));
+  await seed('tracked_habits', [{ user_id: userId, habit_ids: HABITS, updated_at_ms: 1 }]);
+  await seed('app_settings', [{ user_id: userId, settings_json: { habitsEnabled: true }, updated_at_ms: 1 }]);
+  await seed('tasks_records', [{ user_id: userId, payload_json: { version: 1, tasksById: {} }, updated_at_ms: 1 }]);
+  await seed('insights_reflection_timing', [{ user_id: userId, payload_json: {}, updated_at_ms: 1 }]);
+  return { mood_entries: 3650, habit_selections: 10950, goals: 6, goal_progress: 2400, task_day_items: 1200 };
+}
+
+const keyOf = (key) => (row) => key.map((column) => row[column]).join('\u0000');
+
+async function main() {
+  console.log(`Kairo sync against a local Supabase (${url})\n`);
+  const users = [];
+  try {
+    const a = await signedInUser('a');
+    users.push(a);
+    const b = await signedInUser('b');
+    users.push(b);
+    const expected = await seedHistory(a.id);
+    await seed('mood_entries', dayKeys(5).map((date) => ({ user_id: b.id, date, mood: 'C', note: '', created_at_ms: 1, updated_at_ms: 1 })));
+
+    console.log('Row 37: reads past the row cap');
+    const { data: capped, error: cappedError } = await a.client.from('mood_entries').select('date').eq('user_id', a.id);
+    check(!cappedError && capped.length === 1000, 'a bare select stops at 1,000 of 3,650 rows, the bug the paged reads fix', cappedError?.message ?? `${capped?.length} rows`);
+    for (const [table, spec] of Object.entries(MULTI_ROW_TABLES)) {
+      const rows = await selectAllRows(a.client, table, { userId: a.id, ...spec });
+      const unique = new Set(rows.map(keyOf(spec.key))).size;
+      check(rows.length === expected[table] && unique === rows.length, `pull reads every ${table} row`, `${rows.length} rows, ${unique} unique, expected ${expected[table]}`);
+    }
+    const progress = await selectAllRows(a.client, 'goal_progress', { userId: a.id, ...MULTI_ROW_TABLES.goal_progress, pageSize: 7 });
+    check(new Set(progress.map(keyOf(['goal_id', 'date']))).size === 2400, 'seven-row pages cross goal ids with , . : ( ) " \\ and a space', `${progress.length} rows`);
+    for (const [table, columns] of Object.entries(SINGLE_ROW_TABLES)) {
+      const row = await selectUserRow(a.client, table, { userId: a.id, columns });
+      check(row !== null && columns in row, `pull reads the ${table} row`);
+    }
+
+    console.log('\nGate 4: row-level security');
+    const asB = await selectAllRows(b.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries });
+    check(asB.length === 0, "another user reads none of A's entries", `${asB.length} rows`);
+    const own = await selectAllRows(b.client, 'mood_entries', { userId: b.id, ...MULTI_ROW_TABLES.mood_entries });
+    check(own.length === 5, 'a user reads their own entries', `${own.length} rows`);
+    const anon = createClient(url, anonKey, options);
+    const { data: anonRows } = await anon.from('mood_entries').select('date').limit(5);
+    check(Array.isArray(anonRows) && anonRows.length === 0, 'a signed-out client reads no entries', `${anonRows?.length} rows`);
+    const { error: insertError } = await b.client.from('mood_entries').insert({
+      user_id: a.id, date: '2030-01-01', mood: 'A', note: 'planted', created_at_ms: 1, updated_at_ms: 1,
+    });
+    check(Boolean(insertError), "another user can't add an entry to A's history");
+    await b.client.from('app_settings').update({ settings_json: { planted: true } }).eq('user_id', a.id);
+    await b.client.from('goals').delete().eq('user_id', a.id);
+    const settingsAfter = await selectUserRow(a.client, 'app_settings', { userId: a.id, columns: 'settings_json' });
+    const goalsAfter = await selectAllRows(a.client, 'goals', { userId: a.id, ...MULTI_ROW_TABLES.goals });
+    check(!settingsAfter?.settings_json?.planted, "another user can't change A's settings");
+    check(goalsAfter.length === 6, "another user can't delete A's goals", `${goalsAfter.length} goals left`);
+  } finally {
+    for (const user of users) await admin.auth.admin.deleteUser(user.id);
+  }
+  console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error(`✗ ${error.message}`);
+  process.exit(1);
+});
