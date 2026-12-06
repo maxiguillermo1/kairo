@@ -9,6 +9,15 @@ jest.mock('../supabase/client', () => ({
 }));
 jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
 jest.mock('../supabase/sessionStorage', () => ({ hasPersistedAuthSession: async () => true, readPersistedAuthUserId: async () => 'user-1' }));
+// The real registerKairoCloudPullApplier registers through a dynamic import() that Jest can't run.
+// Same applier, registered directly, so tests can drive freshSignInFlow as the app does.
+jest.mock('../../data/sync/cloudPullApplier', () => {
+    const actual = jest.requireActual('../../data/sync/cloudPullApplier');
+    return {
+        ...actual,
+        registerKairoCloudPullApplier: async () => require('./syncEngine').registerCloudPullApplier(actual.kairoCloudPullApplier),
+    };
+});
 
 /** Like a Supabase project on default settings, a select returns at most 1,000 rows (audit row 37). */
 const mockCloud = require('./testing/fakePostgrest').createFakePostgrest();
@@ -446,6 +455,61 @@ describe('sync design observations', () => {
         expect((await goals.getGoalById('g1')).history).toHaveLength(3650);
         expect(await tasks.getTaskDayIndexSnapshot()).toHaveLength(3650);
     }, 60000);
+
+    // Row 41: a first sign-in pulls before it uploads, and pull replaces habits, goals, the tracked
+    // habits, reminders and the reminders record with the account's copy. A device that was never
+    // signed in has queued nothing to protect them, so what it made before signing in is overwritten.
+    describe('row 41: first sign-in', () => {
+        const runFreshSignIn = () => require('../auth/freshSignInFlow').runFreshSignInFlow(SESSION);
+        const reminder = (id, title) => ({ id, title, done: false, createdAt: 1, sortIndex: 0, reminderMinutes: null });
+        const task = (id, title) => require('../../lib/todos/taskModel').createDayTask({ id, title, date: '2026-11-05', sortIndex: 0, now: 1 });
+        const local = () => ({
+            goals: require('../../data/storage/goalsStorage'),
+            tasks: require('../../data/storage/tasksStorage'),
+            tracked: require('../../data/storage/habitTrackingStorage'),
+        });
+
+        /** Written the way a device that was never signed in writes: nothing queued for upload. */
+        async function makeLocalHistory() {
+            const { goals, tasks, tracked } = local();
+            await mood.setAllEntries({ '2026-11-05': { date: '2026-11-05', mood: 'B', note: '', createdAt: 1, updatedAt: 1 } });
+            await habits.setAllHabitSelectionsRecord({ '2026-11-05': ['workout'] });
+            await tracked.setTrackedHabitIdsForSync(['workout']);
+            await goals.replaceGoalsForSync([{ id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1, history: [{ date: '2026-11-05', value: 1, note: '', createdAt: 1 }] }]);
+            await tasks.replaceTaskDayShardForSync('2026-11-05', [reminder('t-local', 'Call mom')]);
+            const record = await tasks.getTasksRecordSnapshot();
+            await tasks.replaceTasksRecordForSync({ ...record, tasksById: { 'task-local': task('task-local', 'Water plants') } });
+        }
+
+        it.failing('keeps what was made before signing in to an empty account', async () => {
+            const { goals } = local();
+            await makeLocalHistory();
+            await runFreshSignIn();
+            expect(Object.keys(await habits.getHabitSelectionsRecordSnapshot())).toEqual(['2026-11-05']);
+            expect((await goals.getGoals()).map((g) => g.id)).toEqual(['g1']);
+            expect(mockCloud.tables.habit_selections?.map((r) => r.date)).toEqual(['2026-11-05']);
+            expect(mockCloud.tables.goals?.map((g) => g.id)).toEqual(['g1']);
+        });
+
+        it.failing("merges what was made before signing in with the account's own data", async () => {
+            const { goals, tasks, tracked } = local();
+            await makeLocalHistory();
+            mockCloud.tables.habit_selections = [{ user_id: USER.id, date: '2026-11-01', habit_id: 'meditate', updated_at_ms: 1 }];
+            mockCloud.tables.tracked_habits = [{ user_id: USER.id, habit_ids: ['meditate'], updated_at_ms: 1 }];
+            mockCloud.tables.goals = [{ user_id: USER.id, id: 'g9', payload_json: { id: 'g9', type: 'habit', title: 'Read', createdAt: 1, updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }];
+            mockCloud.tables.task_day_items = [{ user_id: USER.id, date: '2026-11-05', items_json: [reminder('t-cloud', 'Pay rent')], updated_at_ms: 1 }];
+            mockCloud.tables.tasks_records = [{ user_id: USER.id, payload_json: { version: 1, tasksById: { 'task-cloud': task('task-cloud', 'Book dentist') }, listsById: {}, tagsById: {}, historyByTaskId: {} }, updated_at_ms: 1 }];
+            await runFreshSignIn();
+            expect(Object.keys(await habits.getHabitSelectionsRecordSnapshot()).sort()).toEqual(['2026-11-01', '2026-11-05']);
+            expect((await tracked.getTrackedHabitIds()).sort()).toEqual(['meditate', 'workout']);
+            expect((await goals.getGoals()).map((g) => g.id).sort()).toEqual(['g1', 'g9']);
+            expect((await tasks.getTasksForDate('2026-11-05')).map((r) => r.id).sort()).toEqual(['t-cloud', 't-local']);
+            expect(Object.keys((await tasks.getTasksRecordSnapshot()).tasksById).sort()).toEqual(['task-cloud', 'task-local']);
+            expect(mockCloud.tables.habit_selections.map((r) => r.date).sort()).toEqual(['2026-11-01', '2026-11-05']);
+            expect(mockCloud.tables.goals.map((g) => g.id).sort()).toEqual(['g1', 'g9']);
+            expect(mockCloud.tables.task_day_items[0].items_json.map((r) => r.id).sort()).toEqual(['t-cloud', 't-local']);
+        });
+    });
 
     // D1 option B: notes stay on the device unless "Sync journal notes" is on.
     describe('D1: Sync journal notes', () => {
