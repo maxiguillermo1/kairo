@@ -106,6 +106,15 @@ A Supabase project returns at most `max_rows` rows a request, 1,000 by default, 
 
 Every sync still reads whole tables. Reading only what changed is gate 8 in `docs/engineering/SHIP_BAR.md`.
 
+### 7. Deletes are explicit: row 40
+
+Push used to delete every cloud row missing from the device's snapshot. That can't tell a row the user removed from one another device added since this device last pulled, so a queued change deleted the other device's check-offs and goals.
+
+- Habit storage records each check-off the user clears, and goal storage records each goal deleted and each progress day an edit drops, with the time (`at`). The bridge puts them on the snapshot op.
+- When a newer snapshot replaces a queued one, the outbox keeps the older removals, minus anything the newer state holds again.
+- Push deletes only those removals, and only where the cloud row's `updated_at_ms` is older than `at`, so a later change on another device wins. A deleted goal's progress goes only once the goal itself is gone.
+- Anything a device simply doesn't have stays in the cloud.
+
 ## Order of work after the decisions
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.

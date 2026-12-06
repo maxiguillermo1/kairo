@@ -190,14 +190,21 @@ export function createFakePostgrest() {
 
     function remove(table) {
         const filters = [];
-        const query = {
-            eq: (column, value) => (filters.push(condition(column, 'eq', value)), query),
-            in: (column, values) => (filters.push(membership(column, values)), query),
-            then: (onFulfilled, onRejected) => {
-                tables[table] = rows(table).filter((row) => !filters.every((f) => f(row)));
-                return Promise.resolve({ error: null }).then(onFulfilled, onRejected);
-            },
+        let returning = null;
+        const run = () => {
+            const hit = (row) => filters.every((f) => f(row));
+            const removed = rows(table).filter(hit);
+            tables[table] = rows(table).filter((row) => !hit(row));
+            return { data: returning === null ? null : removed.map((row) => project(row, returning)), error: null };
         };
+        const query = {
+            in: (column, values) => (filters.push(membership(column, values)), query),
+            // Like `Prefer: return=representation`: the response lists the deleted rows.
+            select: (columns = '*') => ((returning = columns), query),
+            then: (onFulfilled, onRejected) => Promise.resolve(run()).then(onFulfilled, onRejected),
+        };
+        for (const operator of Object.keys(OPERATORS))
+            query[operator] = (column, value) => (filters.push(condition(column, operator, value)), query);
         return query;
     }
 

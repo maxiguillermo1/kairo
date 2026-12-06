@@ -78,6 +78,41 @@ async function persistOutbox(ops) {
     await storage.setItem(OUTBOX_KEY, JSON.stringify(ops));
 }
 
+/** One item per key, keeping the one with the latest `at`. */
+function latestByKey(items, key) {
+    const byKey = new Map();
+    for (const item of items) {
+        const k = key(item);
+        if (!byKey.has(k) || byKey.get(k).at <= item.at)
+            byKey.set(k, item);
+    }
+    return [...byKey.values()];
+}
+
+/**
+ * A newer habits or goals snapshot replaces the queued one but keeps the removals the older one
+ * carried, minus anything the newer state holds again. Push deletes only these (audit row 40).
+ */
+function carryRemovals(previous, next) {
+    if (next.kind === 'habits_snapshot') {
+        const held = (r) => next.selections?.[r.date]?.includes(r.habitId) ?? false;
+        const removed = latestByKey([...(previous.removed ?? []), ...(next.removed ?? [])], (r) => `${r.date}|${r.habitId}`);
+        return { ...next, removed: removed.filter((r) => !held(r)) };
+    }
+    if (next.kind === 'goals_snapshot') {
+        const goals = next.record?.goalsById ?? {};
+        const hasDay = (r) => goals[r.goalId]?.history?.some((h) => h.date === r.date) ?? false;
+        const removedGoals = latestByKey([...(previous.removedGoals ?? []), ...(next.removedGoals ?? [])], (r) => r.id);
+        const removedProgress = latestByKey([...(previous.removedProgress ?? []), ...(next.removedProgress ?? [])], (r) => `${r.goalId}|${r.date}`);
+        return {
+            ...next,
+            removedGoals: removedGoals.filter((r) => !goals[r.id]),
+            removedProgress: removedProgress.filter((r) => !hasDay(r)),
+        };
+    }
+    return next;
+}
+
 /** Coalesce mood ops for the same date — keep latest upsert/delete. */
 function coalesceOps(ops) {
     const moodByDate = new Map();
@@ -102,7 +137,8 @@ function coalesceOps(ops) {
             continue;
         }
         if (snapshotKinds.has(op.kind)) {
-            latestSnapshot.set(op.kind, op);
+            const previous = latestSnapshot.get(op.kind);
+            latestSnapshot.set(op.kind, previous ? carryRemovals(previous, op) : op);
             continue;
         }
         ordered.push(op);

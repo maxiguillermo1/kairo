@@ -87,14 +87,22 @@ export function notifyMoodEntriesUpserted(entries) {
 export function notifyMoodEntryDeleted(date) {
     enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: Date.now() });
 }
-export function notifyHabitSelectionsChanged(selections) {
-    enqueueWhenLinked({ kind: 'habits_snapshot', selections });
+/**
+ * `removed`: the check-offs the user cleared in this change, each `{ date, habitId, at }`. Push
+ * deletes only these from the cloud, never a row this device simply lacks (audit row 40).
+ */
+export function notifyHabitSelectionsChanged(selections, removed = []) {
+    enqueueWhenLinked({ kind: 'habits_snapshot', selections, removed });
 }
 export function notifyTrackedHabitsChanged(habitIds) {
     enqueueWhenLinked({ kind: 'tracked_habits_snapshot', habitIds });
 }
-export function notifyGoalsChanged(record) {
-    enqueueWhenLinked({ kind: 'goals_snapshot', record });
+/**
+ * `removedGoals` (`{ id, at }`) and `removedProgress` (`{ goalId, date, at }`): what the user
+ * deleted in this change. Push deletes only these (audit row 40).
+ */
+export function notifyGoalsChanged(record, { removedGoals = [], removedProgress = [] } = {}) {
+    enqueueWhenLinked({ kind: 'goals_snapshot', record, removedGoals, removedProgress });
 }
 export function notifySettingsChanged(settings) {
     enqueueWhenLinked({ kind: 'settings_snapshot', settings });

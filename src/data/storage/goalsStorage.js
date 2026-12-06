@@ -171,7 +171,8 @@ async function getRecord() {
         return cloneRecord(DEFAULT_RECORD);
     }
 }
-async function persistGoalsRecordCore(record, { notify = true } = {}) {
+/** `removals`: the goals and progress days this write deleted, which sync deletes from the cloud (audit row 40). */
+async function persistGoalsRecordCore(record, { notify = true, removals } = {}) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
     const safeNext = cloneRecord({ ...record, version: GOALS_RECORD_VERSION });
@@ -182,10 +183,10 @@ async function persistGoalsRecordCore(record, { notify = true } = {}) {
     summaryCache = null;
     cache = safeNext;
     if (notify)
-        notifyGoalsChanged(safeNext);
+        notifyGoalsChanged(safeNext, removals);
 }
-async function persistRecord(record) {
-    await persistGoalsRecordCore(record);
+async function persistRecord(record, removals) {
+    await persistGoalsRecordCore(record, { removals });
 }
 export async function getGoals() {
     const record = await getRecord();
@@ -254,7 +255,11 @@ export async function upsertGoal(input) {
         if (!goal || !goal.title)
             throw new Error('[goalsStorage] Goal title is required');
         record.goalsById[id] = goal;
-        await persistRecord(record);
+        const keptDays = new Set(goal.history.map((h) => h.date));
+        const removedProgress = (existing?.history ?? [])
+            .filter((h) => !keptDays.has(h.date))
+            .map((h) => ({ goalId: id, date: h.date, at: now }));
+        await persistRecord(record, { removedProgress });
         return cloneGoal(goal);
     });
 }
@@ -332,8 +337,10 @@ export async function archiveGoal(goalId) {
 export async function deleteGoal(goalId) {
     return withWriteLock(async () => {
         const record = cloneRecord(await getRecord());
+        if (!record.goalsById[goalId])
+            return;
         delete record.goalsById[goalId];
-        await persistRecord(record);
+        await persistRecord(record, { removedGoals: [{ id: goalId, at: Date.now() }] });
     });
 }
 export function resetGoalsStorageSessionStateForTests() {

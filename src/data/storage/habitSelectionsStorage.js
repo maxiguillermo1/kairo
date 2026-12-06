@@ -245,7 +245,8 @@ async function getMutableBundleForWrite() {
         return cloneTrustedBundle(await loadPromise);
     return cloneTrustedBundle(await readFromDisk());
 }
-async function persistBundle(next) {
+/** `removed`: check-offs this write cleared, which sync deletes from the cloud (audit row 40). */
+async function persistBundle(next, removed = []) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
     const safe = sanitizeBundle(next);
@@ -253,7 +254,7 @@ async function persistBundle(next) {
     cacheGeneration += 1;
     loadPromise = null;
     cache = safe;
-    notifyHabitSelectionsChanged(safe.selections);
+    notifyHabitSelectionsChanged(safe.selections, removed);
 }
 export async function getHabitSelectionsForDate(date) {
     if (!isValidISODateKey(date)) {
@@ -291,7 +292,7 @@ export async function toggleHabitForDate(date, habitId) {
             all.selections[date] = next;
         const markedDayCounts = deriveMarkedDayCountsFromSelections(all.selections);
         try {
-            await persistBundle(all);
+            await persistBundle(all, had ? [{ date, habitId, at: Date.now() }] : []);
         }
         catch (error) {
             logger.error('storage.habitSelections.toggle.failed', { error });
@@ -319,7 +320,7 @@ export async function removeHabitFromDate(date, habitId) {
         else
             all.selections[date] = next;
         try {
-            await persistBundle(all);
+            await persistBundle(all, [{ date, habitId, at: Date.now() }]);
         }
         catch (error) {
             logger.error('storage.habitSelections.removeOne.failed', { error });

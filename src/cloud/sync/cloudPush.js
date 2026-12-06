@@ -12,40 +12,38 @@ function check({ error }) {
     if (error)
         throw error;
 }
-function groupBy(rows, key, value) {
-    const out = new Map();
-    for (const r of rows) {
-        const list = out.get(r[key]) ?? [];
-        list.push(r[value]);
-        out.set(r[key], list);
-    }
-    return out;
-}
 /**
- * Row 11: write the snapshot row by row, then delete only what the device no longer has. A failure
- * at any point leaves the cloud with at least the rows it had, never with none. Each step's error
- * is checked, so a failed op stays in the outbox and is retried.
+ * Rows 11 and 40: upsert the check-offs the cloud lacks, then delete only the ones the user cleared on
+ * this device, and only where the cloud row is older than the clearing. A row this device simply
+ * doesn't have came from another device and stays. A failure at any point leaves the cloud with at
+ * least the rows it had. Each step's error is checked, so a failed op stays queued and is retried.
  */
-async function pushHabitSelections(client, userId, selections) {
+async function pushHabitSelections(client, userId, selections, removed = []) {
     const now = Date.now();
     const want = [];
     for (const [date, ids] of Object.entries(selections ?? {})) {
         for (const habitId of ids)
             want.push({ user_id: userId, date, habit_id: habitId, updated_at_ms: now });
     }
-    const key = (r) => `${r.date}|${r.habit_id}`;
+    const key = (date, habitId) => `${date}|${habitId}`;
     const existing = await selectAllRows(client, 'habit_selections', { userId, ...keysOnly('habit_selections') });
-    const have = new Set(existing.map(key));
-    const wanted = new Set(want.map(key));
-    const toAdd = want.filter((r) => !have.has(key(r)));
+    const have = new Set(existing.map((r) => key(r.date, r.habit_id)));
+    const wanted = new Set(want.map((r) => key(r.date, r.habit_id)));
+    const toAdd = want.filter((r) => !have.has(key(r.date, r.habit_id)));
     if (toAdd.length > 0)
         check(await client.from('habit_selections').upsert(toAdd, { onConflict: 'user_id,date,habit_id' }));
-    const stale = groupBy(existing.filter((r) => !wanted.has(key(r))), 'date', 'habit_id');
-    for (const [date, habitIds] of stale)
-        check(await client.from('habit_selections').delete().eq('user_id', userId).eq('date', date).in('habit_id', habitIds));
+    for (const r of removed) {
+        if (wanted.has(key(r.date, r.habitId)) || !have.has(key(r.date, r.habitId)))
+            continue;
+        check(await client.from('habit_selections').delete()
+            .eq('user_id', userId).eq('date', r.date).eq('habit_id', r.habitId).lt('updated_at_ms', r.at));
+    }
 }
-/** Row 11, as for habits: upsert goals and progress, then delete only removed goals and progress days. */
-async function pushGoals(client, userId, goals) {
+/**
+ * Rows 11 and 40, as for habits: upsert goals and progress, then delete only the goals and progress
+ * days the user deleted on this device. A goal another device changed after the deletion stays.
+ */
+async function pushGoals(client, userId, goals, { removedGoals = [], removedProgress = [] } = {}) {
     if (goals.length > 0) {
         check(await client.from('goals').upsert(goals.map((g) => ({
             user_id: userId,
@@ -67,17 +65,31 @@ async function pushGoals(client, userId, goals) {
     if (progressRows.length > 0)
         check(await client.from('goal_progress').upsert(progressRows, { onConflict: 'user_id,goal_id,date' }));
     const keptIds = new Set(goals.map((g) => g.id));
-    const cloudGoalIds = (await selectAllRows(client, 'goals', { userId, ...keysOnly('goals') })).map((r) => r.id);
-    const removedIds = cloudGoalIds.filter((id) => !keptIds.has(id));
-    if (removedIds.length > 0) {
-        check(await client.from('goal_progress').delete().eq('user_id', userId).in('goal_id', removedIds));
-        check(await client.from('goals').delete().eq('user_id', userId).in('id', removedIds));
+    if (removedGoals.length > 0) {
+        const cloudGoalIds = new Set((await selectAllRows(client, 'goals', { userId, ...keysOnly('goals') })).map((r) => r.id));
+        for (const { id, at } of removedGoals) {
+            if (keptIds.has(id))
+                continue;
+            if (cloudGoalIds.has(id)) {
+                const { data, error } = await client.from('goals').delete()
+                    .eq('user_id', userId).eq('id', id).lt('updated_at_ms', at).select('id');
+                if (error)
+                    throw error;
+                if (!data?.length)
+                    continue;
+            }
+            // The goal is gone: its progress goes too. A retry after a failure here finds the goal
+            // already gone and still clears the progress.
+            check(await client.from('goal_progress').delete().eq('user_id', userId).eq('goal_id', id));
+        }
     }
     const keptDays = new Set(progressRows.map((p) => `${p.goal_id}|${p.date}`));
-    const cloudProgress = await selectAllRows(client, 'goal_progress', { userId, ...keysOnly('goal_progress') });
-    const staleDays = groupBy(cloudProgress.filter((p) => keptIds.has(p.goal_id) && !keptDays.has(`${p.goal_id}|${p.date}`)), 'goal_id', 'date');
-    for (const [goalId, dates] of staleDays)
-        check(await client.from('goal_progress').delete().eq('user_id', userId).eq('goal_id', goalId).in('date', dates));
+    for (const { goalId, date, at } of removedProgress) {
+        if (!keptIds.has(goalId) || keptDays.has(`${goalId}|${date}`))
+            continue;
+        check(await client.from('goal_progress').delete()
+            .eq('user_id', userId).eq('goal_id', goalId).eq('date', date).lt('updated_at_ms', at));
+    }
 }
 async function pushOperation(userId, op) {
     const client = getSupabaseClient();
@@ -117,7 +129,7 @@ async function pushOperation(userId, op) {
             return;
         }
         case 'habits_snapshot':
-            await pushHabitSelections(client, userId, op.selections);
+            await pushHabitSelections(client, userId, op.selections, op.removed);
             return;
         case 'tracked_habits_snapshot': {
             const { error } = await client.from('tracked_habits').upsert({ user_id: userId, habit_ids: op.habitIds, updated_at_ms: Date.now() }, { onConflict: 'user_id' });
@@ -126,7 +138,7 @@ async function pushOperation(userId, op) {
             return;
         }
         case 'goals_snapshot':
-            await pushGoals(client, userId, Object.values(op.record.goalsById ?? {}));
+            await pushGoals(client, userId, Object.values(op.record.goalsById ?? {}), op);
             return;
         case 'settings_snapshot': {
             const { error } = await client.from('app_settings').upsert({ user_id: userId, settings_json: op.settings, updated_at_ms: Date.now() }, { onConflict: 'user_id' });
