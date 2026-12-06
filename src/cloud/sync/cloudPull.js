@@ -9,6 +9,7 @@ import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 import { selectAllRows, selectUserRow } from './cloudRead';
+import { MULTI_ROW_TABLES, SINGLE_ROW_TABLES } from './cloudTables';
 /** Live rows by date, plus cloud tombstones (date → updated_at_ms). */
 function parseCloudMoods(rows) {
     const cloudMoods = {};
@@ -92,18 +93,18 @@ export async function pullCloudDataToLocal(user, applier) {
         throw new Error('Supabase client unavailable');
     const userId = user.id;
     const pulledAtMs = Date.now();
-    const all = (table, columns, key) => selectAllRows(client, table, { userId, columns, key });
-    const one = (table, columns) => selectUserRow(client, table, { userId, columns });
+    const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table] });
+    const one = (table) => selectUserRow(client, table, { userId, columns: SINGLE_ROW_TABLES[table] });
     const [moodRows, habitRows, goalRows, progressRows, dayRows, trackedRow, settingsRow, tasksRow, insightsRow] = await Promise.all([
-        all('mood_entries', 'date,mood,note,created_at_ms,updated_at_ms,deleted_at', ['date']),
-        all('habit_selections', 'date,habit_id', ['date', 'habit_id']),
-        all('goals', 'id,payload_json,updated_at_ms', ['id']),
-        all('goal_progress', 'goal_id,date,value,note,created_at_ms,updated_at_ms', ['goal_id', 'date']),
-        all('task_day_items', 'date,items_json', ['date']),
-        one('tracked_habits', 'habit_ids'),
-        one('app_settings', 'settings_json'),
-        one('tasks_records', 'payload_json'),
-        one('insights_reflection_timing', 'payload_json'),
+        all('mood_entries'),
+        all('habit_selections'),
+        all('goals'),
+        all('goal_progress'),
+        all('task_day_items'),
+        one('tracked_habits'),
+        one('app_settings'),
+        one('tasks_records'),
+        one('insights_reflection_timing'),
     ]);
     // Dirty set: everything queued on this device, read after the network round trip so writes made
     // during it count. Pull never overwrites a record with a queued change; for moods only a strictly
