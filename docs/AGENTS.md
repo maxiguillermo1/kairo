@@ -65,6 +65,8 @@ Kairo uses a **deliberate pre-1.0** product line so the repository stays honest 
 
 **Agents (v0.6 expectations):** prefer **stabilizing** and **emotionally clarifying** existing surfaces (especially **year/month mood timeline**, journal, Today, storage boundaries, read models) over speculative feature expansion without explicit product sign-off. **One** persistence façade for UI (**`src/storage`**). **One** calendar day identity rule (**local `YYYY-MM-DD`**). **Daily Activity** and similar APIs are **read models** — derived from canonical stores, not a parallel write path.
 
+**Release bar (v1.0):** the gates Kairo must pass to ship 1.0, with each one's check and today's status, live in [`engineering/SHIP_BAR.md`](./engineering/SHIP_BAR.md). Every change names the gate it moves.
+
 ---
 
 ## Emotional design & UX inspirations

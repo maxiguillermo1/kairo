@@ -9,6 +9,11 @@ The yearly mood color map is the product. Today, journal, habits, goals and remi
 Before adding anything, ask whether it strengthens the emotional timeline. Keep it calm, minimal and iOS-native. No dashboards.
 The full constitution is `docs/AGENTS.md`. Read its section for the area you are about to touch.
 
+## How work runs
+
+Engineering follows the `poteto` skill, and questions that need sources go to the `cinna` skill (`docs/DECISIONS.md` § 17). Where a skill and this file disagree, this file wins.
+The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the gate it moves.
+
 ## Commands
 
 | Purpose | Command |

@@ -138,6 +138,18 @@ If you change one of these, update this doc and the relevant module comments.
 - **Open**: the development variant shares the production bundle ID, so it replaces an installed App Store build on the same device. A separate ID needs its own App ID with Sign in with Apple and a Supabase client ID entry.
 - **Failure mode**: adding a native package or changing `app.config.js` without rebuilding with `npm run run:ios`. The installed client then runs JavaScript against stale native code.
 
+### 17) The poteto and cinna skills run Kairo work
+
+- **Decision**: engineering work follows the `poteto` skill (edited 2026-12-02). Questions that need sources go to the `cinna` skill (edited 2026-11-30), and nothing below its SOURCE-VERIFIED level is stated as fact. Kairo's decisions stay in this file, not in `~/local-ai/DECISIONS.md`. Where a skill and `CLAUDE.md` disagree, `CLAUDE.md` wins, and Maxi's direct instructions win over both.
+- **Why**: the updated skills add what Kairo's harness lacked. They name problems with the field's term, check a proposed charter against the running system before adopting it, hand Mac-only steps over as one Terminal block with preflight checks and a return list, and rate research claims on a maturity ladder.
+- **Checked against the repo** (2026-12-06, `bd689da`):
+  - Already in place: telling the cloud VM apart from the Mac (`.nvmrc`, the case-exact docs check, the Linux limits in `CLAUDE.md`).
+  - Contradicted by evidence: poteto's reproducible launch, drive and capture harness with a feature map. The harness behind the release timings lives outside the repo (`docs/engineering/AUDIT_2026-11.md`, Release measurements), and no feature map exists. Closing that is phase 1 of `docs/engineering/SHIP_BAR.md`.
+  - New and adopted: expert terms in goals and audit rows, the charter check, the Mac handoff format, cinna's maturity ladder.
+  - Not needed yet: a cinna state doc. It starts with the first research question that spans sessions.
+- **Verify**: a session's synced copies of the two skills hash (SHA-256) to prefixes `a24df55ce5adbfd9` (poteto) and `5b8dfea01b09ffe1` (cinna), and poteto has a Vocabulary section.
+- **Failure mode**: a session working from an older cached skill. Check the hashes before trusting its method.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.
