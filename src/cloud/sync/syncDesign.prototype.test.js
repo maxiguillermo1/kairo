@@ -10,83 +10,8 @@ jest.mock('../supabase/client', () => ({
 jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
 jest.mock('../supabase/sessionStorage', () => ({ hasPersistedAuthSession: async () => true, readPersistedAuthUserId: async () => 'user-1' }));
 
-/**
- * Minimal PostgREST-shaped fake: select/eq/in/maybeSingle, upsert(onConflict), delete/eq/in, insert.
- * Like a Supabase project on default settings, a select returns at most 1,000 rows (audit row 37).
- */
-const SUPABASE_DEFAULT_MAX_ROWS = 1000;
-const mockCloud = (() => {
-    const tables = {};
-    const failWriteOnce = new Set();
-    const limits = { maxRows: SUPABASE_DEFAULT_MAX_ROWS };
-    const rows = (t) => (tables[t] ??= []);
-    const matches = (filters) => (r) => filters.every(([k, v]) => (Array.isArray(v) ? v.includes(r[k]) : r[k] === v));
-    function query(table) {
-        const filters = [];
-        const run = () => rows(table).filter(matches(filters));
-        const q = {
-            select: () => q,
-            eq: (k, v) => (filters.push([k, v]), q),
-            in: (k, v) => (filters.push([k, [...v]]), q),
-            maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
-            then: (ok, bad) => Promise.resolve({ data: run().slice(0, limits.maxRows), error: null }).then(ok, bad),
-        };
-        return q;
-    }
-    function del(table) {
-        const filters = [];
-        const q = {
-            eq: (k, v) => (filters.push([k, v]), q),
-            in: (k, v) => (filters.push([k, [...v]]), q),
-            then: (ok, bad) => {
-                const hit = matches(filters);
-                tables[table] = rows(table).filter((r) => !hit(r));
-                return Promise.resolve({ error: null }).then(ok, bad);
-            },
-        };
-        return q;
-    }
-    const failed = (table) => failWriteOnce.delete(table) && { error: new Error(`write to ${table} failed`) };
-    const client = {
-        from: (table) => ({
-            select: () => query(table).select(),
-            upsert: async (input, { onConflict }) => {
-                const f = failed(table);
-                if (f)
-                    return f;
-                const keys = onConflict.split(',');
-                for (const row of Array.isArray(input) ? input : [input]) {
-                    const list = rows(table);
-                    const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
-                    if (i >= 0)
-                        list[i] = { ...row };
-                    else
-                        list.push({ ...row });
-                }
-                return { error: null };
-            },
-            delete: () => del(table),
-            insert: async (newRows) => {
-                const f = failed(table);
-                if (f)
-                    return f;
-                rows(table).push(...newRows.map((r) => ({ ...r })));
-                return { error: null };
-            },
-        }),
-    };
-    return {
-        client,
-        tables,
-        failWriteOnce,
-        limits,
-        reset() {
-            for (const k of Object.keys(tables)) delete tables[k];
-            failWriteOnce.clear();
-            limits.maxRows = SUPABASE_DEFAULT_MAX_ROWS;
-        },
-    };
-})();
+/** Like a Supabase project on default settings, a select returns at most 1,000 rows (audit row 37). */
+const mockCloud = require('./testing/fakePostgrest').createFakePostgrest();
 
 const USER = { id: 'user-1' };
 const SESSION = { user: USER, access_token: 't' };
@@ -127,6 +52,12 @@ async function saveThenSync(fn) {
 }
 
 const cloudMood = (date) => mockCloud.tables.mood_entries?.find((r) => r.date === date && !r.deleted_at);
+
+/** `count` consecutive local day keys from `first`. */
+function dayKeys(count, first = new Date(2016, 0, 1)) {
+    const { toLocalDayKey } = require('../../lib/utils/date');
+    return Array.from({ length: count }, (_, i) => toLocalDayKey(new Date(first.getFullYear(), first.getMonth(), first.getDate() + i)));
+}
 
 describe('sync design observations', () => {
     it('A queued mood edit reaches the outbox with the same updatedAt as the stored entry', async () => {
@@ -255,50 +186,26 @@ describe('sync design observations', () => {
     // Row 8: a habit toggled while a pull was in flight was not queued, and the pull then replaced
     // local habits with the cloud copy.
     it('row 8 a habit toggled during a pull survives the pull', async () => {
-        let release;
-        const gate = new Promise((r) => (release = r));
-        const realFrom = mockCloud.client.from;
-        mockCloud.client.from = (table) => {
-            const api = realFrom(table);
-            if (table !== 'habit_selections') return api;
-            return { ...api, select: () => ({ eq: async (k, v) => (await gate, realFrom(table).select().eq(k, v)) }) };
-        };
-        try {
-            const sync = engine.runSyncCycle(SESSION);
-            await flush();
-            await habits.toggleHabitForDate('2026-11-24', 'workout');
-            await flush();
-            release();
-            await sync;
-            expect(await habits.getHabitSelectionsForDate('2026-11-24')).toContain('workout');
-        } finally {
-            mockCloud.client.from = realFrom;
-        }
+        const release = mockCloud.holdNextRead('habit_selections');
+        const sync = engine.runSyncCycle(SESSION);
+        await flush();
+        await habits.toggleHabitForDate('2026-11-24', 'workout');
+        await flush();
+        release();
+        await sync;
+        expect(await habits.getHabitSelectionsForDate('2026-11-24')).toContain('workout');
     });
 
     it('row 8 a habit toggled during a pull also reaches the cloud', async () => {
-        let release;
-        const gate = new Promise((r) => (release = r));
-        const realFrom = mockCloud.client.from;
-        let gated = false;
-        mockCloud.client.from = (table) => {
-            const api = realFrom(table);
-            if (table !== 'habit_selections' || gated) return api;
-            gated = true;
-            return { ...api, select: () => ({ eq: async (k, v) => (await gate, realFrom(table).select().eq(k, v)) }) };
-        };
-        try {
-            const sync = engine.runSyncCycle(SESSION);
-            await flush();
-            await habits.toggleHabitForDate('2026-11-24', 'workout');
-            await flush();
-            release();
-            await sync;
-            await engine.runSyncCycle(SESSION);
-            expect(mockCloud.tables.habit_selections?.map((r) => r.date)).toContain('2026-11-24');
-        } finally {
-            mockCloud.client.from = realFrom;
-        }
+        const release = mockCloud.holdNextRead('habit_selections');
+        const sync = engine.runSyncCycle(SESSION);
+        await flush();
+        await habits.toggleHabitForDate('2026-11-24', 'workout');
+        await flush();
+        release();
+        await sync;
+        await engine.runSyncCycle(SESSION);
+        expect(mockCloud.tables.habit_selections?.map((r) => r.date)).toContain('2026-11-24');
     });
 
     it('a goal changed on the device is not replaced by the older cloud copy at the next pull', async () => {
@@ -396,6 +303,63 @@ describe('sync design observations', () => {
         await engine.runInitialCloudRestore(USER);
         expect(Object.keys(await mood.getAllEntries())).toHaveLength(2524);
     });
+
+    // Row 37 on a phone already in use. Pull replaces local habits and goals with what it read, so a
+    // read cut at 1,000 rows also removes check-offs and progress from the device at every sync.
+    it.failing('row 37 a pull keeps habit check-offs past the first 1,000 cloud rows', async () => {
+        const days = dayKeys(1200);
+        mockCloud.tables.habit_selections = days.map((date) => ({ user_id: USER.id, date, habit_id: 'workout', updated_at_ms: 1 }));
+        await habits.setAllHabitSelectionsRecord(Object.fromEntries(days.map((date) => [date, ['workout']])));
+        await engine.runSyncCycle(SESSION);
+        expect(Object.keys(await habits.getHabitSelectionsRecordSnapshot())).toHaveLength(1200);
+    });
+
+    it.failing('row 37 a pull keeps goal progress past the first 1,000 cloud rows', async () => {
+        const goals = require('../../data/storage/goalsStorage');
+        const goal = { id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1 };
+        const history = dayKeys(1200).map((date, i) => ({ id: `g1:${date}`, date, value: 1, note: '', createdAt: i + 1 }));
+        await goals.replaceGoalsForSync([{ ...goal, history }]);
+        mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: goal, updated_at_ms: 1, deleted_at: null }];
+        mockCloud.tables.goal_progress = history.map((h) => ({
+            user_id: USER.id, goal_id: 'g1', date: h.date, value: 1, note: '', created_at_ms: h.createdAt, updated_at_ms: h.createdAt,
+        }));
+        await engine.runSyncCycle(SESSION);
+        expect((await goals.getGoalById('g1')).history).toHaveLength(1200);
+    });
+
+    // Row 37 in push. It decides what to delete from the same capped read, so a check-off removed
+    // past the first 1,000 rows stays in the cloud and comes back at the next pull.
+    it.failing('row 37 a habit check-off removed past the first 1,000 cloud rows leaves the cloud', async () => {
+        const days = dayKeys(1200);
+        mockCloud.tables.habit_selections = days.map((date) => ({ user_id: USER.id, date, habit_id: 'workout', updated_at_ms: 1 }));
+        await habits.setAllHabitSelectionsRecord(Object.fromEntries(days.map((date) => [date, ['workout']])));
+        await saveThenSync(() => habits.removeHabitFromDate(days[1100], 'workout'));
+        expect(mockCloud.tables.habit_selections.some((r) => r.date === days[1100])).toBe(false);
+    });
+
+    // Gate 1 in docs/engineering/SHIP_BAR.md: a 10-year user restores in full on a new phone.
+    it.failing('gate 1 a ten-year history restores in full on a new phone', async () => {
+        const goals = require('../../data/storage/goalsStorage');
+        const tasks = require('../../data/storage/tasksStorage');
+        const days = dayKeys(3650);
+        const habitIds = ['workout', 'read_book', 'meditate'];
+        mockCloud.tables.mood_entries = days.map((date, i) => ({
+            user_id: USER.id, date, mood: 'B', note: '', created_at_ms: i + 1, updated_at_ms: i + 1, deleted_at: null,
+        }));
+        mockCloud.tables.habit_selections = days.flatMap((date) => habitIds.map((habit_id) => ({ user_id: USER.id, date, habit_id, updated_at_ms: 1 })));
+        mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }];
+        mockCloud.tables.goal_progress = days.map((date, i) => ({
+            user_id: USER.id, goal_id: 'g1', date, value: 1, note: '', created_at_ms: i + 1, updated_at_ms: i + 1,
+        }));
+        mockCloud.tables.task_day_items = days.map((date) => ({ user_id: USER.id, date, items_json: [], updated_at_ms: 1 }));
+        await engine.runInitialCloudRestore(USER);
+        expect(Object.keys(await mood.getAllEntries())).toHaveLength(3650);
+        const restoredHabits = await habits.getHabitSelectionsRecordSnapshot();
+        expect(Object.keys(restoredHabits)).toHaveLength(3650);
+        expect(Object.values(restoredHabits).every((ids) => ids.length === 3)).toBe(true);
+        expect((await goals.getGoalById('g1')).history).toHaveLength(3650);
+        expect(await tasks.getTaskDayIndexSnapshot()).toHaveLength(3650);
+    }, 60000);
 
     // D1 option B: notes stay on the device unless "Sync journal notes" is on.
     describe('D1: Sync journal notes', () => {

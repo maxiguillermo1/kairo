@@ -1,0 +1,254 @@
+/**
+ * @fileoverview In-memory Supabase (PostgREST) for sync tests. It keeps what sync depends on:
+ * - A select returns at most `limits.maxRows` rows, like a project on default settings (audit row 37).
+ * - eq, neq, in, gt, gte, lt, lte and or filters, order, limit, range and exact counts behave as
+ *   PostgREST documents them. Without an order, rows come back in insertion order, like a heap scan.
+ * - A select returns only the columns it names. An upsert merges into the row it conflicts with.
+ * Tests can hold a read open, run code right after each read, and fail the next write to a table.
+ * @module cloud/sync/testing/fakePostgrest
+ */
+export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
+
+/** PostgREST sends filter values as text, and Postgres compares them as the column's type. */
+function compare(rowValue, value) {
+    if (typeof rowValue === 'number')
+        return rowValue - Number(value);
+    const a = String(rowValue);
+    const b = String(value);
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const OPERATORS = {
+    eq: (c) => c === 0,
+    neq: (c) => c !== 0,
+    gt: (c) => c > 0,
+    gte: (c) => c >= 0,
+    lt: (c) => c < 0,
+    lte: (c) => c <= 0,
+};
+
+function condition(column, operator, value) {
+    const test = OPERATORS[operator];
+    if (!test)
+        throw new Error(`fakePostgrest: unsupported operator "${operator}"`);
+    // As in SQL, a comparison with NULL is never true.
+    return (row) => row[column] != null && test(compare(row[column], value));
+}
+
+function membership(column, values) {
+    const allowed = [...values];
+    return (row) => allowed.includes(row[column]);
+}
+
+/**
+ * Parses the argument of `.or()`, such as `a.gt."x",and(a.eq."x",b.gt."y")`, into a row test.
+ * Values may be bare or in double quotes, where a backslash escapes the next character.
+ */
+function parseLogicTree(text) {
+    let i = 0;
+    const fail = () => {
+        throw new Error(`fakePostgrest: cannot parse or filter "${text}" at ${i}`);
+    };
+    const readName = () => {
+        const start = i;
+        while (i < text.length && text[i] !== '.')
+            i += 1;
+        if (i === start || i === text.length)
+            fail();
+        i += 1;
+        return text.slice(start, i - 1);
+    };
+    const readValue = () => {
+        if (text[i] !== '"') {
+            const start = i;
+            while (i < text.length && text[i] !== ',' && text[i] !== ')')
+                i += 1;
+            return text.slice(start, i);
+        }
+        let out = '';
+        i += 1;
+        while (i < text.length && text[i] !== '"') {
+            if (text[i] === '\\')
+                i += 1;
+            out += text[i];
+            i += 1;
+        }
+        if (text[i] !== '"')
+            fail();
+        i += 1;
+        return out;
+    };
+    const list = (close) => {
+        const parts = [];
+        for (;;) {
+            parts.push(node());
+            if (text[i] === ',') {
+                i += 1;
+                continue;
+            }
+            if (close === null ? i === text.length : text[i] === close) {
+                i += close === null ? 0 : 1;
+                return parts;
+            }
+            fail();
+        }
+    };
+    const node = () => {
+        if (text.startsWith('and(', i)) {
+            i += 4;
+            const parts = list(')');
+            return (row) => parts.every((p) => p(row));
+        }
+        if (text.startsWith('or(', i)) {
+            i += 3;
+            const parts = list(')');
+            return (row) => parts.some((p) => p(row));
+        }
+        const column = readName();
+        const operator = readName();
+        return condition(column, operator, readValue());
+    };
+    const parts = list(null);
+    return (row) => parts.some((p) => p(row));
+}
+
+function project(row, columns) {
+    if (columns === undefined || columns.trim() === '*')
+        return { ...row };
+    const out = {};
+    for (const raw of columns.split(',')) {
+        const column = raw.trim();
+        if (column in row)
+            out[column] = row[column];
+    }
+    return out;
+}
+
+export function createFakePostgrest() {
+    const tables = {};
+    const limits = { maxRows: SUPABASE_DEFAULT_MAX_ROWS };
+    const failWriteOnce = new Set();
+    const reads = {};
+    const heldReads = {};
+    const readHooks = {};
+    const rows = (table) => (tables[table] ??= []);
+
+    async function read(table, compute) {
+        const hold = heldReads[table]?.shift();
+        if (hold)
+            await hold;
+        reads[table] = (reads[table] ?? 0) + 1;
+        const result = compute();
+        readHooks[table]?.(reads[table]);
+        return result;
+    }
+
+    function select(table, columns, { count } = {}) {
+        const filters = [];
+        const orders = [];
+        let offset = 0;
+        let limit = Infinity;
+        const run = () => read(table, () => {
+            const matched = rows(table).filter((row) => filters.every((f) => f(row)));
+            if (orders.length > 0) {
+                matched.sort((a, b) => {
+                    for (const [column, direction] of orders) {
+                        const c = compare(a[column], b[column]);
+                        if (c !== 0)
+                            return c * direction;
+                    }
+                    return 0;
+                });
+            }
+            const page = matched.slice(offset, offset + Math.min(limit, limits.maxRows));
+            return {
+                data: page.map((row) => project(row, columns)),
+                count: count === 'exact' ? matched.length : null,
+                error: null,
+            };
+        });
+        const query = {
+            in: (column, values) => (filters.push(membership(column, values)), query),
+            or: (text) => (filters.push(parseLogicTree(text)), query),
+            order: (column, { ascending = true } = {}) => (orders.push([column, ascending ? 1 : -1]), query),
+            limit: (n) => ((limit = n), query),
+            range: (from, to) => ((offset = from), (limit = to - from + 1), query),
+            maybeSingle: async () => ({ data: (await run()).data[0] ?? null, error: null }),
+            then: (onFulfilled, onRejected) => run().then(onFulfilled, onRejected),
+        };
+        for (const operator of Object.keys(OPERATORS))
+            query[operator] = (column, value) => (filters.push(condition(column, operator, value)), query);
+        return query;
+    }
+
+    function remove(table) {
+        const filters = [];
+        const query = {
+            eq: (column, value) => (filters.push(condition(column, 'eq', value)), query),
+            in: (column, values) => (filters.push(membership(column, values)), query),
+            then: (onFulfilled, onRejected) => {
+                tables[table] = rows(table).filter((row) => !filters.every((f) => f(row)));
+                return Promise.resolve({ error: null }).then(onFulfilled, onRejected);
+            },
+        };
+        return query;
+    }
+
+    const failed = (table) => failWriteOnce.delete(table) && { error: new Error(`write to ${table} failed`) };
+
+    const client = {
+        from: (table) => ({
+            select: (columns, options) => select(table, columns, options),
+            upsert: async (input, { onConflict }) => {
+                const failure = failed(table);
+                if (failure)
+                    return failure;
+                const keys = onConflict.split(',');
+                for (const row of Array.isArray(input) ? input : [input]) {
+                    const list = rows(table);
+                    const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
+                    if (i >= 0)
+                        list[i] = { ...list[i], ...row };
+                    else
+                        list.push({ ...row });
+                }
+                return { error: null };
+            },
+            insert: async (newRows) => {
+                const failure = failed(table);
+                if (failure)
+                    return failure;
+                rows(table).push(...newRows.map((r) => ({ ...r })));
+                return { error: null };
+            },
+            delete: () => remove(table),
+        }),
+    };
+
+    return {
+        client,
+        tables,
+        limits,
+        failWriteOnce,
+        /** Reads served so far, by table. */
+        reads,
+        /** Holds the next read of `table` open until the returned function is called. */
+        holdNextRead(table) {
+            let release;
+            (heldReads[table] ??= []).push(new Promise((resolve) => (release = resolve)));
+            return release;
+        },
+        /** Calls `fn(readNumber)` right after each read of `table` has taken its rows. */
+        afterEachRead(table, fn) {
+            readHooks[table] = fn;
+        },
+        reset() {
+            for (const store of [tables, reads, heldReads, readHooks]) {
+                for (const key of Object.keys(store))
+                    delete store[key];
+            }
+            failWriteOnce.clear();
+            limits.maxRows = SUPABASE_DEFAULT_MAX_ROWS;
+        },
+    };
+}
