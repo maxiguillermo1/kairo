@@ -10,10 +10,15 @@ jest.mock('../supabase/client', () => ({
 jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
 jest.mock('../supabase/sessionStorage', () => ({ hasPersistedAuthSession: async () => true, readPersistedAuthUserId: async () => 'user-1' }));
 
-/** Minimal PostgREST-shaped fake: select/eq/in/maybeSingle, upsert(onConflict), delete/eq/in, insert. */
+/**
+ * Minimal PostgREST-shaped fake: select/eq/in/maybeSingle, upsert(onConflict), delete/eq/in, insert.
+ * Like a Supabase project on default settings, a select returns at most 1,000 rows (audit row 37).
+ */
+const SUPABASE_DEFAULT_MAX_ROWS = 1000;
 const mockCloud = (() => {
     const tables = {};
     const failWriteOnce = new Set();
+    const limits = { maxRows: SUPABASE_DEFAULT_MAX_ROWS };
     const rows = (t) => (tables[t] ??= []);
     const matches = (filters) => (r) => filters.every(([k, v]) => (Array.isArray(v) ? v.includes(r[k]) : r[k] === v));
     function query(table) {
@@ -24,7 +29,7 @@ const mockCloud = (() => {
             eq: (k, v) => (filters.push([k, v]), q),
             in: (k, v) => (filters.push([k, [...v]]), q),
             maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
-            then: (ok, bad) => Promise.resolve({ data: run(), error: null }).then(ok, bad),
+            then: (ok, bad) => Promise.resolve({ data: run().slice(0, limits.maxRows), error: null }).then(ok, bad),
         };
         return q;
     }
@@ -74,9 +79,11 @@ const mockCloud = (() => {
         client,
         tables,
         failWriteOnce,
+        limits,
         reset() {
             for (const k of Object.keys(tables)) delete tables[k];
             failWriteOnce.clear();
+            limits.maxRows = SUPABASE_DEFAULT_MAX_ROWS;
         },
     };
 })();
@@ -370,6 +377,24 @@ describe('sync design observations', () => {
         const restored = await mood.getEntry('2026-11-14');
         expect(restored?.mood).toBe('A');
         expect(restored?.note).toBe('');
+    });
+
+    // Row 37: pull selects whole tables with no paging, and the project returns at most 1,000 rows
+    // a select, so a new phone restores only part of a long history. 2,524 daily entries is the
+    // synthetic dataset behind the audit's release measurements.
+    it.failing('row 37 a new phone restores every entry of a long history', async () => {
+        const { toLocalDayKey } = require('../../lib/utils/date');
+        mockCloud.tables.mood_entries = Array.from({ length: 2524 }, (_, i) => ({
+            user_id: USER.id,
+            date: toLocalDayKey(new Date(2020, 0, 1 + i)),
+            mood: 'B',
+            note: '',
+            created_at_ms: i + 1,
+            updated_at_ms: i + 1,
+            deleted_at: null,
+        }));
+        await engine.runInitialCloudRestore(USER);
+        expect(Object.keys(await mood.getAllEntries())).toHaveLength(2524);
     });
 
     // D1 option B: notes stay on the device unless "Sync journal notes" is on.
