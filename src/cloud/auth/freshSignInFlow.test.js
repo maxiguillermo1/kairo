@@ -1,5 +1,6 @@
 /**
- * @fileoverview Fresh sign-in cloud restore integration tests.
+ * @fileoverview Order of the first sign-in flow. Its behavior (the device and the cloud end with
+ * the union of both) is tested end to end in src/cloud/sync/syncDesign.prototype.test.js, "row 41".
  * @module cloud/auth/freshSignInFlow.test
  */
 import { runFreshSignInFlow } from './freshSignInFlow';
@@ -7,70 +8,45 @@ import { runInitialCloudRestore } from '../sync/syncEngine';
 import { pushOutboxToCloud } from '../sync/cloudPush';
 import { registerKairoCloudPullApplier } from '../../data/sync/cloudPullApplier';
 import { enqueueFullLocalSnapshotForCloud } from '../../data/sync/cloudSnapshotEnqueue';
-import { deviceHasLocalJournalData } from '../../data/sync/localJournalDataProbe';
-jest.mock('../sync/syncEngine', () => ({
-    runInitialCloudRestore: jest.fn(async () => undefined),
+import { captureLocalBeforeFirstSignIn, hasLocalData, mergeCapturedIntoLocal } from '../../data/sync/firstSignInMerge';
+jest.mock('../sync/syncEngine', () => ({ runInitialCloudRestore: jest.fn() }));
+jest.mock('../sync/cloudPush', () => ({ pushOutboxToCloud: jest.fn() }));
+jest.mock('../../data/sync/cloudPullApplier', () => ({ registerKairoCloudPullApplier: jest.fn() }));
+jest.mock('../../data/sync/cloudSnapshotEnqueue', () => ({ enqueueFullLocalSnapshotForCloud: jest.fn() }));
+jest.mock('../../data/sync/firstSignInMerge', () => ({
+    captureLocalBeforeFirstSignIn: jest.fn(),
+    hasLocalData: jest.fn(),
+    mergeCapturedIntoLocal: jest.fn(),
 }));
-jest.mock('../sync/cloudPush', () => ({
-    pushOutboxToCloud: jest.fn(async () => ({ remaining: 0 })),
-}));
-jest.mock('../../data/sync/cloudPullApplier', () => ({
-    registerKairoCloudPullApplier: jest.fn(async () => undefined),
-}));
-jest.mock('../../data/sync/cloudSnapshotEnqueue', () => ({
-    enqueueFullLocalSnapshotForCloud: jest.fn(async () => undefined),
-}));
-jest.mock('../../data/sync/localJournalDataProbe', () => ({
-    deviceHasLocalJournalData: jest.fn(),
-}));
-const session = { user: { id: 'user-reinstall' } };
+const session = { user: { id: 'user-1' } };
+const captured = { moodCount: 1 };
 describe('runFreshSignInFlow', () => {
+    let order;
     beforeEach(() => {
         jest.clearAllMocks();
+        order = [];
+        const step = (name, value) => async () => {
+            order.push(name);
+            return value;
+        };
+        registerKairoCloudPullApplier.mockImplementation(step('register'));
+        captureLocalBeforeFirstSignIn.mockImplementation(step('capture', captured));
+        runInitialCloudRestore.mockImplementation(step('restore'));
+        mergeCapturedIntoLocal.mockImplementation(step('merge'));
+        enqueueFullLocalSnapshotForCloud.mockImplementation(step('enqueue'));
+        pushOutboxToCloud.mockImplementation(step('push', { remaining: 0 }));
     });
-    it('pulls cloud before checking local data (reinstall path)', async () => {
-        const order = [];
-        registerKairoCloudPullApplier.mockImplementation(async () => {
-            order.push('registerApplier');
-        });
-        runInitialCloudRestore.mockImplementation(async () => {
-            order.push('pullRestore');
-        });
-        deviceHasLocalJournalData.mockImplementation(async () => {
-            order.push('probeLocal');
-            return false;
-        });
+    it("reads the device's data before the restore, merges it back after, then uploads", async () => {
+        hasLocalData.mockReturnValue(true);
         await runFreshSignInFlow(session);
-        expect(order).toEqual(['registerApplier', 'pullRestore', 'probeLocal']);
-        expect(enqueueFullLocalSnapshotForCloud).not.toHaveBeenCalled();
-        expect(pushOutboxToCloud).not.toHaveBeenCalled();
-    });
-    it('does not enqueue destructive snapshots when local journal is empty', async () => {
-        deviceHasLocalJournalData.mockResolvedValue(false);
-        await runFreshSignInFlow(session);
+        expect(order).toEqual(['register', 'capture', 'restore', 'merge', 'enqueue', 'push']);
+        expect(mergeCapturedIntoLocal).toHaveBeenCalledWith(captured);
         expect(runInitialCloudRestore).toHaveBeenCalledWith(session.user);
-        expect(enqueueFullLocalSnapshotForCloud).not.toHaveBeenCalled();
-        expect(pushOutboxToCloud).not.toHaveBeenCalled();
-    });
-    it('uploads local snapshot only after pull when device has journal data', async () => {
-        const order = [];
-        runInitialCloudRestore.mockImplementation(async () => {
-            order.push('pullRestore');
-        });
-        deviceHasLocalJournalData.mockImplementation(async () => {
-            order.push('probeLocal');
-            return true;
-        });
-        enqueueFullLocalSnapshotForCloud.mockImplementation(async () => {
-            order.push('enqueueSnapshot');
-        });
-        pushOutboxToCloud.mockImplementation(async () => {
-            order.push('pushOutbox');
-            return { remaining: 0 };
-        });
-        await runFreshSignInFlow(session);
-        expect(order).toEqual(['pullRestore', 'probeLocal', 'enqueueSnapshot', 'pushOutbox']);
-        expect(enqueueFullLocalSnapshotForCloud).toHaveBeenCalledTimes(1);
         expect(pushOutboxToCloud).toHaveBeenCalledWith(session.user);
+    });
+    it('uploads nothing when the device made nothing before signing in', async () => {
+        hasLocalData.mockReturnValue(false);
+        await runFreshSignInFlow(session);
+        expect(order).toEqual(['register', 'capture', 'restore']);
     });
 });

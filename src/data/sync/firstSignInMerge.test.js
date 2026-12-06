@@ -1,0 +1,55 @@
+/**
+ * @fileoverview The merge rules a first sign-in uses to keep what the device made before it (audit
+ * row 41). The whole flow is tested in src/cloud/sync/syncDesign.prototype.test.js, "row 41".
+ */
+import { hasLocalData, unionDayItems, unionGoals, unionIds, unionSelections, unionTasksRecord } from './firstSignInMerge';
+
+describe('first sign-in merge rules', () => {
+    it("adds the device's check-offs to the account's, per day", () => {
+        expect(unionSelections({ '2026-11-01': ['meditate'], '2026-11-05': ['read_book'] }, { '2026-11-05': ['workout', 'read_book'] }))
+            .toEqual({ '2026-11-01': ['meditate'], '2026-11-05': ['read_book', 'workout'] });
+    });
+
+    it("adds the device's ids after the account's, without duplicates", () => {
+        expect(unionIds(['meditate', 'workout'], ['workout', 'journaling'])).toEqual(['meditate', 'workout', 'journaling']);
+    });
+
+    it('keeps goals from both sides, and for a goal on both, its newer version with every progress day', () => {
+        const day = (date, value, createdAt) => ({ id: `${date}-${value}`, date, value, note: '', createdAt });
+        const account = [
+            { id: 'g9', title: 'Read', updatedAt: 1, history: [] },
+            { id: 'g1', title: 'Run', updatedAt: 1, history: [day('2026-11-01', 1, 1), day('2026-11-02', 1, 1)] },
+        ];
+        const device = [{ id: 'g1', title: 'Run farther', updatedAt: 2, history: [day('2026-11-02', 5, 2), day('2026-11-03', 1, 2)] }];
+        const merged = unionGoals(account, device);
+        expect(merged.map((g) => g.id).sort()).toEqual(['g1', 'g9']);
+        const g1 = merged.find((g) => g.id === 'g1');
+        expect(g1.title).toBe('Run farther');
+        expect(g1.history.map((h) => [h.date, h.value])).toEqual([['2026-11-01', 1], ['2026-11-02', 5], ['2026-11-03', 1]]);
+    });
+
+    it("keeps the account's reminders for a day and adds the device's by id", () => {
+        const item = (id) => ({ id, title: id, done: false, createdAt: 1, sortIndex: 0, reminderMinutes: null });
+        expect(unionDayItems([item('a'), item('b')], [item('b'), item('c')]).map((i) => i.id)).toEqual(['a', 'b', 'c']);
+    });
+
+    it("adds the device's reminders, lists, tags and history the account lacks, and keeps the account's on the same id", () => {
+        const account = { version: 1, tasksById: { t1: { title: 'account' } }, listsById: {}, tagsById: { x: 1 }, historyByTaskId: {} };
+        const device = { version: 1, tasksById: { t1: { title: 'device' }, t2: { title: 'device only' } }, listsById: { l: 1 }, tagsById: {}, historyByTaskId: { t2: [] } };
+        const merged = unionTasksRecord(account, device);
+        expect(merged.tasksById).toEqual({ t1: { title: 'account' }, t2: { title: 'device only' } });
+        expect(merged.listsById).toEqual({ l: 1 });
+        expect(merged.tagsById).toEqual({ x: 1 });
+        expect(merged.historyByTaskId).toEqual({ t2: [] });
+    });
+
+    it('counts a device as having data when it made anything before signing in', () => {
+        const empty = { moodCount: 0, selections: {}, goals: [], days: {}, tasksRecord: { tasksById: {} } };
+        expect(hasLocalData(empty)).toBe(false);
+        expect(hasLocalData({ ...empty, moodCount: 1 })).toBe(true);
+        expect(hasLocalData({ ...empty, selections: { '2026-11-01': ['workout'] } })).toBe(true);
+        expect(hasLocalData({ ...empty, goals: [{ id: 'g1' }] })).toBe(true);
+        expect(hasLocalData({ ...empty, days: { '2026-11-01': [{ id: 'a' }] } })).toBe(true);
+        expect(hasLocalData({ ...empty, tasksRecord: { tasksById: { t1: {} } } })).toBe(true);
+    });
+});

@@ -1,0 +1,117 @@
+/**
+ * @fileoverview A first sign-in keeps what the device made before it (audit row 41). The restore
+ * pulls the account's data first, and pull replaces habits, goals, reminder days and the reminders
+ * record with the account's copy. captureLocalBeforeFirstSignIn reads them before the pull, and
+ * mergeCapturedIntoLocal adds them back after it, so the device holds the union of both. Sync then
+ * uploads that union, which deletes nothing (audit row 40). Mood entries need none of this: pull
+ * merges them by date. Settings, the tracked-habits list and insights timing are preferences, so the
+ * account's win, except that any habit checked off here stays tracked.
+ * @module data/sync/firstSignInMerge
+ */
+import { getAllEntries } from '../storage/moodStorage';
+import { getHabitSelectionsRecordSnapshot, setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
+import { getTrackedHabitIds, setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
+import { getGoals, replaceGoalsForSync } from '../storage/goalsStorage';
+import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, replaceTaskDayShardForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
+
+/** Per date, the account's habit ids, then the device's that the account lacks. */
+export function unionSelections(account, device) {
+    const out = { ...account };
+    for (const [date, ids] of Object.entries(device)) {
+        const have = out[date] ?? [];
+        out[date] = [...have, ...ids.filter((id) => !have.includes(id))];
+    }
+    return out;
+}
+
+/** The account's ids, then the device's that it lacks. */
+export function unionIds(account, device) {
+    return [...account, ...device.filter((id) => !account.includes(id))];
+}
+
+/**
+ * Goals by id. A goal on both sides keeps its newer version, with every progress day from either
+ * side; a day on both keeps its newer entry.
+ */
+export function unionGoals(account, device) {
+    const byId = new Map(account.map((goal) => [goal.id, goal]));
+    for (const goal of device) {
+        const other = byId.get(goal.id);
+        if (!other) {
+            byId.set(goal.id, goal);
+            continue;
+        }
+        const newer = (goal.updatedAt ?? 0) > (other.updatedAt ?? 0) ? goal : other;
+        const days = new Map();
+        for (const entry of [...(other.history ?? []), ...(goal.history ?? [])]) {
+            const seen = days.get(entry.date);
+            if (!seen || (entry.createdAt ?? 0) > (seen.createdAt ?? 0))
+                days.set(entry.date, entry);
+        }
+        const history = [...days.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+        byId.set(goal.id, { ...newer, history });
+    }
+    return [...byId.values()];
+}
+
+/** A day's reminders: the account's, then the device's that it lacks, by id. */
+export function unionDayItems(account, device) {
+    const ids = new Set(account.map((item) => item.id));
+    return [...account, ...device.filter((item) => !ids.has(item.id))];
+}
+
+/** The reminders record: each map gains the device's entries the account lacks. */
+export function unionTasksRecord(account, device) {
+    const add = (a = {}, d = {}) => ({ ...d, ...a });
+    return {
+        ...account,
+        tasksById: add(account.tasksById, device.tasksById),
+        listsById: add(account.listsById, device.listsById),
+        tagsById: add(account.tagsById, device.tagsById),
+        historyByTaskId: add(account.historyByTaskId, device.historyByTaskId),
+    };
+}
+
+/** What the device holds before the first sign-in's pull can replace it. */
+export async function captureLocalBeforeFirstSignIn() {
+    const [entries, selections, goals, tasksRecord, dayIndex] = await Promise.all([
+        getAllEntries(),
+        getHabitSelectionsRecordSnapshot(),
+        getGoals(),
+        getTasksRecordSnapshot(),
+        getTaskDayIndexSnapshot(),
+    ]);
+    const days = {};
+    for (const date of dayIndex) {
+        const items = await getTasksForDate(date);
+        if (items.length > 0)
+            days[date] = items;
+    }
+    return { moodCount: Object.keys(entries).length, selections, goals, tasksRecord, days };
+}
+
+/** True when the device made anything before signing in, so there is something to upload. */
+export function hasLocalData(captured) {
+    return (captured.moodCount > 0 ||
+        Object.keys(captured.selections).length > 0 ||
+        captured.goals.length > 0 ||
+        Object.keys(captured.days).length > 0 ||
+        Object.keys(captured.tasksRecord?.tasksById ?? {}).length > 0);
+}
+
+/** Adds back what the device held before the pull. The writes queue nothing; the caller uploads. */
+export async function mergeCapturedIntoLocal(captured) {
+    const [selections, trackedIds, goals, tasksRecord] = await Promise.all([
+        getHabitSelectionsRecordSnapshot(),
+        getTrackedHabitIds(),
+        getGoals(),
+        getTasksRecordSnapshot(),
+    ]);
+    const checkedHere = [...new Set(Object.values(captured.selections).flat())];
+    await setAllHabitSelectionsRecord(unionSelections(selections, captured.selections));
+    await setTrackedHabitIdsForSync(unionIds(trackedIds, checkedHere));
+    await replaceGoalsForSync(unionGoals(goals, captured.goals));
+    await replaceTasksRecordForSync(unionTasksRecord(tasksRecord, captured.tasksRecord));
+    for (const [date, items] of Object.entries(captured.days))
+        await replaceTaskDayShardForSync(date, unionDayItems(await getTasksForDate(date), items));
+}

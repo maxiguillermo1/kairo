@@ -115,6 +115,15 @@ Push used to delete every cloud row missing from the device's snapshot. That can
 - Push deletes only those removals, and only where the cloud row's `updated_at_ms` is older than `at`, so a later change on another device wins. A deleted goal's progress goes only once the goal itself is gone.
 - Anything a device simply doesn't have stays in the cloud.
 
+### 8. A first sign-in keeps the device's data: row 41
+
+The first sign-in restores the account before it uploads, and pull replaces habits, goals, reminder days and the reminders record with the account's copy. A device that was never linked has queued nothing to protect them, so they were lost.
+
+- `runFreshSignInFlow` reads the device's data first (`captureLocalBeforeFirstSignIn` in `src/data/sync/firstSignInMerge.js`), runs the restore, then merges it back: check-offs and reminders by day, goals by id (a goal on both sides keeps its newer version and every progress day), and the reminders record by id.
+- Settings, the tracked-habits list and insights timing are preferences, so the account's win. A habit checked off on the device stays tracked.
+- The union then uploads. Snapshots carry no removals, so the upload adds and deletes nothing (§7). A device that made nothing before signing in uploads nothing.
+- Mood entries need none of this, because pull merges them by date.
+
 ## Order of work after the decisions
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.

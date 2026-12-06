@@ -481,7 +481,7 @@ describe('sync design observations', () => {
             await tasks.replaceTasksRecordForSync({ ...record, tasksById: { 'task-local': task('task-local', 'Water plants') } });
         }
 
-        it.failing('keeps what was made before signing in to an empty account', async () => {
+        it('keeps what was made before signing in to an empty account', async () => {
             const { goals } = local();
             await makeLocalHistory();
             await runFreshSignIn();
@@ -491,7 +491,7 @@ describe('sync design observations', () => {
             expect(mockCloud.tables.goals?.map((g) => g.id)).toEqual(['g1']);
         });
 
-        it.failing("merges what was made before signing in with the account's own data", async () => {
+        it("merges what was made before signing in with the account's own data", async () => {
             const { goals, tasks, tracked } = local();
             await makeLocalHistory();
             mockCloud.tables.habit_selections = [{ user_id: USER.id, date: '2026-11-01', habit_id: 'meditate', updated_at_ms: 1 }];

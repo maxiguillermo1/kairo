@@ -1,21 +1,26 @@
 /**
- * @fileoverview Fresh sign-in cloud restore orchestration (pull before snapshot upload).
+ * @fileoverview First sign-in on a device: restore the account, keep what the device made before
+ * signing in (audit row 41), then upload it.
  * @module cloud/auth/freshSignInFlow
  */
 import { runInitialCloudRestore } from '../sync/syncEngine';
 import { pushOutboxToCloud } from '../sync/cloudPush';
 import { registerKairoCloudPullApplier } from '../../data/sync/cloudPullApplier';
 import { enqueueFullLocalSnapshotForCloud } from '../../data/sync/cloudSnapshotEnqueue';
-import { deviceHasLocalJournalData } from '../../data/sync/localJournalDataProbe';
+import { captureLocalBeforeFirstSignIn, hasLocalData, mergeCapturedIntoLocal } from '../../data/sync/firstSignInMerge';
 /**
- * After SIGNED_IN: pull cloud into local cache first, then upload local journal only when
- * the device actually has data (reinstall with empty local must not push destructive snapshots).
+ * After SIGNED_IN on a device that was never linked. The restore pulls first, and pull replaces
+ * habits, goals and reminders with the account's copy, so the device's own are read before it and
+ * merged back after. Then the union uploads. Snapshots carry no removals, so the upload adds and
+ * deletes nothing (audit row 40). A device that made nothing before signing in uploads nothing.
  */
 export async function runFreshSignInFlow(session) {
     await registerKairoCloudPullApplier();
+    const captured = await captureLocalBeforeFirstSignIn();
     await runInitialCloudRestore(session.user);
-    if (await deviceHasLocalJournalData()) {
-        await enqueueFullLocalSnapshotForCloud();
-        await pushOutboxToCloud(session.user);
-    }
+    if (!hasLocalData(captured))
+        return;
+    await mergeCapturedIntoLocal(captured);
+    await enqueueFullLocalSnapshotForCloud();
+    await pushOutboxToCloud(session.user);
 }
