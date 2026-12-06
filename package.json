@@ -29,6 +29,7 @@
     "check:secrets": "node scripts/check-secrets-not-committed.mjs",
     "check:agent-docs": "node scripts/check-agent-docs.mjs",
     "check:deps": "EXPO_OFFLINE=1 npx expo install --check",
+    "measure:launch": "node scripts/release-measure/measure-launch.mjs",
     "prebuild:ios": "npx expo prebuild --platform ios --clean",
     "build:ios:production": "eas build --platform ios --profile production",
     "build:android:production": "eas build --platform android --profile production",

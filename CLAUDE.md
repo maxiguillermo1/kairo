@@ -26,6 +26,7 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
 | Agent docs still match the code | `npm run check:agent-docs` |
 | Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |
+| Cold launch to Today, 3 runs, Release build in a booted Simulator (gate 3) | `npm run measure:launch` |
 | Pre-commit gate (lint, agent docs, tests) | `npm run validate` |
 | CI gate (adds storage stress, deps, iOS and Android bundles) | `npm run validate:ci` |
 | Release gate (adds online `expo-doctor`) | `npm run validate:release` |
