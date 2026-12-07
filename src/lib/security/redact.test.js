@@ -6,7 +6,7 @@ import { redact } from './redact';
 describe('redact', () => {
     // Audit row 57. supabase-js returns a refused request's error as PostgREST's body, and Postgres puts
     // the refused row in `details`, note text included.
-    it.failing('a database error keeps its code and message, and never the row it describes', () => {
+    it('a database error keeps its code and message, and never the row it describes', () => {
         const error = {
             code: '23502',
             details: 'Failing row contains (00000000-0000-4000-8000-00000000a11a, 2026-05-01, B, I cried at work today, 1, 5, null).',

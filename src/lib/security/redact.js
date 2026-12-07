@@ -27,6 +27,9 @@ const SENSITIVE_KEYS = new Set([
     'authorization',
     'password',
     'email',
+    // A database error from supabase-js: Postgres puts the refused row, note text included, in
+    // `details` ("Failing row contains (...)"). Its code and message stay.
+    'details',
 ]);
 const IS_DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 function isPlainObject(v) {
