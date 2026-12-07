@@ -5,7 +5,7 @@
 ## Quick setup
 
 1. Create a [Supabase](https://supabase.com) project.
-2. Apply every file in `supabase/migrations/`, oldest first: `npx supabase db push --remote` from the repo folder (check first with `--dry-run`), or paste each into the SQL editor. Supabase CLI 3 pushes to the local stack unless you pass `--remote` (`npx supabase db push --help`). `20260520100000_kairo_cloud_schema.sql` is the schema. `20261207013000_mood_entries_keep_newer.sql` makes the cloud keep the newer of two phones' changes to a day (audit row 43); without it, two phones syncing at once can keep different moods. `20261207020000_habit_selections_as_changes.sql` keeps a cleared habit check-off as a tombstone and applies the same rule to check-offs (row 44). The app needs the column it adds before it can sync habits. `20261207030000_goals_keep_newer.sql` applies the rule to both goal tables and adds `deleted_at` to `goal_progress` (row 45). `20261207040000_reminder_items.sql` adds the `reminder_items` table the app now syncs reminders through, and copies in any reminders in `task_day_items` (row 46). `20261207050000_setting_items.sql` adds the `setting_items` table the app now syncs settings through, one row per setting, and copies in the settings in `app_settings` without the device-only switches (row 50). `20261207060000_changed_xid_cursor.sql` stamps every synced row with the transaction that last wrote it and adds the `sync_watermark()` function, so a sync downloads only what changed (gate 8). The app reads everything, as before, until it is applied. `20261207070000_mood_note_time.sql` gives each day's note its own time (`note_at_ms`), keeps the newer grade and the newer note of a day apart, and adds `remove_journal_notes()`, which turning Sync journal notes off calls (audit rows 51 to 53, `docs/DECISIONS.md` § 20). The app reads `note_at_ms`, so apply it before running a build from this commit on.
+2. Apply every file in `supabase/migrations/`, oldest first: `npx supabase db push --remote` from the repo folder (check first with `--dry-run`), or paste each into the SQL editor. Supabase CLI 3 pushes to the local stack unless you pass `--remote` (`npx supabase db push --help`). `20260520100000_kairo_cloud_schema.sql` is the schema. `20261207013000_mood_entries_keep_newer.sql` makes the cloud keep the newer of two phones' changes to a day (audit row 43); without it, two phones syncing at once can keep different moods. `20261207020000_habit_selections_as_changes.sql` keeps a cleared habit check-off as a tombstone and applies the same rule to check-offs (row 44). The app needs the column it adds before it can sync habits. `20261207030000_goals_keep_newer.sql` applies the rule to both goal tables and adds `deleted_at` to `goal_progress` (row 45). `20261207040000_reminder_items.sql` adds the `reminder_items` table the app now syncs reminders through, and copies in any reminders in `task_day_items` (row 46). `20261207050000_setting_items.sql` adds the `setting_items` table the app now syncs settings through, one row per setting, and copies in the settings in `app_settings` without the device-only switches (row 50). `20261207060000_changed_xid_cursor.sql` stamps every synced row with the transaction that last wrote it and adds the `sync_watermark()` function, so a sync downloads only what changed (gate 8). The app reads everything, as before, until it is applied. `20261207070000_mood_note_time.sql` gives each day's note its own time (`note_at_ms`), keeps the newer grade and the newer note of a day apart, and adds `remove_journal_notes()`, which turning Sync journal notes off calls (audit rows 51 to 53, `docs/DECISIONS.md` § 20). The app reads `note_at_ms`, so apply it before running a build from this commit on. `20261207080000_delete_own_account_signed_in_only.sql` revokes `delete_own_account()` from signed-out clients (audit row 55). Supabase grants every new function in `public` to `anon`, and the earlier revoke from `PUBLIC` left that grant in place.
 3. Enable Auth providers in Supabase Dashboard → Authentication → Providers:
    - **Email** (password)
    - **Apple** (iOS — configure Services ID + redirect `kairo://auth/callback`)
@@ -70,7 +70,7 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 | `tasks_records` + `task_day_items` | Reminders metadata + day shards |
 | `insights_reflection_timing` | Insight cooldown bookkeeping |
 
-**RLS:** every table uses `auth.uid() = user_id` policies — users cannot read or write other accounts’ data.
+**RLS:** every table uses `auth.uid() = user_id` policies — users cannot read or write other accounts’ data. Row-level security doesn't apply to functions, so each function revokes execute from `anon` itself. `npm run check:rls` checks both on every table and function, and proves it with planted holes (`docs/TESTING.md`).
 
 ## Auth flows
 
@@ -115,7 +115,7 @@ The sync link (`kairo.sync.link`, `src/cloud/sync/syncLink.js`) records whether 
 
 ### Delete account
 
-- RPC `delete_own_account()` removes `auth.users` row (cascade deletes all user tables).
+- RPC `delete_own_account()` removes `auth.users` row (cascade deletes all user tables). Only a signed-in user can call it (`20261207080000`).
 
 ## Privacy & security
 
