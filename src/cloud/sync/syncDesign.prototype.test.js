@@ -301,6 +301,25 @@ describe('sync design observations', () => {
         expect(restored?.note).toBe('');
     });
 
+    // Row 39: pull read local entries, merged, and wrote the merge back. A save landing between the
+    // read and the write was replaced by its older value until the next sync.
+    it.failing('row 39 an edit saved while a pull merges stays on the device', async () => {
+        mockCloud.tables.mood_entries = [
+            { user_id: USER.id, date: '2026-11-20', mood: 'B', note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
+        ];
+        await engine.runSyncCycle(SESSION);
+        let save;
+        const merge = require('./moodMerge');
+        const realMerge = merge.mergeMoodEntries;
+        jest.spyOn(merge, 'mergeMoodEntries').mockImplementationOnce((...args) => {
+            save = mood.upsertEntry({ date: '2026-11-20', mood: 'A', note: '' });
+            return realMerge(...args);
+        });
+        await engine.runSyncCycle(SESSION);
+        await save;
+        expect((await mood.getEntry('2026-11-20')).mood).toBe('A');
+    });
+
     // Row 37: a Supabase project returns at most 1,000 rows a select, and pull read whole tables
     // without paging, so a new phone restored only part of a long history. 2,524 daily entries is
     // the synthetic dataset behind the audit's release measurements. Reads now page (cloudRead.js).
