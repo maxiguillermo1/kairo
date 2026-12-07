@@ -1,5 +1,7 @@
 // ESLint v9+ flat config — JavaScript + React Native (post TypeScript migration).
 
+const js = require('@eslint/js');
+const globals = require('globals');
 const reactHooks = require('eslint-plugin-react-hooks');
 const pressableHasName = require('./scripts/eslint/pressableHasName.cjs');
 
@@ -30,6 +32,16 @@ const NO_BARE_CLOUD_SELECT = {
   message:
     'Read Supabase tables with selectAllRows or selectUserRow from src/cloud/sync/cloudRead.js. A bare select returns at most 1,000 rows (the project max_rows) and drops the rest without an error (audit row 37).',
 };
+/**
+ * What React Native gives app code at runtime. There is no DOM, so `window`, `document` and
+ * `localStorage` stay undefined and fail lint.
+ */
+const REACT_NATIVE_GLOBALS = Object.fromEntries([
+  '__DEV__', 'console', 'process', 'require', 'global',
+  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate',
+  'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',
+  'fetch', 'URL', 'URLSearchParams', 'AbortController', 'TextEncoder', 'TextDecoder',
+].map((name) => [name, 'readonly']));
 /** @type {import('eslint').Linter.FlatConfig[]} */
 module.exports = [
   {
@@ -40,7 +52,22 @@ module.exports = [
       'dist/**',
       'build/**',
       '.expo/**',
+      '.tmp-expo-export/**',
     ],
+  },
+  // ESLint's recommended rules on every file, with each folder's runtime globals: an undefined name,
+  // unreachable code or an empty block fails lint. A constant removed in 607815c left Google sign-in
+  // throwing a ReferenceError that every test mocked away (audit row 68).
+  js.configs.recommended,
+  { files: ['src/**/*.{js,jsx}', 'App.js'], languageOptions: { globals: REACT_NATIVE_GLOBALS } },
+  {
+    files: ['scripts/**/*.{js,mjs,cjs}', '.claude/**/*.{js,mjs,cjs}', '*.{js,cjs,mjs}'],
+    ignores: ['App.js'],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['**/*.test.{js,jsx}', 'jest.setup.js', 'src/qa/**/*.{js,jsx}', 'src/**/testing/**/*.{js,jsx}'],
+    languageOptions: { globals: { ...globals.jest, ...globals.node } },
   },
   {
     files: ['**/*.{js,jsx}'],

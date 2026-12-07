@@ -44,14 +44,19 @@ export function usePerfScreen(screenName, opts) {
         });
         return () => {
             // React Navigation returns an unsubscribe function.
+            // An unsubscribe that throws leaves nothing to clean up, and must not stop the other.
             try {
                 typeof unsubStart === 'function' && unsubStart();
             }
-            catch { }
+            catch {
+                // See above.
+            }
             try {
                 typeof unsubEnd === 'function' && unsubEnd();
             }
-            catch { }
+            catch {
+                // See above.
+            }
         };
     }, [navigation, screenName]);
     useFocusEffect(useCallback(() => {

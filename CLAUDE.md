@@ -69,6 +69,7 @@ A Linux or cloud session cannot build or run iOS. There, the strongest evidence 
 
 A PostToolUse hook (`.claude/hooks/lint-edited-file.mjs`) lints every JS file you edit and reports errors back to you.
 
+- ESLint's recommended rules run on every file, with that folder's runtime globals: React Native for `src` (no DOM), Node for scripts and configs, Jest and Node for tests. An undefined name or unreachable code fails lint (audit row 68).
 - UI code never imports AsyncStorage, `src/data/*` or `src/lib/*`. Use `src/storage` and `src/utils`.
 - Sync reads Supabase tables only through `src/cloud/sync/cloudRead.js`. A bare `.from(...).select(...)` returns at most 1,000 rows and drops the rest without an error.
 - No `console.*` in UI code. Use `logger` from `src/security` with metadata only. Never log note text or settings blobs.

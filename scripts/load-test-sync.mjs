@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MULTI_ROW_TABLES, SINGLE_ROW_TABLES } from '../src/cloud/sync/cloudTables.js';
-import { localDatabaseUrl, policySql, psqlOrThrow, quote } from './lib/localDatabase.mjs';
+import { localDatabaseUrl, policySql, psqlOrThrow } from './lib/localDatabase.mjs';
 
 const url = localDatabaseUrl();
 const option = (name, fallback) => {

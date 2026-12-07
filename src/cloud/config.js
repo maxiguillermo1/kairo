@@ -30,6 +30,9 @@ export function getSupabaseAuthStorageKey() {
         return 'kairo.supabase.auth.session';
     }
 }
+/** The app's URL scheme, as `scheme` in app.config.js declares it (`config.test.js` checks they match). */
+const AUTH_REDIRECT_SCHEME = 'kairo';
+/** Where Supabase sends the browser back after Google, or Apple off iOS, signs the person in. */
 export function getAuthRedirectUri() {
-    return `${KAIRO_AUTH_REDIRECT_SCHEME}://auth/callback`;
+    return `${AUTH_REDIRECT_SCHEME}://auth/callback`;
 }

@@ -202,7 +202,9 @@ function tryInstallLongTaskObserver() {
                 try {
                     obs.disconnect?.();
                 }
-                catch { }
+                catch {
+                    // The observer never started, so there is nothing to disconnect.
+                }
                 longTaskObserverInstalled = false;
                 return;
             }
