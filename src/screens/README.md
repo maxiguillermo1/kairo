@@ -18,7 +18,7 @@ Full-screen UI: layout, navigation wiring, **`useFocusEffect`** data loads where
 | **`calendar/screens/CalendarView.tsx`** | Year pager (**`FlatList`** horizontal paging); opens month timeline. |
 | **`calendar/screens/CalendarScreen.tsx`** | Month timeline (**Animated FlashList**, **`CalendarTimelineMonth`** rows); **`useMoodCalendarSnapshotLoad`** on focus; day tap modal; **`useTodayKey`**. |
 | **`settings/screens/SettingsScreen.tsx`** | Modal: stats, **Appearance** segmented capsule (**LiquidGlass**), calendar style toggle, **Extensions** (Habits, Goals, **Reminders**), destructive clear. |
-| **`reminders/screens/TodoScreen.tsx`** | **Reminders** for one **`YYYY-MM-DD`**: `useDayTodos`, swipe/delete, drag reorder (**`react-native-draggable-flatlist`**), time presets (**`TodoReminderPicker`**). |
+| **`reminders/screens/TodoScreen.tsx`** | **Reminders** for one **`YYYY-MM-DD`**: `useDayTodos`, swipe/delete, drag reorder (**`react-native-reorderable-list`**), time presets (**`TodoReminderPicker`**). |
 | **`habits/screens/HabitsScreen.tsx`** / **`goals/screens/GoalsScreen.tsx`** | Full-screen flows opened from Settings or extension rows (pass **`date`** when coming from a day host). |
 
 ### Hot paths (perf-sensitive)

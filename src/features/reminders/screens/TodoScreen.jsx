@@ -8,7 +8,10 @@ import { View, Text, StyleSheet, TextInput, KeyboardAvoidingView, Platform, Aler
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatlist';
+import { Gesture } from 'react-native-gesture-handler';
+import { useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import ReorderableList, { reorderItems, useIsActive, useReorderableDrag } from 'react-native-reorderable-list';
 import { ScreenHeader, TodoTaskRow, TodoReminderPicker, screenHeaderPrimaryTabPaddingX } from '@/components';
 import { countOpenWithReminder, dayTodoProgressLabel, formatDateForDisplay, getRelativeDayLabel, partitionDayTodos, coerceLocalDayKeyOrToday, } from '@/utils';
 import { borderRadius, spacing, typography, useAppTheme } from '@/theme';
@@ -18,6 +21,18 @@ import { useDayTodos } from '@/hooks';
 import { haptics } from '@/system/haptics';
 import { DAY_TODO_MAX_ITEMS_PER_DAY, MAX_DAY_TODO_TITLE_LEN } from '@/types';
 const CONTENT_GUTTER = screenHeaderPrimaryTabPaddingX;
+/** A dragged row lifts on the spring react-native-draggable-flatlist's ScaleDecorator used. */
+const DRAG_LIFT = 1.02;
+const DRAG_LIFT_SPRING = { damping: 20, mass: 0.1, stiffness: 100 };
+/** An open reminder in the list. The list's hooks give it a drag to start and say whether it is the row being dragged. */
+function OpenReminderRow(props) {
+    const drag = useReorderableDrag();
+    const isDragging = useIsActive();
+    return _jsx(TodoTaskRow, { ...props, drag, isDragging });
+}
+function hapticOnDragStart() {
+    haptics.sheet();
+}
 export default function TodoScreen() {
     usePerfScreen('Todo');
     const navigation = useNavigation();
@@ -212,10 +227,25 @@ export default function TodoScreen() {
             },
         ]);
     }, [clearCompleted, day, done.length]);
-    const onDragEnd = useCallback(async ({ data }) => {
-        await reorderOpen(data.map((x) => x.id));
+    const onReorder = useCallback(async ({ from, to }) => {
+        await reorderOpen(reorderItems(open, from, to).map((x) => x.id));
         haptics.success();
-    }, [reorderOpen]);
+    }, [open, reorderOpen]);
+    const dragLift = useSharedValue(1);
+    const cellAnimations = useMemo(() => ({ opacity: 1, transform: [{ scale: dragLift }] }), [dragLift]);
+    const reduceMotion = a11y.reduceMotion;
+    // The list calls these two on the UI thread, so they are worklets and reach JS through scheduleOnRN.
+    const onDragStart = useCallback(() => {
+        'worklet';
+        dragLift.value = withSpring(reduceMotion ? 1 : DRAG_LIFT, DRAG_LIFT_SPRING);
+        scheduleOnRN(hapticOnDragStart);
+    }, [dragLift, reduceMotion]);
+    const onDragEnd = useCallback(() => {
+        'worklet';
+        dragLift.value = 1;
+    }, [dragLift]);
+    // A drag moves a row only after 14 points of vertical travel, so a sideways swipe stays the row's.
+    const dragPan = useMemo(() => Gesture.Pan().activeOffsetY([-14, 14]), []);
     const onEditReminder = useCallback((id) => {
         haptics.select();
         setReminderPickerId(id);
@@ -229,7 +259,7 @@ export default function TodoScreen() {
     }), [done.length, items, open.length, showCompleted]);
     const keyboardAvoidingStyle = useMemo(() => ({ flex: 1 }), []);
     const dragListContainerStyle = useMemo(() => ({ flex: 1, backgroundColor: s.background }), [s.background]);
-    const renderOpenItem = useCallback(({ item, getIndex, drag, isActive }) => (_jsx(ScaleDecorator, { activeScale: a11y.reduceMotion ? 1 : 1.02, children: _jsx(TodoTaskRow, { item: item, dayKey: day, showSeparator: (getIndex() ?? 0) > 0, drag: drag, isDragging: isActive, onEditReminder: onEditReminder, onToggle: (id, next) => void toggleDone(id, next), onDelete: (id) => void remove(id) }) })), [a11y.reduceMotion, day, onEditReminder, remove, toggleDone]);
+    const renderOpenItem = useCallback(({ item, index }) => (_jsx(OpenReminderRow, { item: item, dayKey: day, showSeparator: index > 0, onEditReminder: onEditReminder, onToggle: (id, next) => void toggleDone(id, next), onDelete: (id) => void remove(id) })), [day, onEditReminder, remove, toggleDone]);
     const ListHeader = useCallback(() => (_jsxs(View, { children: [_jsxs(View, { style: styles.hero, children: [_jsx(Text, { style: styles.datePrimary, maxFontSizeMultiplier: 1.3, children: formatDateForDisplay(day) }), _jsxs(Text, { style: styles.dateSecondary, maxFontSizeMultiplier: 1.34, children: [getRelativeDayLabel(day), " \u00B7 gentle nudges for this day only (no push alerts yet)"] }), progressLabel ? (_jsx(Text, { style: styles.progressMuted, accessibilityRole: "text", maxFontSizeMultiplier: 1.28, children: progressLabel })) : null, timedCount > 0 ? (_jsxs(Text, { style: styles.progressMuted, accessibilityRole: "text", maxFontSizeMultiplier: 1.28, children: [timedCount, " with a time \u00B7 tap the clock on a row to change"] })) : null] }), _jsx(Text, { style: styles.sectionLabel, accessibilityRole: "header", allowFontScaling: true, maxFontSizeMultiplier: 1.28, children: "Open reminders" }), open.length > 0 ? (_jsx(Text, { style: styles.dragHint, allowFontScaling: true, maxFontSizeMultiplier: 1.3, children: "Hold the reorder grip to drag. Swipe left to delete. Tap the clock to set a time-of-day nudge." })) : null, open.length === 0 ? (_jsxs(View, { style: [styles.card, styles.emptyCard], children: [_jsx(Text, { style: styles.emptyTitle, maxFontSizeMultiplier: 1.28, children: loaded ? (done.length > 0 ? 'All caught up' : 'Nothing here yet') : '…' }), _jsx(Text, { style: styles.emptyBody, maxFontSizeMultiplier: 1.32, children: loaded
                             ? done.length > 0
                                 ? 'Everything for today is checked off. Finished reminders stay below—expand the section when you need them.'
@@ -244,7 +274,7 @@ export default function TodoScreen() {
             navigation.goBack();
         }, accessibilityRole: "button", accessibilityLabel: "Back", hitSlop: { top: 12, bottom: 12, right: 12, left: 12 }, style: ({ pressed }) => ({ opacity: pressed ? 0.55 : 1 }), children: _jsx(Ionicons, { name: "chevron-back", size: 24, color: s.blue, accessibilityElementsHidden: true, importantForAccessibility: "no" }) }));
     const composerBottomPad = Math.max(insets.bottom, spacing[3]);
-    return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top'], children: [_jsx(ScreenHeader, { title: "Reminders", showSettings: false, leftAccessory: back, titleVisualSize: "compact", contentPaddingHorizontal: CONTENT_GUTTER }), _jsxs(KeyboardAvoidingView, { style: keyboardAvoidingStyle, behavior: Platform.OS === 'ios' ? 'padding' : 'height', keyboardVerticalOffset: 0, children: [_jsx(DraggableFlatList, { data: open, keyExtractor: (it) => it.id, renderItem: renderOpenItem, onDragBegin: () => haptics.sheet(), onDragEnd: onDragEnd, activationDistance: 14, extraData: listExtraData, containerStyle: dragListContainerStyle, contentContainerStyle: styles.scrollContent, ListHeaderComponent: ListHeader, ListFooterComponent: ListFooter, keyboardDismissMode: "interactive", keyboardShouldPersistTaps: "handled", showsVerticalScrollIndicator: false, refreshControl: _jsx(RefreshControl, { refreshing: refreshing, onRefresh: onRefresh, tintColor: s.tertiaryLabel }) }), _jsxs(View, { style: [styles.composerBand, { paddingBottom: composerBottomPad }], children: [_jsxs(View, { style: styles.addRow, children: [_jsx(Ionicons, { name: "add-circle", size: 24, color: s.blue, style: styles.addIcon, accessibilityElementsHidden: true, importantForAccessibility: "no" }), _jsx(TextInput, { value: draft, onChangeText: setDraft, placeholder: atItemCap ? 'List full' : 'New reminder…', placeholderTextColor: s.tertiaryLabel, style: styles.addInput, maxFontSizeMultiplier: 1.34, maxLength: MAX_DAY_TODO_TITLE_LEN, editable: !busy && !atItemCap, accessibilityLabel: "New reminder", accessibilityHint: `Adds a reminder for ${formatDateForDisplay(day)}`, returnKeyType: "done", blurOnSubmit: false, onSubmitEditing: () => void commitAdd() })] }), loaded ? (_jsx(Text, { style: styles.capHint, maxFontSizeMultiplier: 1.28, children: atItemCap
+    return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top'], children: [_jsx(ScreenHeader, { title: "Reminders", showSettings: false, leftAccessory: back, titleVisualSize: "compact", contentPaddingHorizontal: CONTENT_GUTTER }), _jsxs(KeyboardAvoidingView, { style: keyboardAvoidingStyle, behavior: Platform.OS === 'ios' ? 'padding' : 'height', keyboardVerticalOffset: 0, children: [_jsx(ReorderableList, { data: open, keyExtractor: (it) => it.id, renderItem: renderOpenItem, onReorder: onReorder, onDragStart: onDragStart, onDragEnd: onDragEnd, panGesture: dragPan, cellAnimations: cellAnimations, shouldUpdateActiveItem: true, extraData: listExtraData, style: dragListContainerStyle, contentContainerStyle: styles.scrollContent, ListHeaderComponent: ListHeader, ListFooterComponent: ListFooter, keyboardDismissMode: "interactive", keyboardShouldPersistTaps: "handled", showsVerticalScrollIndicator: false, refreshControl: _jsx(RefreshControl, { refreshing: refreshing, onRefresh: onRefresh, tintColor: s.tertiaryLabel }) }), _jsxs(View, { style: [styles.composerBand, { paddingBottom: composerBottomPad }], children: [_jsxs(View, { style: styles.addRow, children: [_jsx(Ionicons, { name: "add-circle", size: 24, color: s.blue, style: styles.addIcon, accessibilityElementsHidden: true, importantForAccessibility: "no" }), _jsx(TextInput, { value: draft, onChangeText: setDraft, placeholder: atItemCap ? 'List full' : 'New reminder…', placeholderTextColor: s.tertiaryLabel, style: styles.addInput, maxFontSizeMultiplier: 1.34, maxLength: MAX_DAY_TODO_TITLE_LEN, editable: !busy && !atItemCap, accessibilityLabel: "New reminder", accessibilityHint: `Adds a reminder for ${formatDateForDisplay(day)}`, returnKeyType: "done", blurOnSubmit: false, onSubmitEditing: () => void commitAdd() })] }), loaded ? (_jsx(Text, { style: styles.capHint, maxFontSizeMultiplier: 1.28, children: atItemCap
                                     ? `${DAY_TODO_MAX_ITEMS_PER_DAY} reminders max per day`
                                     : `Up to ${MAX_DAY_TODO_TITLE_LEN} characters · in-app times only (no notification yet)` })) : null] })] }), _jsx(TodoReminderPicker, { visible: reminderPickerId != null, selectedMinutes: reminderPickerId ? (items.find((x) => x.id === reminderPickerId)?.reminderMinutes ?? null) : null, onRequestClose: () => setReminderPickerId(null), onSelect: (m) => {
                     if (reminderPickerId)
