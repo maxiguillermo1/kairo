@@ -91,6 +91,26 @@ function createDevice(name, { notesOn, signedIn = true }) {
                 await syncLink.setSyncLink({ state: 'linked', userId: USER.id });
                 await runFreshSignInFlow(SESSION);
             },
+            /** A rejected refresh (password change, revoked session): AuthContext keeps the data and outbox, and the phone waits. */
+            revoke: async () => {
+                const link = await syncLink.loadSyncLink();
+                const next = syncLink.linkAfterSessionLost(link, false);
+                if (next === link)
+                    return;
+                mockSignedIn.delete(name);
+                authCache.clearCachedAuthSession();
+                engine.pauseSync();
+                await syncLink.setSyncLink(next);
+            },
+            /** The same person signs in on a waiting phone: AuthContext links it again and resumes sync. */
+            signInAgain: async () => {
+                if (syncLink.peekSyncLink()?.state !== 'needs_sign_in')
+                    return;
+                mockSignedIn.add(name);
+                authCache.setCachedAuthSession(SESSION);
+                await syncLink.setSyncLink({ state: 'linked', userId: USER.id });
+                await engine.runSyncCycle(SESSION);
+            },
             /** What the app does when this phone's person signs out (AuthContext.signOutUser, then wipeDevice). */
             signOut: async () => {
                 await syncLink.setSyncLink({ state: 'signing_out', userId: USER.id });
@@ -130,6 +150,9 @@ async function sync(device) {
 async function syncUntilQuiet(phones) {
     mockCloud.failReadOnce.clear();
     mockCloud.failWriteOnce.clear();
+    // A phone still waiting for its person to sign in again gets signed in first (row 33).
+    for (const name of ['A', 'B'])
+        await phones[name].signInAgain();
     for (const name of ['A', 'B', 'A', 'B'])
         await sync(phones[name]);
 }
@@ -362,6 +385,40 @@ function applyFault(c) {
     (c.kind === 'read' ? mockCloud.failReadOnce : mockCloud.failWriteOnce).add(c.table);
     return true;
 }
+/**
+ * Account events, which each property mixes in (row 33). A revoked login: the phone keeps its data and
+ * outbox and waits, and its person signs in again after `waitFor` of their later actions (or at the
+ * end). Signing out and back in, which the person does only once Account says every change is
+ * uploaded. None of them changes how any record should end.
+ */
+const account = fc.oneof(
+    fc.record({ type: fc.constant('revoke'), device, waitFor: fc.nat(5) }),
+    fc.record({ type: fc.constant('signOutAndIn'), device }),
+);
+async function applyAccount(c) {
+    for (const waiting of [phones.A, phones.B]) {
+        if (waiting.signInAfter === 0)
+            await waiting.signInAgain();
+        if (waiting.signInAfter >= 0)
+            waiting.signInAfter -= 1;
+    }
+    const phone = phones[c.device];
+    if (c.type === 'revoke') {
+        await phone.revoke();
+        phone.signInAfter = c.waitFor;
+    }
+    else if (c.type !== 'signOutAndIn')
+        return false;
+    else if ((await phone.outbox.peekOutbox()).length === 0) {
+        tick();
+        await phone.signOut();
+        tick();
+        // A restore that fails partway is logged by AuthContext, and the next sync pulls the rest.
+        await phone.signIn().catch(() => undefined);
+    }
+    await settle();
+    return true;
+}
 const mood = fc.constantFrom(...GRADES);
 const note = fc.constantFrom(...NOTES);
 /**
@@ -371,6 +428,7 @@ const note = fc.constantFrom(...NOTES);
  */
 const command = fc.oneof(
     fault,
+    account,
     fc.record({ type: fc.constant('save'), device, date, mood, note }),
     fc.record({ type: fc.constant('delete'), device, date }),
     fc.record({ type: fc.constant('sync'), device }),
@@ -393,7 +451,7 @@ async function scheduled(s, work) {
 async function runCommands(commands, s) {
     const writes = [];
     for (const c of commands) {
-        if (applyFault(c))
+        if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
@@ -496,6 +554,7 @@ const habit = fc.constantFrom(...HABITS);
 /** Checking a habit off or clearing it, the same with syncs, and a toggle made during a sync. */
 const habitCommand = fc.oneof(
     fault,
+    account,
     fc.record({ type: fc.constant('toggle'), device, date, habit }),
     fc.record({ type: fc.constant('sync'), device }),
     fc.record({ type: fc.constant('toggleWhileSyncing'), device, date, habit }),
@@ -522,7 +581,7 @@ const cloudCheckOffs = () => (mockCloud.tables.habit_selections ?? [])
 async function runHabitCommands(commands, s) {
     const toggles = [];
     for (const c of commands) {
-        if (applyFault(c))
+        if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
@@ -601,6 +660,7 @@ const goalId = fc.constantFrom(...GOAL_IDS);
  */
 const goalCommand = fc.oneof(
     fault,
+    account,
     fc.record({ type: fc.constant('name'), device, goalId, title: fc.constantFrom('Run', 'Run 5k', 'Read') }),
     fc.record({ type: fc.constant('log'), device, goalId, date, value: fc.constantFrom(1, 2, 3) }),
     fc.record({ type: fc.constant('deleteGoal'), device, goalId }),
@@ -657,7 +717,7 @@ async function runGoalCommands(commands, s) {
     const events = [];
     const created = new Set();
     for (const c of commands) {
-        if (applyFault(c))
+        if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
@@ -749,6 +809,7 @@ describe('two phones, one account: goals', () => {
 /** Adding a reminder, marking the k-th one done or not, deleting it, adding during a sync, and syncs. */
 const reminderCommand = fc.oneof(
     fault,
+    account,
     fc.record({ type: fc.constant('add'), device, date }),
     fc.record({ type: fc.constant('toggleDone'), device, date, k: fc.nat(3) }),
     fc.record({ type: fc.constant('deleteReminder'), device, date, k: fc.nat(3) }),
@@ -786,7 +847,7 @@ async function runReminderCommands(commands, s) {
     const events = [];
     let n = 0;
     for (const c of commands) {
-        if (applyFault(c))
+        if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
