@@ -486,7 +486,7 @@ describe('sync design observations', () => {
     // Each day goes up twice: queued by the sign-in, then once more by the row 34 requeue on the next
     // sync. A pass sends 500 days to a request, rows with the note columns (empty notes) apart from
     // rows without them (note text stays on the phone while note sync is off).
-    it.failing('gate 8 a first sign-in uploads a ten-year history in a few dozen requests', async () => {
+    it('gate 8 a first sign-in uploads a ten-year history in a few dozen requests', async () => {
         const days = dayKeys(3650);
         await mood.setAllEntries(Object.fromEntries(days.map((date, i) => [date, { date, mood: 'B', note: i % 3 ? '' : 'words', createdAt: i + 1, updatedAt: i + 1 }])));
         let requests = 0;

@@ -145,7 +145,7 @@ describe('pushOutboxToCloud', () => {
         const setOn = (on) => notePolicy.registerJournalNotePolicy(async () => on);
         afterEach(() => notePolicy.registerJournalNotePolicy(null));
         const queue = (note, noteAt) => enqueueSyncOperationsBatch([{ kind: 'mood_upsert', entry: { date: '2026-05-01', mood: 'A', note, createdAt: 1, updatedAt: 5, noteAt } }]);
-        const sent = () => mockUpsert.mock.calls.map(([row]) => row);
+        const sent = () => mockUpsert.mock.calls.flatMap(([rows]) => rows);
         it('with note sync on, a note uploads with the time it last changed', async () => {
             setOn(true);
             await queue('mine', 3);
@@ -174,6 +174,37 @@ describe('pushOutboxToCloud', () => {
             await pushOutboxToCloud({ id: 'user-1' });
             expect(mockRpc.mock.calls).toEqual([['remove_journal_notes']]);
             expect(await peekOutbox()).toEqual([]);
+        });
+    });
+    // Gate 8: a first sign-in queues every day a phone holds, and one request each was 3,650 for ten years.
+    describe('mood days in batches', () => {
+        const { toLocalDayKey } = require('../../lib/utils/date');
+        const day = (i) => toLocalDayKey(new Date(2020, 0, 1 + i));
+        /** 600 days: every other one with note text, the rest with an empty note, and one delete. */
+        const queueDays = () => enqueueSyncOperationsBatch([
+            ...Array.from({ length: 599 }, (_, i) => ({ kind: 'mood_upsert', entry: { date: day(i), mood: 'B', note: i % 2 ? 'words' : '', createdAt: 1, updatedAt: i + 1 } })),
+            { kind: 'mood_delete', date: day(599), deletedAt: 700 },
+        ]);
+        const requests = () => mockUpsert.mock.calls.map(([rows]) => rows);
+        const columns = (row) => Object.keys(row).sort().join(',');
+        it('go 500 days to a request, rows with and without the note columns apart, and no note text while note sync is off', async () => {
+            await queueDays();
+            await pushOutboxToCloud({ id: 'user-1' });
+            const sent = requests();
+            expect(sent.every((rows) => Array.isArray(rows) && rows.every((row) => columns(row) === columns(rows[0])))).toBe(true);
+            expect(sent.map((rows) => rows.length).sort((a, b) => a - b)).toEqual([49, 51, 250, 250]);
+            expect(sent.flat().map((row) => row.date).sort()).toEqual(Array.from({ length: 600 }, (_, i) => day(i)).sort());
+            expect(sent.flat().some((row) => row.note)).toBe(false);
+            expect(sent.flat().find((row) => row.date === day(599))).toMatchObject({ deleted_at: new Date(700).toISOString(), note_at_ms: 700 });
+            expect(await peekOutbox()).toEqual([]);
+        });
+        it('a request that fails keeps its days queued, and the others still go', async () => {
+            await queueDays();
+            mockUpsert.mockResolvedValueOnce({ error: { message: 'network down' } });
+            const result = await pushOutboxToCloud({ id: 'user-1' });
+            const [failed] = requests();
+            expect(result.remaining).toBe(failed.length);
+            expect((await peekOutbox()).map((op) => op.entry?.date ?? op.date).sort()).toEqual(failed.map((row) => row.date).sort());
         });
     });
     it('retains failed ops in outbox', async () => {

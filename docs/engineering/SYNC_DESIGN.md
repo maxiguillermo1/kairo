@@ -208,6 +208,16 @@ A day had one time, `updatedAt`, for its grade and its note together. But the tw
 - **What the properties check.** The two-phone property "with note sync turned on and off from either phone" checks that a note leaves a phone only while its switch reads on, and that once note sync is on and the phones settle, every day ends as its writes left it: the grade of its last save and the note of its last save that changed the note. Each save in the property opens its editor first, and a save made during a sync opens it before the sync starts. The settings property checks that both phones end with the last note choice and that the cloud holds no note once it is off. `npm run test:supabase-local` runs the database rule and the removal against real Postgres.
 - **Privacy review** (CLAUDE.md: no new network call without one). `remove_journal_notes()` takes no input, returns nothing, and reads and writes only the caller's rows; `anon` and `public` are revoked. `note_at_ms` is a time, readable only through each user's own rows. An empty note uploads while note sync is off; it carries no text.
 
+### 16. Uploads go in batches: gate 8
+
+A first sign-in queues every day a phone holds, and push sent each mood save or delete in its own request. Counted against the in-memory Supabase, a ten-year history and one sync took 7,300 requests, because each day went up twice: queued by the sign-in, then again by the row 34 requeue on the next sync. At a phone's round trip that is minutes of uploading.
+
+- **Batches.** Moods, check-offs, reminders and settings push through one uploader (`upsertOps` in `src/cloud/sync/cloudPush.js`), 500 rows to a request. The same history now takes 32 requests (the gate 8 test in `syncDesign.prototype.test.js`).
+- **One shape per request.** postgrest-js sends a batch with the union of its rows' columns, and PostgREST gives a column a row lacks null. A mood row with note sync off has no note columns, and one with an empty note has them, so rows go in groups by the columns they name, one request each. The fake cloud refuses a batch whose rows name different columns, or that names the same row twice, as Postgres would.
+- **A failed request** keeps its own ops queued for the next sync, and the rest still go. A batch fails as one, so a row the database refused would hold back the others in its request. Local validation keeps such rows out: a calendar date, a known grade, numeric times (inferred from `isValidMoodEntry`; not seen fail).
+- **The note switch** is read just before each request, as when every day was its own request (§15).
+- **Order.** Batched uploads go before the other ops of a push. Nothing depends on the order between them: a removal of every note runs only while the switch reads off, and then no mood row carries note text.
+
 ## Order of work after the decisions
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.
