@@ -41,6 +41,8 @@ describe('runFreshSignInFlow', () => {
         await runFreshSignInFlow(session);
         expect(order).toEqual(['register', 'capture', 'restore', 'merge', 'enqueue', 'push']);
         expect(mergeCapturedIntoLocal).toHaveBeenCalledWith(captured);
+        // Row 48: the upload is limited to what the device held before the restore.
+        expect(enqueueFullLocalSnapshotForCloud).toHaveBeenCalledWith(captured);
         expect(runInitialCloudRestore).toHaveBeenCalledWith(session.user);
         expect(pushOutboxToCloud).toHaveBeenCalledWith(session.user);
     });

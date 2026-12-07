@@ -13,7 +13,7 @@ jest.mock('../storage/moodStorage', () => ({
     })),
 }));
 jest.mock('../storage/habitSelectionsStorage', () => ({
-    getHabitSelectionsRecordSnapshot: jest.fn(async () => ({})),
+    getHabitSelectionsRecordSnapshot: jest.fn(async () => ({ '2026-05-01': ['workout', 'read_book'] })),
 }));
 jest.mock('../storage/habitTrackingStorage', () => ({
     getTrackedHabitIds: jest.fn(async () => []),
@@ -27,8 +27,9 @@ jest.mock('../storage/settingsStorage', () => ({
 }));
 jest.mock('../storage/tasksStorage', () => ({
     getTasksRecordSnapshot: jest.fn(async () => ({ version: 1, tasksById: {} })),
-    getTaskDayIndexSnapshot: jest.fn(async () => ['2026-05-01']),
-    getTasksForDate: jest.fn(async () => []),
+    getTasksForDate: jest.fn(async (date) => (date === '2026-05-01'
+        ? [{ id: 'mine', title: 'Mine', done: true }, { id: 'theirs', title: 'Theirs', done: false }]
+        : [])),
 }));
 jest.mock('../storage/insightsReflectionStateStorage', () => ({
     insightsReflectionStateStorage: {
@@ -49,9 +50,20 @@ describe('cloudSnapshotEnqueue', () => {
         const storage = getAsyncStorage();
         const setItemMock = storage.setItem;
         const callsBefore = setItemMock.mock.calls.length;
-        await enqueueFullLocalSnapshotForCloud();
+        await enqueueFullLocalSnapshotForCloud({ selections: {}, days: {} });
         const ops = await peekOutbox();
         expect(ops.length).toBeGreaterThan(0);
         expect(setItemMock.mock.calls.length - callsBefore).toBe(1);
+    });
+    it("uploads only the device's own check-offs and reminders, as it holds them now (row 48)", async () => {
+        // Made here before signing in: one check-off still set and one since cleared, and one reminder since done.
+        const deviceMade = {
+            selections: { '2026-05-01': ['workout'], '2026-05-02': ['workout'] },
+            days: { '2026-05-01': [{ id: 'mine', title: 'Mine', done: false }] },
+        };
+        await enqueueFullLocalSnapshotForCloud(deviceMade);
+        const ops = await peekOutbox();
+        expect(ops.filter((op) => op.kind === 'habit_change').map((op) => `${op.date} ${op.habitId} ${op.checked}`)).toEqual(['2026-05-01 workout true']);
+        expect(ops.filter((op) => op.kind === 'reminder_change').map((op) => `${op.itemId} ${op.item.done}`)).toEqual(['mine true']);
     });
 });

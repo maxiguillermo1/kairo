@@ -888,10 +888,10 @@ describe('two phones, one account: first sign-in', () => {
         console.log.mockRestore();
     });
 
-    // Row 48, open: a first sign-in uploads every check-off and reminder the phone holds as a change
-    // made at sign-in, including the account's own that it just pulled. That undoes a change another
-    // phone made earlier and hasn't uploaded yet. Found by the sign-in property at run 854 of 1,000.
-    it.failing('row 48: signing in does not undo a change the other phone has not uploaded yet', async () => {
+    // Row 48: a first sign-in uploaded every check-off and reminder the phone held as a change made at
+    // sign-in, including the account's own it had just pulled, which undid a change another phone made
+    // earlier and hadn't uploaded yet. Now only the phone's own upload. Found by the sign-in property.
+    it('row 48: signing in does not undo a change the other phone has not uploaded yet', async () => {
         phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
         const [habitId] = HABITS;
         const day = '2026-03-01';
@@ -912,7 +912,7 @@ describe('two phones, one account: first sign-in', () => {
         expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: [], B: [] });
     });
 
-    it.failing('row 48: signing in does not bring back a reminder the other phone deleted and has not uploaded yet', async () => {
+    it('row 48: signing in does not bring back a reminder the other phone deleted and has not uploaded yet', async () => {
         phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
         const day = '2026-03-01';
         tick();

@@ -7,15 +7,20 @@ import { getHabitSelectionsRecordSnapshot } from '../storage/habitSelectionsStor
 import { getTrackedHabitIds } from '../storage/habitTrackingStorage';
 import { getGoals } from '../storage/goalsStorage';
 import { getSettings, settingsForCloud } from '../storage/settingsStorage';
-import { getTasksRecordSnapshot, getTaskDayIndexSnapshot, getTasksForDate } from '../storage/tasksStorage';
+import { getTasksRecordSnapshot, getTasksForDate } from '../storage/tasksStorage';
 import { insightsReflectionStateStorage } from '../storage/insightsReflectionStateStorage';
 import { enqueueSyncOperationsBatch } from '../../cloud/sync/syncOutbox';
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
-/** Push all local domains to outbox so first sync uploads device history to cloud. */
-export async function enqueueFullLocalSnapshotForCloud() {
+/**
+ * Queues the device's data for upload at its first sign-in. Check-offs and reminders upload as changes
+ * made now, so only the ones this phone made go, as it holds them now. `deviceMade` is what it held
+ * before it pulled the account. The account's own, just pulled, would undo a change another phone
+ * made earlier and hasn't uploaded yet (audit row 48).
+ */
+export async function enqueueFullLocalSnapshotForCloud(deviceMade) {
     if (!isSupabaseConfigured())
         return;
-    const [entries, habitSelections, trackedIds, goals, settings, tasksRecord, insights, dayIndex] = await Promise.all([
+    const [entries, habitSelections, trackedIds, goals, settings, tasksRecord, insights] = await Promise.all([
         getAllEntries(),
         getHabitSelectionsRecordSnapshot(),
         getTrackedHabitIds(),
@@ -23,7 +28,6 @@ export async function enqueueFullLocalSnapshotForCloud() {
         getSettings(),
         getTasksRecordSnapshot(),
         insightsReflectionStateStorage.getTimingState(),
-        getTaskDayIndexSnapshot(),
     ]);
     const goalsById = Object.fromEntries(goals.map((g) => [g.id, g]));
     const ops = [
@@ -33,15 +37,20 @@ export async function enqueueFullLocalSnapshotForCloud() {
         { kind: 'tasks_snapshot', record: tasksRecord },
         { kind: 'insights_timing_snapshot', payload: insights },
     ];
-    // Rows 44 and 46: check-offs and reminders upload as changes, each made now, so the device's union wins at sign-in (§8).
+    // Rows 44 and 46: the device's own check-offs and reminders upload as changes made now, so they win at sign-in (§8).
     const now = Date.now();
-    for (const date of dayIndex) {
-        for (const item of await getTasksForDate(date))
-            ops.push({ kind: 'reminder_change', itemId: item.id, date, item, deleted: false, at: now });
+    for (const [date, made] of Object.entries(deviceMade.days)) {
+        const ids = new Set(made.map((item) => item.id));
+        for (const item of await getTasksForDate(date)) {
+            if (ids.has(item.id))
+                ops.push({ kind: 'reminder_change', itemId: item.id, date, item, deleted: false, at: now });
+        }
     }
-    for (const [date, habitIds] of Object.entries(habitSelections)) {
-        for (const habitId of habitIds)
-            ops.push({ kind: 'habit_change', date, habitId, checked: true, at: now });
+    for (const [date, made] of Object.entries(deviceMade.selections)) {
+        for (const habitId of made) {
+            if (habitSelections[date]?.includes(habitId))
+                ops.push({ kind: 'habit_change', date, habitId, checked: true, at: now });
+        }
     }
     for (const entry of Object.values(entries)) {
         if (entry)

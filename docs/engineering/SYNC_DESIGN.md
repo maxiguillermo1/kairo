@@ -121,7 +121,7 @@ The first sign-in restores the account before it uploads, and pull replaces habi
 
 - `runFreshSignInFlow` reads the device's data first (`captureLocalBeforeFirstSignIn` in `src/data/sync/firstSignInMerge.js`), runs the restore, then merges it back: check-offs and reminders by day, goals by id (a goal on both sides keeps its newer version and every progress day), and the reminders record by id.
 - Settings, the tracked-habits list and insights timing are preferences, so the account's win. A habit checked off on the device stays tracked.
-- The union then uploads. Snapshots carry no removals, so the upload adds and deletes nothing (§7). A device that made nothing before signing in uploads nothing.
+- The device's data then uploads. Snapshots carry no removals, so the upload deletes nothing (§7). Check-offs and reminders upload as changes made at sign-in, so only the ones the device made go, as it holds them now. The account's, just pulled, would undo a change another phone made earlier and hasn't uploaded yet (row 48). A device that made nothing before signing in uploads nothing.
 - Mood entries need none of this, because pull merges them by date.
 
 ### 9. Two phones syncing at once: row 43
@@ -150,7 +150,7 @@ A habits snapshot carried every check-off the phone held, and push added the one
 - The cloud keeps one row per check-off. A cleared one stays as a tombstone (`deleted_at` set, `updated_at_ms` the time it was cleared), and the keep-newer trigger orders two phones' changes, as for moods (§9).
 - Push upserts the queued changes, many rows a request.
 - Pull merges under the habits write lock (`src/cloud/sync/habitMerge.js`). A cloud row newer than the queued change for its check-off wins, and that change is dropped; otherwise the phone keeps its change. A toggle made this session counts as queued even before its outbox write lands. A check-off with no cloud row stays as the phone has it.
-- A first sign-in queues every check-off of the merged device as a change made at sign-in, so the union uploads (§8).
+- A first sign-in queues the device's own check-offs as changes made at sign-in, so they win, and leaves the account's to the cloud (§8, row 48).
 
 The tombstones are also what incremental download needs for habits (gate 8).
 

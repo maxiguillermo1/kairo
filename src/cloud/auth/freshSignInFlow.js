@@ -21,6 +21,6 @@ export async function runFreshSignInFlow(session) {
     if (!hasLocalData(captured))
         return;
     await mergeCapturedIntoLocal(captured);
-    await enqueueFullLocalSnapshotForCloud();
+    await enqueueFullLocalSnapshotForCloud(captured);
     await pushOutboxToCloud(session.user);
 }
