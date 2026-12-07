@@ -51,7 +51,8 @@ function createDevice(name, { notesOn }) {
         database.__setKairoSqliteDatabaseForTests(createInMemoryKairoDatabase());
         const engine = require('./syncEngine');
         const { kairoCloudPullApplier } = require('../../data/sync/cloudPullApplier');
-        engine.registerCloudPullApplier({ ...kairoCloudPullApplier, journalNotesEnabled: async () => notesOn });
+        // 'settings': the phone's own Sync journal notes switch decides, as in the app.
+        engine.registerCloudPullApplier(notesOn === 'settings' ? kairoCloudPullApplier : { ...kairoCloudPullApplier, journalNotesEnabled: async () => notesOn });
         require('../auth/authSessionCache').setCachedAuthSession(SESSION);
         device = {
             name,
@@ -59,6 +60,8 @@ function createDevice(name, { notesOn }) {
             habits: require('../../data/storage/habitSelectionsStorage'),
             goals: require('../../data/storage/goalsStorage'),
             reminders: require('../../data/storage/tasksStorage'),
+            settings: require('../../data/storage/settingsStorage'),
+            journalNotes: require('../../data/sync/journalNoteSync'),
             outbox: require('./syncOutbox'),
             bridge: require('../../data/sync/syncBridge'),
             engine,
@@ -266,6 +269,34 @@ describe('two phones, one account: a reminder changed on both', () => {
         const cloud = (mockCloud.tables.reminder_items ?? []).find((r) => r.id === id);
         expect({ A: await done(phones.A), B: await done(phones.B), cloud: cloud?.item_json?.done })
             .toEqual({ A: false, B: false, cloud: false });
+    });
+});
+
+describe('two phones, one account: switches that belong to one phone', () => {
+    // Row 47: settings sync as one blob, and the phone that uploads last wins. B's older copy still
+    // had Sync journal notes on, so A turned it back on and uploaded a note A's person kept private.
+    it.failing('row 47: the other phone\'s older settings do not turn note sync back on', async () => {
+        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
+        const switchNotes = async (phone, on) => {
+            tick();
+            await phone.journalNotes.setSyncJournalNotes(on);
+            await settle();
+        };
+        await switchNotes(phones.A, true);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.B.settings.setAppearancePreference('dark');
+        await settle();
+        await switchNotes(phones.A, false);
+        await sync(phones.A);
+        await sync(phones.B);
+        await sync(phones.A);
+        await save(phones.A, '2026-03-01', 'B', 'private words');
+        await syncUntilQuiet(phones);
+
+        expect((await phones.A.settings.getSettings()).syncJournalNotes).toBe(false);
+        expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note === 'private words')).toEqual([]);
+        expect((await phones.A.settings.getSettings()).appearance).toBe('dark');
     });
 });
 
