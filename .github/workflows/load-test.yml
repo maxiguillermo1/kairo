@@ -1,0 +1,51 @@
+# Gate 8 load test (docs/engineering/LOAD_TEST.md) against a local Supabase with Kairo's migrations,
+# on GitHub's runner. Manual, because it seeds 10,000 accounts and runs pgbench for about five
+# minutes. CI's supabase-local job runs a small version on every push so the script keeps working.
+name: Load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      users:
+        description: Accounts to seed
+        default: '10000'
+      rate:
+        description: Syncs a second in the target run
+        default: '15'
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      - name: Start Supabase with Kairo's migrations
+        # As in ci.yml: the CLI refuses Sign in with Apple without a client_id, and sync never uses it.
+        run: |
+          sed -i '/^\[auth\.external\.apple\]/,/^\[/ s/^enabled = true/enabled = false/' supabase/config.toml
+          supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Put pgbench on the PATH
+        run: command -v pgbench || ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1 >> "$GITHUB_PATH"
+
+      - name: Load test
+        env:
+          USERS: ${{ inputs.users }}
+          RATE: ${{ inputs.rate }}
+        run: |
+          echo "$(nproc) CPUs, $(free -g | awk '/Mem/ {print $2}') GB"
+          eval "$(supabase status -o env)"
+          DATABASE_URL="$DB_URL" npm run load-test -- --users "$USERS" --rate "$RATE" --seconds 20

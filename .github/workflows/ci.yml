@@ -86,6 +86,14 @@ jobs:
           eval "$(supabase status -o env)"
           DATABASE_URL="$DB_URL" npm run check:rls
 
+      - name: Put pgbench on the PATH
+        run: command -v pgbench || ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1 >> "$GITHUB_PATH"
+
+      - name: Load test, small, so the script keeps working (gate 8; the full run is load-test.yml)
+        run: |
+          eval "$(supabase status -o env)"
+          DATABASE_URL="$DB_URL" npm run load-test -- --users 200 --rate 5 --seconds 2
+
   expo-drift:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
