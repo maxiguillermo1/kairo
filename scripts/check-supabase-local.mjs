@@ -126,6 +126,17 @@ async function main() {
     const retry = await upload('D', 3000);
     check(!retry.error && (await stored()) === 'D', 'an upload with the same time replaces it, so a retried upload still applies', retry.error?.message ?? await stored());
 
+    console.log('\nRow 44: a cleared check-off stays cleared');
+    const checkOff = { user_id: a.id, date: '2031-02-01', habit_id: 'workout' };
+    const change = (at, cleared) => a.client.from('habit_selections')
+      .upsert({ ...checkOff, updated_at_ms: at, deleted_at: cleared ? new Date(at).toISOString() : null }, { onConflict: 'user_id,date,habit_id' });
+    const live = async () => (await a.client.from('habit_selections').select('deleted_at').eq('user_id', a.id).eq('date', checkOff.date).eq('habit_id', checkOff.habit_id).maybeSingle()).data?.deleted_at === null;
+    await change(2000, true);
+    const staleAdd = await change(1000, false);
+    check(!staleAdd.error && !(await live()), "an older phone's check doesn't bring back a check-off cleared later", staleAdd.error?.message);
+    const laterAdd = await change(3000, false);
+    check(!laterAdd.error && (await live()), 'a later check sets it again', laterAdd.error?.message);
+
     console.log('\nGate 4: row-level security');
     const asB = await selectAllRows(b.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries });
     check(asB.length === 0, "another user reads none of A's entries", `${asB.length} rows`);

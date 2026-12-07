@@ -188,6 +188,45 @@ describe('two phones, one account', () => {
     });
 });
 
+describe('two phones, one account: a check-off changed on both', () => {
+    // Row 44: A's older clear reaches the cloud after B synced a later check. The keep-newer rule must
+    // leave B's row, and A's next pull must bring the check back.
+    it('a clear that lands after the other phone synced a later check leaves both with the check', async () => {
+        phones = createPhones();
+        const [habitId] = require('../../lib/constants/habitsCatalog').HABIT_IDS;
+        const day = '2026-03-01';
+        const toggle = async (phone) => {
+            tick();
+            await phone.habits.toggleHabitForDate(day, habitId);
+            await settle();
+        };
+        await toggle(phones.A);
+        await syncUntilQuiet(phones);
+        await toggle(phones.A); // A clears it
+        await toggle(phones.B); // B clears it, then checks it again later
+        await toggle(phones.B);
+        let releaseA;
+        const bSynced = new Promise((resolve) => (releaseA = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'habit_selections')
+                await bSynced;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await sync(phones.B);
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await syncUntilQuiet(phones);
+
+        const checked = async (phone) => (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId);
+        const live = (mockCloud.tables.habit_selections ?? []).filter((r) => r.date === day && r.habit_id === habitId && !r.deleted_at);
+        expect({ A: await checked(phones.A), B: await checked(phones.B), cloud: live.length === 1 })
+            .toEqual({ A: true, B: true, cloud: true });
+    });
+});
+
 const device = fc.constantFrom('A', 'B');
 const date = fc.constantFrom(...DATES);
 const mood = fc.constantFrom(...GRADES);
@@ -336,7 +375,7 @@ async function phoneCheckOffs(phone) {
 }
 
 const cloudCheckOffs = () => (mockCloud.tables.habit_selections ?? [])
-    .filter((row) => row.user_id === USER.id)
+    .filter((row) => row.user_id === USER.id && !row.deleted_at)
     .map((row) => checkOff(row.date, row.habit_id))
     .sort();
 
@@ -384,10 +423,10 @@ describe('two phones, one account: habit check-offs', () => {
         console.log.mockRestore();
     });
 
-    // Row 44, open: habits upload as a whole snapshot, and push adds every check-off in it that the
-    // cloud lacks. A phone that pulled a check-off earlier re-adds it after the other phone cleared it.
-    // Found in 8 of 8 seeds within 81 runs, so this stays it.failing until habits sync as changes.
-    it.failing('row 44: every check-off ends as its last toggle left it, on both phones and in the cloud', async () => {
+    // Row 44: habits uploaded as a whole snapshot, and push added every check-off in it that the
+    // cloud lacked, so a phone that pulled a check-off earlier re-added it after the other phone
+    // cleared it. Check-offs now sync as changes with tombstones (SYNC_DESIGN.md §10).
+    it('row 44: every check-off ends as its last toggle left it, on both phones and in the cloud', async () => {
         await fc.assert(fc.asyncProperty(fc.array(habitCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
             clock = START;
             jest.setSystemTime(clock);

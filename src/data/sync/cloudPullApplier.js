@@ -5,7 +5,7 @@
  * @module data/sync/cloudPullApplier
  */
 import { getAllEntries, mergeAllEntriesForSync } from '../storage/moodStorage';
-import { setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
+import { mergeHabitSelectionsForSync } from '../storage/habitSelectionsStorage';
 import { setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
 import { replaceGoalsForSync } from '../storage/goalsStorage';
 import { setSettingsForSync } from '../storage/settingsStorage';
@@ -16,9 +16,7 @@ export const kairoCloudPullApplier = {
     journalNotesEnabled: journalNotesSyncEnabled,
     getLocalMoodEntries: getAllEntries,
     mergeMoodEntries: mergeAllEntriesForSync,
-    applyHabitSelections: async (selections) => {
-        await setAllHabitSelectionsRecord(selections);
-    },
+    mergeHabitSelections: mergeHabitSelectionsForSync,
     applyTrackedHabitIds: setTrackedHabitIdsForSync,
     applyGoalsRecord: async (record) => {
         await replaceGoalsForSync(Object.values(record.goalsById ?? {}));

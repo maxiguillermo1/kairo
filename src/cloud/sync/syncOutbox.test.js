@@ -26,19 +26,22 @@ describe('syncOutbox', () => {
         expect(moodOps).toHaveLength(1);
         expect(moodOps[0].kind === 'mood_upsert' && moodOps[0].entry.note).toBe('b');
     });
-    // Row 40: push deletes only explicit removals, so a newer snapshot keeps the older one's.
-    it("keeps an older habits snapshot's removals when a newer one replaces it", async () => {
-        await enqueueSyncOperation({ kind: 'habits_snapshot', selections: { '2026-05-02': ['workout'] }, removed: [{ date: '2026-05-01', habitId: 'workout', at: 1 }] });
-        await enqueueSyncOperation({ kind: 'habits_snapshot', selections: {}, removed: [{ date: '2026-05-02', habitId: 'workout', at: 2 }] });
+    // Row 44: habits queue one change per check-off, and the latest change to each one stays.
+    it('keeps only the latest change to each check-off, and changes to different ones apart', async () => {
+        await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: true, at: 1 });
+        await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-02', habitId: 'workout', checked: true, at: 2 });
+        await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: false, at: 3 });
         const ops = await peekOutbox();
-        expect(ops).toHaveLength(1);
-        expect(ops[0].removed.map((r) => r.date).sort()).toEqual(['2026-05-01', '2026-05-02']);
+        expect(ops.map(({ date, checked, at }) => ({ date, checked, at }))).toEqual([
+            { date: '2026-05-01', checked: false, at: 3 },
+            { date: '2026-05-02', checked: true, at: 2 },
+        ]);
     });
-    it('drops a removal once the check-off is back', async () => {
-        await enqueueSyncOperation({ kind: 'habits_snapshot', selections: {}, removed: [{ date: '2026-05-01', habitId: 'workout', at: 1 }] });
-        await enqueueSyncOperation({ kind: 'habits_snapshot', selections: { '2026-05-01': ['workout'] }, removed: [] });
+    it('keeps a queued change that is newer than one enqueued after it', async () => {
+        await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: false, at: 5 });
+        await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: true, at: 4 });
         const [op] = await peekOutbox();
-        expect(op.removed).toEqual([]);
+        expect(op).toMatchObject({ checked: false, at: 5 });
     });
     it('keeps removed goals and progress days across goals snapshots, unless they are back', async () => {
         await enqueueSyncOperation({

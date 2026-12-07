@@ -142,6 +142,18 @@ The rule orders changes by each phone's clock. Two phones whose clocks disagree 
 
 Goals and the single-row tables also upload without checking the cloud's copy, so for them the last phone to upload wins (inferred from `cloudPush.js`). The property test covers moods so far.
 
+### 10. Habits sync as changes, not snapshots: row 44
+
+A habits snapshot carried every check-off the phone held, and push added the ones the cloud lacked. A phone that pulled a check-off earlier re-added it after the other phone cleared it (row 44, found by the two-phone property). Row 40 made removals explicit; additions had to be explicit too. Done 2026-12-06: habits are records, like moods.
+
+- A toggle queues `{ kind: 'habit_change', date, habitId, checked, at }`. A newer change to the same check-off replaces the queued one.
+- The cloud keeps one row per check-off. A cleared one stays as a tombstone (`deleted_at` set, `updated_at_ms` the time it was cleared), and the keep-newer trigger orders two phones' changes, as for moods (§9).
+- Push upserts the queued changes, many rows a request.
+- Pull merges under the habits write lock (`src/cloud/sync/habitMerge.js`). A cloud row newer than the queued change for its check-off wins, and that change is dropped; otherwise the phone keeps its change. A toggle made this session counts as queued even before its outbox write lands. A check-off with no cloud row stays as the phone has it.
+- A first sign-in queues every check-off of the merged device as a change made at sign-in, so the union uploads (§8).
+
+The tombstones are also what incremental download needs for habits (gate 8). Goals, goal progress and reminder days upload as snapshots too, so they get the same treatment once the property test covers them.
+
 ## Order of work after the decisions
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.

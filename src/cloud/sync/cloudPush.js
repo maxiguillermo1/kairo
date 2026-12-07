@@ -12,32 +12,25 @@ function check({ error }) {
     if (error)
         throw error;
 }
+/** Rows per upsert request: a first sign-in can queue every check-off a device holds. */
+const HABIT_ROWS_PER_REQUEST = 500;
 /**
- * Rows 11 and 40: upsert the check-offs the cloud lacks, then delete only the ones the user cleared on
- * this device, and only where the cloud row is older than the clearing. A row this device simply
- * doesn't have came from another device and stays. A failure at any point leaves the cloud with at
- * least the rows it had. Each step's error is checked, so a failed op stays queued and is retried.
+ * Row 44: each queued check-off change is a row with its own time. A cleared one is a tombstone, so a
+ * phone with an older copy can't add it back, and the database keeps the newer of two phones' rows.
  */
-async function pushHabitSelections(client, userId, selections, removed = []) {
-    const now = Date.now();
-    const want = [];
-    for (const [date, ids] of Object.entries(selections ?? {})) {
-        for (const habitId of ids)
-            want.push({ user_id: userId, date, habit_id: habitId, updated_at_ms: now });
-    }
-    const key = (date, habitId) => `${date}|${habitId}`;
-    const existing = await selectAllRows(client, 'habit_selections', { userId, ...keysOnly('habit_selections') });
-    const have = new Set(existing.map((r) => key(r.date, r.habit_id)));
-    const wanted = new Set(want.map((r) => key(r.date, r.habit_id)));
-    const toAdd = want.filter((r) => !have.has(key(r.date, r.habit_id)));
-    if (toAdd.length > 0)
-        check(await client.from('habit_selections').upsert(toAdd, { onConflict: 'user_id,date,habit_id' }));
-    for (const r of removed) {
-        if (wanted.has(key(r.date, r.habitId)) || !have.has(key(r.date, r.habitId)))
-            continue;
-        check(await client.from('habit_selections').delete()
-            .eq('user_id', userId).eq('date', r.date).eq('habit_id', r.habitId).lt('updated_at_ms', r.at));
-    }
+async function pushHabitChanges(userId, ops) {
+    const client = getSupabaseClient();
+    if (!client)
+        throw new Error('Supabase client unavailable');
+    const rows = ops.map((op) => ({
+        user_id: userId,
+        date: op.date,
+        habit_id: op.habitId,
+        updated_at_ms: op.at,
+        deleted_at: op.checked ? null : new Date(op.at).toISOString(),
+    }));
+    for (let i = 0; i < rows.length; i += HABIT_ROWS_PER_REQUEST)
+        check(await client.from('habit_selections').upsert(rows.slice(i, i + HABIT_ROWS_PER_REQUEST), { onConflict: 'user_id,date,habit_id' }));
 }
 /**
  * Rows 11 and 40, as for habits: upsert goals and progress, then delete only the goals and progress
@@ -128,9 +121,6 @@ async function pushOperation(userId, op) {
                 throw error;
             return;
         }
-        case 'habits_snapshot':
-            await pushHabitSelections(client, userId, op.selections, op.removed);
-            return;
         case 'tracked_habits_snapshot': {
             const { error } = await client.from('tracked_habits').upsert({ user_id: userId, habit_ids: op.habitIds, updated_at_ms: Date.now() }, { onConflict: 'user_id' });
             if (error)
@@ -182,7 +172,20 @@ export async function pushOutboxToCloud(user) {
     if (ops.length === 0)
         return { pushed: 0, remaining: 0 };
     const pushedIds = new Set();
+    const habitOps = ops.filter((op) => op.kind === 'habit_change');
+    if (habitOps.length > 0) {
+        try {
+            await pushHabitChanges(user.id, habitOps);
+            for (const op of habitOps)
+                pushedIds.add(op.id);
+        }
+        catch (e) {
+            logger.warn('cloud.sync.push.op_failed', { kind: 'habit_change', error: e });
+        }
+    }
     for (const op of ops) {
+        if (op.kind === 'habit_change')
+            continue;
         try {
             await pushOperation(user.id, op);
             pushedIds.add(op.id);

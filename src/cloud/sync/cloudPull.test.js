@@ -12,7 +12,7 @@ const owned = (rows) => rows.map((row) => ({ user_id: USER_ID, ...row }));
 function noopApplier(overrides = {}) {
     return {
         mergeMoodEntries: async (merge) => merge({}),
-        applyHabitSelections: async () => undefined,
+        mergeHabitSelections: async (merge) => merge({}, new Map()),
         applyTrackedHabitIds: async () => undefined,
         applyGoalsRecord: async () => undefined,
         applySettings: async () => undefined,
@@ -73,10 +73,25 @@ describe('pullCloudDataToLocal', () => {
         expect(merged['2026-05-02']).toBeUndefined();
         expect(merged['2026-05-03']?.mood).toBe('C');
     });
-    it('applies habit selections from cloud rows', async () => {
-        mockCloud.tables.habit_selections = owned([{ date: '2026-05-01', habit_id: 'workout' }]);
-        const applyHabitSelections = jest.fn(async () => undefined);
-        await pullCloudDataToLocal({ id: USER_ID }, noopApplier({ applyHabitSelections }));
-        expect(applyHabitSelections).toHaveBeenCalledWith({ '2026-05-01': ['workout'] });
+    // Row 44: check-offs merge as records, with cleared ones as tombstones.
+    it('merges habit check-offs: a newer cloud row wins, and a newer queued change stays queued', async () => {
+        const { clearOutbox, enqueueSyncOperation, peekOutbox } = require('./syncOutbox');
+        await clearOutbox();
+        mockCloud.tables.habit_selections = owned([
+            { date: '2026-05-01', habit_id: 'workout', updated_at_ms: 200, deleted_at: null },
+            { date: '2026-05-02', habit_id: 'workout', updated_at_ms: 200, deleted_at: '2026-05-02T00:00:00Z' },
+            { date: '2026-05-03', habit_id: 'workout', updated_at_ms: 200, deleted_at: null },
+            { date: '2026-05-04', habit_id: 'workout', updated_at_ms: 300, deleted_at: null },
+        ]);
+        await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-03', habitId: 'workout', checked: false, at: 250 });
+        await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-04', habitId: 'workout', checked: false, at: 250 });
+        let merged;
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier({
+            mergeHabitSelections: async (merge) => {
+                merged = await merge({ '2026-05-02': ['workout'] }, new Map());
+            },
+        }));
+        expect(merged).toEqual({ '2026-05-01': ['workout'], '2026-05-04': ['workout'] });
+        expect((await peekOutbox()).map((op) => op.date)).toEqual(['2026-05-03']);
     });
 });

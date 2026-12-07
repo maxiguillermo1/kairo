@@ -90,15 +90,10 @@ function latestByKey(items, key) {
 }
 
 /**
- * A newer habits or goals snapshot replaces the queued one but keeps the removals the older one
+ * A newer goals snapshot replaces the queued one but keeps the removals the older one
  * carried, minus anything the newer state holds again. Push deletes only these (audit row 40).
  */
 function carryRemovals(previous, next) {
-    if (next.kind === 'habits_snapshot') {
-        const held = (r) => next.selections?.[r.date]?.includes(r.habitId) ?? false;
-        const removed = latestByKey([...(previous.removed ?? []), ...(next.removed ?? [])], (r) => `${r.date}|${r.habitId}`);
-        return { ...next, removed: removed.filter((r) => !held(r)) };
-    }
     if (next.kind === 'goals_snapshot') {
         const goals = next.record?.goalsById ?? {};
         const hasDay = (r) => goals[r.goalId]?.history?.some((h) => h.date === r.date) ?? false;
@@ -113,11 +108,11 @@ function carryRemovals(previous, next) {
     return next;
 }
 
-/** Coalesce mood ops for the same date — keep latest upsert/delete. */
+/** Coalesce mood ops for the same date and habit changes for the same check-off: the latest stays. */
 function coalesceOps(ops) {
     const moodByDate = new Map();
+    const habitByKey = new Map();
     const snapshotKinds = new Set([
-        'habits_snapshot',
         'tracked_habits_snapshot',
         'goals_snapshot',
         'settings_snapshot',
@@ -130,6 +125,12 @@ function coalesceOps(ops) {
     for (const op of ops) {
         if (op.kind === 'mood_upsert' || op.kind === 'mood_delete') {
             moodByDate.set(op.kind === 'mood_delete' ? op.date : op.entry.date, op);
+            continue;
+        }
+        if (op.kind === 'habit_change') {
+            const key = `${op.date}|${op.habitId}`;
+            if (!habitByKey.has(key) || habitByKey.get(key).at <= op.at)
+                habitByKey.set(key, op);
             continue;
         }
         if (op.kind === 'task_day_snapshot') {
@@ -146,6 +147,7 @@ function coalesceOps(ops) {
     return [
         ...ordered,
         ...moodByDate.values(),
+        ...habitByKey.values(),
         ...latestSnapshot.values(),
         ...daySnapshots.values(),
     ];

@@ -87,12 +87,10 @@ export function notifyMoodEntriesUpserted(entries) {
 export function notifyMoodEntryDeleted(date) {
     enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: Date.now() });
 }
-/**
- * `removed`: the check-offs the user cleared in this change, each `{ date, habitId, at }`. Push
- * deletes only these from the cloud, never a row this device simply lacks (audit row 40).
- */
-export function notifyHabitSelectionsChanged(selections, removed = []) {
-    enqueueWhenLinked({ kind: 'habits_snapshot', selections, removed });
+/** Each change sets or clears one check-off: `{ date, habitId, checked, at }` (SYNC_DESIGN.md §10). */
+export function notifyHabitChanges(changes) {
+    for (const change of changes)
+        enqueueWhenLinked({ kind: 'habit_change', ...change });
 }
 export function notifyTrackedHabitsChanged(habitIds) {
     enqueueWhenLinked({ kind: 'tracked_habits_snapshot', habitIds });

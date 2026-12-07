@@ -28,7 +28,6 @@ export async function enqueueFullLocalSnapshotForCloud() {
     const goalsById = Object.fromEntries(goals.map((g) => [g.id, g]));
     const ops = [
         { kind: 'settings_snapshot', settings },
-        { kind: 'habits_snapshot', selections: habitSelections },
         { kind: 'tracked_habits_snapshot', habitIds: trackedIds },
         { kind: 'goals_snapshot', record: { version: 2, goalsById } },
         { kind: 'tasks_snapshot', record: tasksRecord },
@@ -40,6 +39,12 @@ export async function enqueueFullLocalSnapshotForCloud() {
         items: await getTasksForDate(date),
     })));
     ops.push(...taskDaySnapshots);
+    // Row 44: check-offs upload as changes, each made now, so the device's union wins at sign-in (§8).
+    const now = Date.now();
+    for (const [date, habitIds] of Object.entries(habitSelections)) {
+        for (const habitId of habitIds)
+            ops.push({ kind: 'habit_change', date, habitId, checked: true, at: now });
+    }
     for (const entry of Object.values(entries)) {
         if (entry)
             ops.push({ kind: 'mood_upsert', entry });

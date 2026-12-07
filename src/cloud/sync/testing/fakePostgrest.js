@@ -4,15 +4,15 @@
  * - eq, neq, in, gt, gte, lt, lte and or filters, order, limit, range and exact counts behave as
  *   PostgREST documents them. Without an order, rows come back in insertion order, like a heap scan.
  * - A select returns only the columns it names. An upsert merges into the row it conflicts with.
- * - An upsert older than the `mood_entries` row it conflicts with leaves that row alone, as the
- *   trigger in `supabase/migrations/20261207013000_mood_entries_keep_newer.sql` does (audit row 43).
+ * - An upsert older than the `mood_entries` or `habit_selections` row it conflicts with leaves that
+ *   row alone, as the database's keep-newer trigger does (audit rows 43 and 44, `supabase/migrations/`).
  * Tests can hold a read open, run code right after each read, fail the next read or write of a
  * table, and order every request through a gate.
  * @module cloud/sync/testing/fakePostgrest
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
 /** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. */
-export const KEEP_NEWER_TABLES = new Set(['mood_entries']);
+export const KEEP_NEWER_TABLES = new Set(['mood_entries', 'habit_selections']);
 
 /** PostgREST sends filter values as text, and Postgres compares them as the column's type. */
 function compare(rowValue, value) {

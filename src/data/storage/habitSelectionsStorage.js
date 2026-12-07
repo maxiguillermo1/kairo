@@ -28,7 +28,7 @@ import { logger } from '../../lib/security/logger';
 import { isValidISODateKey } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { clearHabitSelectionsOnDisk, loadHabitSelectionsJsonFromDisk, persistHabitSelectionsJsonToDisk, quarantineRawHabitSelectionsJson, } from './habitSelectionsBackend';
-import { notifyHabitSelectionsChanged } from '../sync/syncBridge';
+import { notifyHabitChanges } from '../sync/syncBridge';
 const STORAGE_KEY = 'kairo.habitSelections';
 const STORAGE_VERSION = 3;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
@@ -245,8 +245,13 @@ async function getMutableBundleForWrite() {
         return cloneTrustedBundle(await loadPromise);
     return cloneTrustedBundle(await readFromDisk());
 }
-/** `removed`: check-offs this write cleared, which sync deletes from the cloud (audit row 40). */
-async function persistBundle(next, removed = []) {
+/**
+ * When this session last set or cleared each check-off (`date|habitId`). Pull treats these like
+ * queued changes, which covers a toggle whose outbox write hasn't landed yet (audit row 44).
+ */
+const changedAt = new Map();
+/** `changes`: the check-offs this write set or cleared, each `{ date, habitId, checked, at }`. */
+async function persistBundle(next, changes = []) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
     const safe = sanitizeBundle(next);
@@ -254,7 +259,9 @@ async function persistBundle(next, removed = []) {
     cacheGeneration += 1;
     loadPromise = null;
     cache = safe;
-    notifyHabitSelectionsChanged(safe.selections, removed);
+    for (const change of changes)
+        changedAt.set(`${change.date}|${change.habitId}`, change.at);
+    notifyHabitChanges(changes);
 }
 export async function getHabitSelectionsForDate(date) {
     if (!isValidISODateKey(date)) {
@@ -292,7 +299,7 @@ export async function toggleHabitForDate(date, habitId) {
             all.selections[date] = next;
         const markedDayCounts = deriveMarkedDayCountsFromSelections(all.selections);
         try {
-            await persistBundle(all, had ? [{ date, habitId, at: Date.now() }] : []);
+            await persistBundle(all, [{ date, habitId, checked: !had, at: Date.now() }]);
         }
         catch (error) {
             logger.error('storage.habitSelections.toggle.failed', { error });
@@ -320,7 +327,7 @@ export async function removeHabitFromDate(date, habitId) {
         else
             all.selections[date] = next;
         try {
-            await persistBundle(all, [{ date, habitId, at: Date.now() }]);
+            await persistBundle(all, [{ date, habitId, checked: false, at: Date.now() }]);
         }
         catch (error) {
             logger.error('storage.habitSelections.removeOne.failed', { error });
@@ -341,11 +348,29 @@ export async function clearAllHabitSelections() {
             cacheGeneration += 1;
             loadPromise = null;
             cache = { selections: {}, toggleTotals: {} };
+            // A wiped device, such as after sign-out, must not hold change times over the next account's rows.
+            changedAt.clear();
         }
         catch (error) {
             logger.error('storage.habitSelections.clear.failed', { error });
             throw error;
         }
+    });
+}
+/**
+ * Pull's write, which sync doesn't hear about: `merge(selections, changedAt)` runs under the write
+ * lock, so a toggle lands before or after it, never inside it (audit rows 39 and 44).
+ */
+export async function mergeHabitSelectionsForSync(merge) {
+    return withWriteLock(async () => {
+        await ensureLocalPersistenceReady();
+        assertLocalPersistenceWritable();
+        const current = await getMutableBundleForWrite();
+        const selections = parseSelectionsRoot(await merge(current.selections, new Map(changedAt)));
+        await persistHabitSelectionsJsonToDisk(serializeCanonicalSelections(selections), selections);
+        cacheGeneration += 1;
+        loadPromise = null;
+        cache = { selections, toggleTotals: current.toggleTotals ?? {} };
     });
 }
 /** Dev-only: replace all per-day habit selections in one write (toggle counts reset). */
@@ -391,6 +416,7 @@ export async function getHabitSelectionsRecordSnapshot() {
 /** Clears in-memory session state for unit tests (`jest.resetModules` alternative when only this store must reset). */
 export function resetHabitSelectionsStorageSessionStateForTests() {
     invalidateHabitSelectionsSessionCache();
+    changedAt.clear();
 }
 export function invalidateHabitSelectionsSessionCache() {
     cache = null;

@@ -55,29 +55,38 @@ describe('pushOutboxToCloud', () => {
         mockUpsert.mockResolvedValue({ error: null });
     });
     // Row 11: no delete-all. Upsert what the device has, delete only what it no longer has.
-    it('habits_snapshot upserts new selections and deletes only removed ones', async () => {
-        mockCloudRows.habit_selections = [
-            { date: '2026-05-01', habit_id: 'workout' },
-            { date: '2026-05-02', habit_id: 'workout' },
-        ];
-        await enqueueSyncOperationsBatch([{
-                kind: 'habits_snapshot',
-                selections: { '2026-05-01': ['workout'], '2026-05-03': ['workout'] },
-                removed: [{ date: '2026-05-02', habitId: 'workout', at: 5 }],
-            }]);
+    // Row 44: each check-off change is a row with its own time; a cleared one is a tombstone.
+    it('habit changes upload as rows with their times, a cleared one as a tombstone, in one request', async () => {
+        await enqueueSyncOperationsBatch([
+            { kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: true, at: 10 },
+            { kind: 'habit_change', date: '2026-05-02', habitId: 'workout', checked: false, at: 20 },
+        ]);
         const result = await pushOutboxToCloud({ id: 'user-1' });
-        expect(result).toMatchObject({ pushed: 1, remaining: 0 });
-        expect(mockUpsert).toHaveBeenCalledWith([expect.objectContaining({ user_id: 'user-1', date: '2026-05-03', habit_id: 'workout' })], { onConflict: 'user_id,date,habit_id' });
-        expect(mockDeletes).toEqual([{ table: 'habit_selections', filters: { user_id: 'user-1', date: '2026-05-02', habit_id: 'workout', 'updated_at_ms<': 5 } }]);
-        expect(mockInsert).not.toHaveBeenCalled();
+        expect(result.remaining).toBe(0);
+        expect(mockUpsert).toHaveBeenCalledTimes(1);
+        expect(mockUpsert).toHaveBeenCalledWith([
+            { user_id: 'user-1', date: '2026-05-01', habit_id: 'workout', updated_at_ms: 10, deleted_at: null },
+            { user_id: 'user-1', date: '2026-05-02', habit_id: 'workout', updated_at_ms: 20, deleted_at: new Date(20).toISOString() },
+        ], { onConflict: 'user_id,date,habit_id' });
+        expect(mockDeletes).toEqual([]);
     });
-    it('a failed delete keeps the habits op queued for retry', async () => {
-        mockCloudRows.habit_selections = [{ date: '2026-05-02', habit_id: 'workout' }];
-        mockDeleteResult.mockReturnValueOnce({ error: { message: 'network down' } });
-        await enqueueSyncOperationsBatch([{ kind: 'habits_snapshot', selections: {}, removed: [{ date: '2026-05-02', habitId: 'workout', at: 5 }] }]);
+    it('a failed habit upload keeps every habit change queued for retry', async () => {
+        mockUpsert.mockResolvedValueOnce({ error: { message: 'network down' } });
+        await enqueueSyncOperationsBatch([
+            { kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: true, at: 10 },
+            { kind: 'habit_change', date: '2026-05-02', habitId: 'workout', checked: false, at: 20 },
+        ]);
         const result = await pushOutboxToCloud({ id: 'user-1' });
-        expect(result.remaining).toBe(1);
-        expect(await peekOutbox()).toHaveLength(1);
+        expect(result.remaining).toBe(2);
+        expect(await peekOutbox()).toHaveLength(2);
+    });
+    it('a first sign-in with many check-offs uploads them 500 rows a request', async () => {
+        const { toLocalDayKey } = require('../../lib/utils/date');
+        await enqueueSyncOperationsBatch(Array.from({ length: 501 }, (_, i) => ({
+            kind: 'habit_change', date: toLocalDayKey(new Date(2020, 0, 1 + i)), habitId: 'workout', checked: true, at: i + 1,
+        })));
+        await pushOutboxToCloud({ id: 'user-1' });
+        expect(mockUpsert.mock.calls.map(([rows]) => rows.length)).toEqual([500, 1]);
     });
     it('goals_snapshot upserts goals and deletes only goals removed on the device', async () => {
         mockCloudRows.goals = [{ id: 'g1' }, { id: 'g2' }];
@@ -103,12 +112,6 @@ describe('pushOutboxToCloud', () => {
         expect(mockDeletes.map((d) => d.table)).toEqual(['goals', 'goal_progress']);
     });
     // Row 40: a row this device doesn't have came from another device. Push never deletes it.
-    it('habits_snapshot leaves a cloud check-off it never removed', async () => {
-        mockCloudRows.habit_selections = [{ date: '2026-05-02', habit_id: 'read_book' }];
-        await enqueueSyncOperationsBatch([{ kind: 'habits_snapshot', selections: { '2026-05-01': ['workout'] } }]);
-        await pushOutboxToCloud({ id: 'user-1' });
-        expect(mockDeletes).toEqual([]);
-    });
     it('goals_snapshot leaves a goal another device added', async () => {
         mockCloudRows.goals = [{ id: 'g1' }, { id: 'g2' }];
         await enqueueSyncOperationsBatch([{ kind: 'goals_snapshot', record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 2, history: [] } } } }]);

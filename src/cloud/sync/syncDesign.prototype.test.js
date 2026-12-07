@@ -179,23 +179,22 @@ describe('sync design observations', () => {
         expect(await outbox.peekOutbox()).toHaveLength(0);
     });
 
-    it('row 11 a failed habits write leaves the cloud habits in place, and a push sends only the difference', async () => {
+    it('row 11 a failed habits write leaves the cloud habits in place, and the changes go through on retry', async () => {
         mockCloud.tables.habit_selections = [
-            { user_id: USER.id, date: '2026-11-01', habit_id: 'workout', updated_at_ms: 1 },
-            { user_id: USER.id, date: '2026-11-02', habit_id: 'workout', updated_at_ms: 1 },
+            { user_id: USER.id, date: '2026-11-01', habit_id: 'workout', updated_at_ms: 1, deleted_at: null },
+            { user_id: USER.id, date: '2026-11-02', habit_id: 'workout', updated_at_ms: 1, deleted_at: null },
         ];
-        const snapshot = {
-            kind: 'habits_snapshot',
-            selections: { '2026-11-02': ['workout'], '2026-11-03': ['workout'] },
-            removed: [{ date: '2026-11-01', habitId: 'workout', at: 5 }],
-        };
+        await outbox.enqueueSyncOperationsBatch([
+            { kind: 'habit_change', date: '2026-11-01', habitId: 'workout', checked: false, at: 5 },
+            { kind: 'habit_change', date: '2026-11-03', habitId: 'workout', checked: true, at: 5 },
+        ]);
+        const live = () => mockCloud.tables.habit_selections.filter((r) => !r.deleted_at).map((r) => r.date).sort();
         mockCloud.failWriteOnce.add('habit_selections');
-        await outbox.enqueueSyncOperation(snapshot);
         await require('./cloudPush').pushOutboxToCloud(USER);
-        expect(mockCloud.tables.habit_selections).toHaveLength(2);
-        expect(await outbox.peekOutbox()).toHaveLength(1);
+        expect(live()).toEqual(['2026-11-01', '2026-11-02']);
+        expect(await outbox.peekOutbox()).toHaveLength(2);
         await require('./cloudPush').pushOutboxToCloud(USER);
-        expect(mockCloud.tables.habit_selections.map((r) => r.date).sort()).toEqual(['2026-11-02', '2026-11-03']);
+        expect(live()).toEqual(['2026-11-02', '2026-11-03']);
     });
 
     // Row 8: a habit toggled while a pull was in flight was not queued, and the pull then replaced
@@ -361,14 +360,14 @@ describe('sync design observations', () => {
         expect((await goals.getGoalById('g1')).history).toHaveLength(1200);
     });
 
-    // Row 37 in push. It decides what to delete from the same capped read, so a check-off removed
-    // past the first 1,000 rows stays in the cloud and comes back at the next pull.
+    // Row 37 in push: it once decided what to delete from a capped read, so a check-off removed past
+    // the first 1,000 rows stayed. Since row 44 a cleared check-off uploads as a tombstone row.
     it('row 37 a habit check-off removed past the first 1,000 cloud rows leaves the cloud', async () => {
         const days = dayKeys(1200);
         mockCloud.tables.habit_selections = days.map((date) => ({ user_id: USER.id, date, habit_id: 'workout', updated_at_ms: 1 }));
         await habits.setAllHabitSelectionsRecord(Object.fromEntries(days.map((date) => [date, ['workout']])));
         await saveThenSync(() => habits.removeHabitFromDate(days[1100], 'workout'));
-        expect(mockCloud.tables.habit_selections.some((r) => r.date === days[1100])).toBe(false);
+        expect(mockCloud.tables.habit_selections.some((r) => r.date === days[1100] && !r.deleted_at)).toBe(false);
     });
 
     // Row 40: push deletes every cloud row missing from this phone's snapshot, so it can't tell a

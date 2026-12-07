@@ -6,6 +6,7 @@ import { isHabitId } from '../../lib/constants/habitsCatalog';
 import { isValidISODateKey } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
+import { mergeHabitSelections, parseHabitRows, queuedHabitChanges, supersededHabitChanges } from './habitMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 import { selectAllRows, selectUserRow } from './cloudRead';
@@ -53,16 +54,6 @@ function pendingMoodOps(ops) {
 /** True when this device has a queued change for the domain: pull leaves it alone (audit row 8). */
 async function hasQueuedOp(kind, date) {
     return (await peekOutbox()).some((op) => op.kind === kind && (date === undefined || op.date === date));
-}
-function parseHabitSelections(rows) {
-    let _a;
-    const selections = {};
-    for (const row of rows ?? []) {
-        if (!isValidISODateKey(row.date) || !isHabitId(row.habit_id))
-            continue;
-        (selections[_a = row.date] || (selections[_a] = [])).push(row.habit_id);
-    }
-    return selections;
 }
 function buildGoalsRecord(goalRows, progressRows) {
     const progressByGoal = new Map();
@@ -129,8 +120,17 @@ export async function pullCloudDataToLocal(user, applier) {
     const superseded = supersededPendingDates(pending, cloudMoods, cloudDeletes);
     if (superseded.length > 0)
         await removeFromOutbox(new Set(superseded.map((date) => opIds[date])));
-    if (!(await hasQueuedOp('habits_snapshot')))
-        await applier.applyHabitSelections(parseHabitSelections(habitRows));
+    // Row 44: check-offs merge as records. The queued changes are read inside the habits write lock,
+    // after any toggle that took the lock first, and that toggle's own time covers its outbox write.
+    const cloudHabits = parseHabitRows(habitRows);
+    let queuedHabits = new Map();
+    await applier.mergeHabitSelections(async (local, changedAt) => {
+        queuedHabits = queuedHabitChanges(await peekOutbox());
+        return mergeHabitSelections(local, cloudHabits, queuedHabits, changedAt);
+    });
+    const supersededHabits = supersededHabitChanges(cloudHabits, queuedHabits);
+    if (supersededHabits.length > 0)
+        await removeFromOutbox(new Set(supersededHabits));
     if (trackedRow?.habit_ids && Array.isArray(trackedRow.habit_ids) && !(await hasQueuedOp('tracked_habits_snapshot'))) {
         const ids = trackedRow.habit_ids.filter((id) => typeof id === 'string' && isHabitId(id));
         await applier.applyTrackedHabitIds(ids);
