@@ -3,9 +3,9 @@
 This document defines the **minimum bar** for “App Store–ready” quality for Kairo while preserving constraints:
 - No new features / no removed features
 - No navigation/flow changes
-- No backend/network calls
+- No new network calls without a privacy review (`CLAUDE.md`); optional Supabase sync is the only backend
 - AsyncStorage keys/semantics unchanged
-- Expo Go compatible
+- Runs as its own development build, not in Expo Go (`docs/DECISIONS.md` § 16)
 
 ---
 
@@ -86,15 +86,18 @@ This document defines the **minimum bar** for “App Store–ready” quality fo
 ## 5) Privacy posture (what we do + what we defer)
 
 ### What we do today
-- **No backend**; data is local-only.
+- **Local-first.** Data lives on the device. Signing in is optional and turns on Supabase sync, which keeps the account (email, the name Sign in with Apple shares, the account id) and the person's mood grades, habits, goals with their notes, reminders and settings in the cloud. Journal notes go only while Sync journal notes is on (`docs/PRIVACY.md`, `docs/DECISIONS.md` § 20).
+- **Row-level security** on every table, and no function a signed-out client can call, checked with planted holes (`npm run check:rls`).
+- **Privacy manifest** declared in `app.config.js` (`ios.privacyManifests`): the required-reason APIs the native modules use, no tracking, and the data sync collects. `app.config.test.js` checks it covers every module's declared APIs.
 - **Structured logger** with redaction:
   - metadata-only logs
   - no notes / full entry payloads / settings blobs
+  - a database error keeps its code and message, never the refused row (audit row 57)
 - Console is hardened (`installSafeConsole`) to avoid accidental leakage.
 
 ### What we intentionally defer (explicitly)
 - **Encryption at rest**: not implemented (would require key management decisions and careful UX).
-- **Cloud sync / backups**: not implemented.
+- **End-to-end encryption of synced data**: not implemented. Sync is encrypted in transit (TLS). Whether notes need it before launch is open (`docs/engineering/SHIP_BAR.md`, gate 4).
 - **PII classification**: we treat all journal notes as sensitive and avoid logging them entirely.
 
 ---
@@ -168,15 +171,15 @@ Use this as the review packet unless product scope changes:
 
 | App Store field | Kairo answer |
 |---|---|
-| Data collection | The app does not collect data from this app. Mood/journal/goals/reminders stay on-device. |
+| Data collection | Collected only when the person signs in to sync, which is optional. Every type is linked to the user, not used for tracking, and collected for App Functionality: **Contact Info** Name (what Sign in with Apple shares) and Email Address; **Identifiers** User ID; **Health & Fitness** Health (mood grades; the working answer until Maxi decides, `docs/engineering/SHIP_BAR.md`); **User Content** Other User Content (habits, goals and their notes, reminders, settings, and journal notes while Sync journal notes is on). Keep it matched to `ios.privacyManifests` in `app.config.js`. |
 | Tracking | No tracking. No ATT prompt. No third-party analytics or advertising SDK. |
-| Account requirement | No account required. |
-| Network/backend | No backend or network dependency for core use. |
+| Account requirement | No account required. Signing in is optional and turns on sync. The account can be deleted in the app: Settings → Account → Delete account. |
+| Network/backend | Optional sync to Kairo's Supabase project over TLS. Core use works offline, with no account. |
 | Encryption/export compliance | Uses only standard platform/transport encryption; `usesNonExemptEncryption` is `false`. |
 | Notifications | No OS notifications are scheduled. Reminders are in-app time cues only. |
 | Location/camera/microphone/photos/contacts | Not used; no permissions requested. |
 | Medical claims | None. Kairo is a journaling/productivity app, not medical advice or diagnosis. |
-| Review notes | “Kairo is a local-first mood journal. No login is required. To test: open Today, select a mood, add a note, save, then use Calendar/Journal/Goals/Reminders/Settings from the tab bar. All sample data is user-created; the app has no backend or tracking.” |
+| Review notes | “Kairo is a local-first mood journal. No login is required. To test: open Today, select a mood, add a note, save, then use Calendar/Journal/Goals/Reminders/Settings from the tab bar. Signing in (Settings → Account) is optional and syncs entries to Kairo's backend; a demo account is in the review information. All sample data is user-created; the app has no tracking.” Before submitting, create that demo account and enter it in App Store Connect. |
 
 ## References (where the “rules” live)
 

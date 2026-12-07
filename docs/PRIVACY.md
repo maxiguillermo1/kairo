@@ -1,6 +1,6 @@
 # Kairo Privacy Policy
 
-**Last updated:** 2026-05-20  
+**Last updated:** 2026-12-07  
 **Applies to:** Kairo mobile app (iOS / Android), version 0.6.x and later unless superseded.
 
 ## Summary
@@ -22,6 +22,7 @@ Kairo **does not**:
 | Mood grades, notes, goals, habits, reminders | On-device storage (SQLite + AsyncStorage) | Core app functionality |
 | Appearance and extension toggles | On-device settings | Your preferences |
 | Same domains (when signed in) | Supabase Postgres in your configured project | Cloud backup & multi-device sync |
+| Account: email address, the name Sign in with Apple shares, account id (when signed in) | Supabase Auth in the same project | Signing in, and keeping your data to your account |
 
 When cloud sync is enabled, synced data transits over TLS to Supabase. It is not end-to-end encrypted. The app uses the public anon/publishable key with **row-level security** — users cannot access other accounts' data.
 

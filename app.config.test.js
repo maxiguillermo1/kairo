@@ -61,7 +61,7 @@ describe('app.config.js', () => {
     // doesn't always read (docs.expo.dev/guides/apple-privacy), so the app declares every category they
     // declare. Each reason must be one a module gives for that category, which catches a mistyped code,
     // and none may be 0A2A.1, a reason only a third-party SDK may give.
-    it.failing('gives a reason for every required-reason API its native modules use', () => {
+    it('gives a reason for every required-reason API its native modules use', () => {
         const declared = new Map(loadConfig('production').ios.privacyManifests.NSPrivacyAccessedAPITypes
             .map((type) => [type.NSPrivacyAccessedAPIType, type.NSPrivacyAccessedAPITypeReasons]));
         const used = new Map();
@@ -79,7 +79,7 @@ describe('app.config.js', () => {
     // cloud: data collected in Apple's sense, linked to the account, for nothing but running the app.
     // Whether mood grades count as Health data is an open question (docs/engineering/SHIP_BAR.md);
     // the working answer is yes.
-    it.failing('declares no tracking, and the data sync keeps, linked to the account and used only to run the app', () => {
+    it('declares no tracking, and the data sync keeps, linked to the account and used only to run the app', () => {
         const manifest = loadConfig('production').ios.privacyManifests;
         expect(manifest.NSPrivacyTracking).toBe(false);
         expect(manifest).not.toHaveProperty('NSPrivacyTrackingDomains');

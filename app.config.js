@@ -6,6 +6,36 @@
  */
 const APP_VARIANT = process.env.APP_VARIANT ?? 'production';
 const IS_DEV_CLIENT = APP_VARIANT === 'development';
+/** Data sync keeps in the cloud: linked to the account, used only to run the app, never to track. */
+const collected = (type) => ({
+    NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+    NSPrivacyCollectedDataTypeLinked: true,
+    NSPrivacyCollectedDataTypeTracking: false,
+    NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
+});
+/**
+ * Gate 4: the app's privacy manifest (Expo writes it to PrivacyInfo.xcprivacy). App Store Connect
+ * refuses an upload that calls a required-reason API without a reason, and the native modules are
+ * static CocoaPods libraries whose own manifests Apple doesn't always read, so the app declares what
+ * they use, with the reasons that fit Kairo (app.config.test.js checks every category is covered).
+ */
+const privacyManifests = {
+    NSPrivacyAccessedAPITypes: [
+        // Files in the app's container (SQLite, AsyncStorage, React Native), and a file the person
+        // picks to import.
+        { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp', NSPrivacyAccessedAPITypeReasons: ['C617.1', '3B52.1'] },
+        // The app's own settings, read only by the app.
+        { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['CA92.1'] },
+        // Elapsed time between events in the app (React Native's libraries).
+        { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategorySystemBootTime', NSPrivacyAccessedAPITypeReasons: ['35F9.1'] },
+        // SQLite checks the volume it writes the database to.
+        { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryDiskSpace', NSPrivacyAccessedAPITypeReasons: ['E174.1'] },
+    ],
+    NSPrivacyTracking: false,
+    // Signed in, sync keeps the account's email, name and id, and the person's entries. Mood grades
+    // count as Health until Maxi decides otherwise (docs/engineering/SHIP_BAR.md, open questions).
+    NSPrivacyCollectedDataTypes: ['EmailAddress', 'Name', 'UserID', 'Health', 'OtherUserContent'].map(collected),
+};
 const config = {
     name: IS_DEV_CLIENT ? 'Kairo (Dev)' : 'Kairo',
     slug: 'kairo',
@@ -60,6 +90,7 @@ const config = {
         config: {
             usesNonExemptEncryption: false,
         },
+        privacyManifests,
     },
     android: {
         package: 'com.maxiguillermo.kairo',
