@@ -134,6 +134,30 @@ export async function setTrackedHabitIds(ids, options) {
         }
     });
 }
+/**
+ * Tracks or stops tracking one habit, on the list as stored now. A screen sends this one change,
+ * never the whole list it loaded, which a pull may have changed since (audit row 66). Writes nothing
+ * when the habit is already so. A list that can't be read fails the change rather than replace it.
+ * @returns {Promise<string[]>} the list after the change
+ */
+export async function setHabitTracked(habitId, tracked) {
+    if (!isHabitId(habitId))
+        throw new Error(`[habitTrackingStorage] Invalid habit id: ${String(habitId)}`);
+    return withWriteLock(async () => {
+        const current = cache ? [...cache] : await readFromDisk();
+        if (current.includes(habitId) === (tracked === true))
+            return current;
+        const next = orderLikeCatalog(tracked === true ? [...current, habitId] : current.filter((id) => id !== habitId));
+        try {
+            await persistTracked(next);
+        }
+        catch (error) {
+            logger.error('storage.trackedHabits.set.failed', { error });
+            throw error;
+        }
+        return [...next];
+    });
+}
 /** Cloud pull: replace tracked habits without queueing them for upload again. */
 export async function setTrackedHabitIdsForSync(ids) {
     return setTrackedHabitIds(ids, { notify: false });

@@ -5,7 +5,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import { resumeGoal, setGoalLength, upsertGoal } from '@/storage';
+import { resumeGoal, setGoalLength } from '@/storage';
 import GoalsScreen from './GoalsScreen';
 
 const mockGoals = { current: [] };
@@ -17,7 +17,6 @@ jest.mock('@/storage', () => ({
     ...jest.requireActual('@/storage'),
     setGoalLength: jest.fn(async () => null),
     resumeGoal: jest.fn(async () => null),
-    upsertGoal: jest.fn(async () => null),
 }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-navigation/native', () => ({
@@ -70,8 +69,7 @@ describe('GoalsScreen', () => {
         await act(async () => {
             fireEvent.press(screen.getByLabelText('Save goal length'));
         });
-        expect(setGoalLength).toHaveBeenCalledWith('goal-run', 30);
-        expect(upsertGoal).not.toHaveBeenCalled();
+        expect(setGoalLength.mock.calls).toEqual([['goal-run', 30]]);
     });
 
     it('makes a goal never ending, and resumes a paused one, by id', async () => {
@@ -83,7 +81,6 @@ describe('GoalsScreen', () => {
         mockGoals.current = [listed('archived')];
         const paused = render(React.createElement(GoalsScreen));
         await chooseOption(paused, 'Resume');
-        expect(resumeGoal).toHaveBeenCalledWith('goal-run');
-        expect(upsertGoal).not.toHaveBeenCalled();
+        expect(resumeGoal.mock.calls).toEqual([['goal-run']]);
     });
 });

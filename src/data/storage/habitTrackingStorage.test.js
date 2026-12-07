@@ -24,6 +24,27 @@ describe('habitTrackingStorage resilience', () => {
         expect(ids.includes('workout')).toBe(true);
         expect(ids.some((x) => String(x).includes('not_a_real'))).toBe(false);
     });
+    // Row 66: a switch sends one habit's change, applied to the list as stored now. The whole list
+    // from the screen could be older than another phone's change a sync brought.
+    it('setHabitTracked changes one habit on the list as stored now', async () => {
+        const habitTracking = require('./habitTrackingStorage');
+        await habitTracking.setTrackedHabitIds(['workout']);
+        await habitTracking.setHabitTracked('read_book', true);
+        await habitTracking.setHabitTracked('workout', false);
+        expect(await habitTracking.getTrackedHabitIds()).toEqual(['read_book']);
+        await habitTracking.setHabitTracked('meditate', true);
+        expect(await habitTracking.getTrackedHabitIds()).toEqual(['read_book', 'meditate']);
+    });
+    it('setHabitTracked writes nothing when the habit is already so', async () => {
+        const habitTracking = require('./habitTrackingStorage');
+        await habitTracking.setTrackedHabitIds(['workout']);
+        const generation = habitTracking.getHabitTrackingCacheGeneration();
+        expect(await habitTracking.setHabitTracked('workout', true)).toEqual(['workout']);
+        expect(await habitTracking.setHabitTracked('read_book', false)).toEqual(['workout']);
+        expect(habitTracking.getHabitTrackingCacheGeneration()).toBe(generation);
+        await habitTracking.setHabitTracked('read_book', true);
+        expect(habitTracking.getHabitTrackingCacheGeneration()).toBe(generation + 1);
+    });
     it('does not let a stale cold load overwrite a newer write cache', async () => {
         const habitTracking = require('./habitTrackingStorage');
         globalThis.__KAIRO_CHAOS__ = {

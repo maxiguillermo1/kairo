@@ -292,6 +292,15 @@ export async function upsertGoal(input) {
     });
 }
 /**
+ * Creates a goal from the fields given. A screen changes an existing goal by id (`setGoalLength`,
+ * `resumeGoal`, `archiveGoal`, `addGoalProgress`), never by saving a copy it loaded (audit row 65).
+ */
+export async function createGoal(fields) {
+    if (fields.id !== undefined)
+        throw new Error('[goalsStorage] createGoal makes a new goal. Change one by id.');
+    return upsertGoal(fields);
+}
+/**
  * Changes only what `patch` returns for the goal as stored now, under the write lock, so nothing a
  * screen loaded earlier is written back (audit row 65). Writes nothing when nothing changes.
  */

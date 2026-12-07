@@ -136,6 +136,7 @@ function createDevice(name, { notesOn, signedIn = true }) {
             name,
             mood: require('../../data/storage/moodStorage'),
             habits: require('../../data/storage/habitSelectionsStorage'),
+            tracked: require('../../data/storage/habitTrackingStorage'),
             goals: require('../../data/storage/goalsStorage'),
             reminders: require('../../data/storage/tasksStorage'),
             settings: require('../../data/storage/settingsStorage'),
@@ -360,10 +361,7 @@ describe('two phones, one account: a check-off changed on both', () => {
     });
 });
 
-describe('two phones, one account: a reminder changed on both', () => {
-    // Row 46: A's older change to a reminder reaches the cloud after B synced a later one. The
-    // keep-newer rule must leave B's row, and A's next pull must bring B's change.
-    // Row 45: the keep-newer rule orders two phones' changes to the same goal.
+describe('two phones, one account: a screen loaded before a sync', () => {
     // Row 65: the Goals screen kept the list it loaded and saved a goal's new length from it. A sync runs
     // after every change, so the other phone's log could land in between, and the save dropped it on both
     // phones. Now a length change touches only the length, and no save can drop a logged day.
@@ -396,6 +394,61 @@ describe('two phones, one account: a reminder changed on both', () => {
         expect({ A: await phoneGoals(phones.A), B: await phoneGoals(phones.B) }).toEqual({ A: renamed, B: renamed });
     });
 
+    // Row 66: the Habits screen and Today's strip flipped what the phone held, and the Habits screen
+    // saved the whole tracked list it loaded. A pull doesn't refresh an open screen, so a tap there
+    // undid the other phone's change, and the tap seemed to bounce back.
+    it("row 66: a habit tapped on a screen loaded before the other phone's check-off arrived stays checked", async () => {
+        phones = createPhones();
+        const [habitId] = HABITS;
+        const day = '2026-03-02';
+        const shown = (await phones.B.habits.getHabitSelectionsForDate(day)).includes(habitId);
+        tick();
+        await phones.A.habits.setHabitChecked(day, habitId, true);
+        await settle();
+        await sync(phones.A);
+        await sync(phones.B);
+        // The person taps the unchecked habit on B's screen to check it.
+        tick();
+        await phones.B.habits.setHabitChecked(day, habitId, !shown);
+        await settle();
+        await syncUntilQuiet(phones);
+        const checked = async (phone) => (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId);
+        const live = (mockCloud.tables.habit_selections ?? []).filter((r) => r.date === day && r.habit_id === habitId && !r.deleted_at);
+        expect({ A: await checked(phones.A), B: await checked(phones.B), cloud: live.length === 1 })
+            .toEqual({ A: true, B: true, cloud: true });
+    });
+
+    it('row 66: a habit switched off on a screen loaded before the other phone tracked another keeps that one tracked', async () => {
+        phones = createPhones();
+        const [kept, switched] = HABITS;
+        tick();
+        await phones.A.tracked.setHabitTracked(kept, false);
+        await settle();
+        await syncUntilQuiet(phones);
+        const shown = await phones.B.tracked.getTrackedHabitIds();
+        expect(shown).not.toContain(kept);
+        tick();
+        await phones.A.tracked.setHabitTracked(kept, true);
+        await settle();
+        await sync(phones.A);
+        await sync(phones.B);
+        // The person switches the other habit off on B's screen.
+        tick();
+        await phones.B.tracked.setHabitTracked(switched, false);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B]) {
+            const ids = await phone.tracked.getTrackedHabitIds();
+            expect({ phone: phone.name, kept: ids.includes(kept), switched: ids.includes(switched) })
+                .toEqual({ phone: phone.name, kept: true, switched: false });
+        }
+    });
+});
+
+describe('two phones, one account: a reminder changed on both', () => {
+    // Row 46: A's older change to a reminder reaches the cloud after B synced a later one. The
+    // keep-newer rule must leave B's row, and A's next pull must bring B's change.
+    // Row 45: the keep-newer rule orders two phones' changes to the same goal.
     it('a goal rename that lands after the other phone synced a later one leaves both with the later one', async () => {
         phones = createPhones();
         tick();

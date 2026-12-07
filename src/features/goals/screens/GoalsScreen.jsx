@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LiquidGlass, ScreenHeader, screenHeaderPrimaryTabPaddingX } from '@/components';
-import { addGoalProgress, archiveGoal, deleteGoal, resumeGoal, setGoalLength, upsertGoal } from '@/storage';
+import { addGoalProgress, archiveGoal, createGoal, deleteGoal, resumeGoal, setGoalLength } from '@/storage';
 import { computeGoalProgress, formatDateForDisplay, getToday, goalLoggedDayCount, isValidLocalCalendarDayKey, } from '@/utils';
 import { useGoalsFocusLoad } from '@/hooks';
 import { borderRadius, spacing, typography, useAppTheme } from '@/theme';
@@ -313,7 +313,7 @@ export default function GoalsScreen() {
             return;
         const target = Math.max(1, Number(draftTarget) || 1);
         try {
-            await upsertGoal({
+            await createGoal({
                 title,
                 type: draftType,
                 category: draftCategory,

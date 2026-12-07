@@ -109,6 +109,13 @@ module.exports = [
               message:
                 'UI code must not import from `data/*` directly. Import persistence APIs from the `storage` facade.',
             },
+            {
+              // Audit rows 65 and 66: a screen shows what it loaded and doesn't hear about a pull.
+              group: ['@/storage', '**/storage'],
+              importNames: ['toggleHabitForDate', 'setTrackedHabitIds', 'upsertGoal'],
+              message:
+                "A screen sends one change, applied to what the phone holds now: setHabitChecked with the state it showed flipped, setHabitTracked, createGoal, or a goal change by id. A flip, a whole list or a whole goal from a screen undoes another phone's change that a pull brought after the screen loaded (audit rows 65 and 66).",
+            },
           ],
         },
       ],

@@ -272,7 +272,20 @@ export async function getHabitMarkedDayCounts() {
     const all = await getBundle();
     return deriveMarkedDayCountsFromSelections(all.selections);
 }
+/**
+ * Leaves one habit checked or cleared on a day, as the person asked. A screen passes the state it
+ * showed, flipped: it doesn't hear about a pull, so flipping what the phone holds could undo a
+ * check-off another phone sent since it loaded (audit row 66). Writes nothing when the day already
+ * holds that state.
+ */
+export async function setHabitChecked(date, habitId, checked) {
+    return writeHabitCheck(date, habitId, () => checked === true);
+}
+/** Flips one habit on a day from what the phone holds now. Screens use `setHabitChecked`. */
 export async function toggleHabitForDate(date, habitId) {
+    return writeHabitCheck(date, habitId, (had) => !had);
+}
+async function writeHabitCheck(date, habitId, decide) {
     if (!isValidISODateKey(date)) {
         throw new Error(`[habitSelectionsStorage] Invalid date key: ${String(date)}`);
     }
@@ -283,16 +296,19 @@ export async function toggleHabitForDate(date, habitId) {
         const all = await getMutableBundleForWrite();
         const base = all.selections[date] ?? [];
         const had = base.includes(habitId);
-        const next = had
-            ? orderHabitIdsForPersist(base.filter((id) => id !== habitId))
-            : orderHabitIdsForPersist([...base, habitId]);
+        const checked = decide(had);
+        if (checked === had)
+            return { habitIdsForDate: orderHabitIdsForPersist(base), markedDayCounts: deriveMarkedDayCountsFromSelections(all.selections) };
+        const next = checked
+            ? orderHabitIdsForPersist([...base, habitId])
+            : orderHabitIdsForPersist(base.filter((id) => id !== habitId));
         if (next.length === 0)
             delete all.selections[date];
         else
             all.selections[date] = next;
         const markedDayCounts = deriveMarkedDayCountsFromSelections(all.selections);
         try {
-            await persistBundle(all, [{ date, habitId, checked: !had, at: Date.now() }]);
+            await persistBundle(all, [{ date, habitId, checked, at: Date.now() }]);
         }
         catch (error) {
             logger.error('storage.habitSelections.toggle.failed', { error });

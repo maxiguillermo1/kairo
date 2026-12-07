@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { toggleHabitForDate, getHabitSelectionsForDate, getTrackedHabitIds, getHabitSelectionsCacheGeneration, getHabitTrackingCacheGeneration, peekHabitSelectionsForDateFromSessionCache, peekTrackedHabitIdsFromSessionCache, } from '../storage';
+import { setHabitChecked, getHabitSelectionsForDate, getTrackedHabitIds, getHabitSelectionsCacheGeneration, getHabitTrackingCacheGeneration, peekHabitSelectionsForDateFromSessionCache, peekTrackedHabitIdsFromSessionCache, } from '../storage';
 import { catalogHabitsForTodayStrip, shouldRenderTodayHabitStrip, afterCurrentWork } from '../utils';
 import { useAppTheme } from '../theme';
 import { haptics } from '../system/haptics';
@@ -165,7 +165,8 @@ export function useTodayHabitStripModel(date) {
             return next;
         });
         try {
-            const { habitIdsForDate } = await toggleHabitForDate(writeDate, id);
+            // Row 66: what the person saw, flipped. A pull doesn't refresh the strip.
+            const { habitIdsForDate } = await setHabitChecked(writeDate, id, !previous.has(id));
             if (!mountedRef.current || dateRef.current !== writeDate)
                 return;
             const next = new Set(habitIdsForDate);

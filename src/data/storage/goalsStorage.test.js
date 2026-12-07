@@ -73,6 +73,15 @@ describe('goalsStorage foundation', () => {
             at.mockRestore();
         }
     });
+    // Row 65: a screen makes new goals with createGoal and changes one by id, so it has no call that
+    // saves a goal it loaded.
+    it('createGoal makes a new goal and refuses one with an id', async () => {
+        const goals = require('./goalsStorage');
+        const made = await goals.createGoal({ title: 'Read', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' } });
+        expect((await goals.getGoals()).map((g) => [g.id, g.title])).toEqual([[made.id, 'Read']]);
+        await expect(goals.createGoal({ ...made, title: 'Read more' })).rejects.toThrow('createGoal makes a new goal');
+        expect((await goals.getGoalById(made.id)).title).toBe('Read');
+    });
     it('creates goals and returns defensive copies', async () => {
         const goals = require('./goalsStorage');
         const created = await goals.upsertGoal({

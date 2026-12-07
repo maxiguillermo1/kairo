@@ -7,6 +7,7 @@ export * from '../storage/goalsStorage';
 export const goalsRepository = {
     getGoals: goalsImpl.getGoals,
     upsertGoal: goalsImpl.upsertGoal,
+    createGoal: goalsImpl.createGoal,
     addGoalProgress: goalsImpl.addGoalProgress,
     setGoalLength: goalsImpl.setGoalLength,
     resumeGoal: goalsImpl.resumeGoal,

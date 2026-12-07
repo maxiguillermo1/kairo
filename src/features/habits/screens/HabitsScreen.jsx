@@ -11,7 +11,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScreenHeader, HabitListRow, HabitListRowSeparator } from '@/components';
 import { HABIT_CATALOG, HABIT_IDS, afterCurrentWork } from '@/utils';
 import { useTodayKey } from '@/hooks/useTodayKey';
-import { getHabitSelectionsForDate, getHabitMarkedDayCounts, getHabitSelectionsCacheGeneration, toggleHabitForDate, getTrackedHabitIds, getHabitTrackingCacheGeneration, setTrackedHabitIds, } from '@/storage';
+import { getHabitSelectionsForDate, getHabitMarkedDayCounts, getHabitSelectionsCacheGeneration, setHabitChecked, getTrackedHabitIds, getHabitTrackingCacheGeneration, setHabitTracked, } from '@/storage';
 import { borderRadius, spacing, typography, useAppTheme } from '@/theme';
 import { Touchable } from '@/ui/Touchable';
 import { usePerfScreen } from '@/perf';
@@ -123,7 +123,8 @@ export default function HabitsScreen() {
             return next;
         });
         try {
-            const { habitIdsForDate, markedDayCounts } = await toggleHabitForDate(day, id);
+            // Row 66: what the person saw, flipped. A pull doesn't refresh this screen.
+            const { habitIdsForDate, markedDayCounts } = await setHabitChecked(day, id, !previous.has(id));
             if (!mountedRef.current || !focusedRef.current)
                 return;
             const next = new Set(habitIdsForDate);
@@ -159,7 +160,7 @@ export default function HabitsScreen() {
         setTracked(next);
         trackedRef.current = next;
         try {
-            await setTrackedHabitIds(Array.from(next));
+            await setHabitTracked(id, on);
         }
         catch (e) {
             if (!mountedRef.current || !focusedRef.current)

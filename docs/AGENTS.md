@@ -103,7 +103,7 @@ Human process overlap: [`CONTRIBUTING.md`](./CONTRIBUTING.md). **Agents should s
 ## Non-negotiables
 
 1. **User-visible behavior** — Do not change flows, layouts, animations, or persistence semantics unless the user explicitly asked for a behavior change.
-2. **Storage boundaries** — UI imports **`src/storage`** only; never **`AsyncStorage`** or **`src/data/storage/*`** from screens, components, hooks, theme, navigation, app shells, or extensions.
+2. **Storage boundaries** — UI imports **`src/storage`** only; never **`AsyncStorage`** or **`src/data/storage/*`** from screens, components, hooks, theme, navigation, app shells, or extensions. A screen writes **one change applied to what the phone holds now** (`setHabitChecked` with the state it showed, flipped, `setHabitTracked`, `createGoal`, goal changes by id), never a copy it loaded: it doesn't hear about a pull, so that copy can be older than the other phone's change (audit rows 65 and 66; ESLint rejects `toggleHabitForDate`, `setTrackedHabitIds` and `upsertGoal` in UI code).
 3. **Date keys** — Calendar identity uses local **`YYYY-MM-DD`** only; never `toISOString().slice(...)` for day keys (ESLint enforces this).
 4. **Logging** — No `console.*` in UI layers; use **`logger`** from **`src/security`** with **metadata only** (no journal text, full entries, or raw settings blobs).
 5. **Local data safety** — Forward-only schema rail; each migration step is preceded by an automatic **`kairo.migrationBackup.*`** snapshot (see **`docs/DATA_SAFETY.md`** + **`docs/DATA_ARCHITECTURE.md`**). Internal full-export envelope for tools/tests: **`src/data/persistence/localExport/kairoLocalExport.js`**. New persisted keys require **`DATA_CONTRACT.md`** updates in the same PR.
@@ -392,7 +392,7 @@ CI runs this on every push and PR. It covers lint, the agent-doc check, tests, s
 ## Goals — technical detail
 
 - **Paused / archived**: `archiveGoal`; progress blocked while archived. Resume with `resumeGoal(id)`.
-- **Changes by id**: a screen changes a goal's length with `setGoalLength(id, days)`, never by saving the goal from its list, which can be older than a log another phone sent. `upsertGoal` never changes an existing goal's logged days (audit row 65).
+- **Changes by id**: a screen makes a goal with `createGoal(fields)` and changes its length with `setGoalLength(id, days)`, never by saving the goal from its list, which can be older than a log another phone sent. `upsertGoal` never changes an existing goal's logged days, and UI code can't import it (audit row 65).
 - **Duration**: `durationDays` **`undefined`** = legacy/default target behavior; **number** = finite day run; **`null`** = never-ending day counter mode (see Goals UI copy and `goalMath`).
 
 ---

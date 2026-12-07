@@ -4,7 +4,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resetPersistenceBootstrapForTests } from '../persistence/bootstrap';
-import { clearAllHabitSelections, getHabitMarkedDayCounts, getHabitSelectionsForDate, resetHabitSelectionsStorageSessionStateForTests, toggleHabitForDate, } from './habitSelectionsStorage';
+import { clearAllHabitSelections, getHabitMarkedDayCounts, getHabitSelectionsCacheGeneration, getHabitSelectionsForDate, resetHabitSelectionsStorageSessionStateForTests, setHabitChecked, toggleHabitForDate, } from './habitSelectionsStorage';
 const KEY = 'kairo.habitSelections';
 describe('habitSelectionsStorage', () => {
     beforeEach(async () => {
@@ -21,6 +21,27 @@ describe('habitSelectionsStorage', () => {
         }));
         expect(await getHabitSelectionsForDate('2026-06-01')).toEqual(['workout', 'read_book']);
         expect(await getHabitMarkedDayCounts()).toMatchObject({ workout: 1, read_book: 1 });
+    });
+    // Row 66: a tap sends the state the person saw, flipped. A toggle flipped what the phone held,
+    // which a sync could have changed since the screen loaded.
+    it('setHabitChecked leaves the day as asked, whatever it held', async () => {
+        await setHabitChecked('2026-06-05', 'workout', true);
+        expect(await getHabitSelectionsForDate('2026-06-05')).toEqual(['workout']);
+        await setHabitChecked('2026-06-05', 'workout', true);
+        expect(await getHabitSelectionsForDate('2026-06-05')).toEqual(['workout']);
+        await setHabitChecked('2026-06-05', 'workout', false);
+        await setHabitChecked('2026-06-05', 'workout', false);
+        expect(await getHabitSelectionsForDate('2026-06-05')).toEqual([]);
+    });
+    // Every write moves the cache generation, which open screens compare to decide whether to reload.
+    it('setHabitChecked writes nothing when the day already holds that state', async () => {
+        await setHabitChecked('2026-06-06', 'workout', true);
+        const generation = getHabitSelectionsCacheGeneration();
+        expect((await setHabitChecked('2026-06-06', 'workout', true)).habitIdsForDate).toEqual(['workout']);
+        expect((await setHabitChecked('2026-06-06', 'read_book', false)).habitIdsForDate).toEqual(['workout']);
+        expect(getHabitSelectionsCacheGeneration()).toBe(generation);
+        await setHabitChecked('2026-06-06', 'read_book', true);
+        expect(getHabitSelectionsCacheGeneration()).toBe(generation + 1);
     });
     it('counts one per day across three dates', async () => {
         await toggleHabitForDate('2026-06-10', 'meditate');

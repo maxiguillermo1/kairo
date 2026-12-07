@@ -52,4 +52,19 @@ describe('useTodayHabitStripModel', () => {
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
     });
+    // Row 66: the strip doesn't hear about a pull. A tap must do what the person saw, not flip what
+    // the phone holds, or another phone's check-off is undone and the tap seems to bounce back.
+    it('a tap checks a habit shown unchecked, even when a sync checked it after the strip loaded', async () => {
+        const { result } = renderHook(() => useTodayHabitStripModel(day), { wrapper: TestWrapper });
+        await act(async () => {
+            await waitFor(() => expect(result.current.trackedReady).toBe(true));
+        });
+        expect(result.current.selected.has('workout')).toBe(false);
+        await habitSelections.setHabitChecked(day, 'workout', true);
+        await act(async () => {
+            await result.current.onToggle('workout');
+        });
+        expect(await habitSelections.getHabitSelectionsForDate(day)).toContain('workout');
+        expect(result.current.selected.has('workout')).toBe(true);
+    });
 });
