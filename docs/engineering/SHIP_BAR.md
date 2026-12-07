@@ -28,6 +28,7 @@ Working guesses stand until Maxi answers.
 - Which iPhone is the oldest Kairo supports? Guess: iPhone 12.
 - Do mood grades count as Health data on the App Store label and in the privacy manifest? Apple counts "any other user provided health or medical data" (App privacy details on the App Store). Guess: yes, until Maxi decides.
 - How many accounts must 1.0 hold? Guess: 10,000, with a peak of about 12 syncs a second (`docs/engineering/LOAD_TEST.md`).
+- Do synced journal notes need end-to-end encryption before 1.0? `docs/engineering/NOTES_ENCRYPTION.md` sets out three choices with sources and costs. Ship as is, encrypt notes end-to-end (and maybe the grade), or keep notes on the phone. No working guess. The choice decides what a person must keep safe, so it waits for Maxi.
 - What is the production Supabase row limit? It no longer decides correctness, because reads page past any limit (row 37). Guess: 1,000, the default.
 
 ## Order of work
@@ -36,6 +37,6 @@ Working guesses stand until Maxi answers.
 2. Data at scale (gates 1 and 8). Done: paged reads and the 10-year restore test (`a8b44c9`), a CI job with a local Supabase, reminders and settings in iPhone backups, and rows 39–41. Next: a load test (gate 8), then the platform upgrade.
 3. Platform and release (gates 6 and 7). The current Expo SDK, one version per change (55 to 58 done on 2026-12-07), then EAS Build and Submit to TestFlight.
 4. Real device (gates 2, 3 and 5). Speed and accessibility on a physical iPhone, then a crash-free TestFlight cohort.
-5. Privacy at scale (gate 4). Done: row-level security on every table and client-callable function, proved by planted holes (`1f9350f`). The app's privacy manifest declares only Kairo's reasons, and every iOS build checks the built app against it (§ 21). Next: whether notes sync needs end-to-end encryption before launch.
+5. Privacy at scale (gate 4). Done: row-level security on every table and client-callable function, proved by planted holes (`1f9350f`). The app's privacy manifest declares only Kairo's reasons, and every iOS build checks the built app against it (§ 21). Next: whether notes sync needs end-to-end encryption before launch (`docs/engineering/NOTES_ENCRYPTION.md`, waiting on Maxi).
 
 Data comes first because lost entries can't be recovered. The platform upgrade comes before device testing so nothing is measured twice.
