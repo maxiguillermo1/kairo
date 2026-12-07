@@ -44,6 +44,18 @@ describe('pullCloudDataToLocal', () => {
         expect(Object.fromEntries(tables.map((t) => [t, (mockCloud.rowsServed[t] ?? 0) - before[t]])))
             .toEqual({ mood_entries: 0, habit_selections: 0, reminder_items: 0, setting_items: 0 });
     });
+    // Gate 8, open for goals: their pull replaces the whole goals record, so it still reads every goal
+    // and every progress day on every sync.
+    it.failing('gate 8: a sync after nothing changed downloads no goal rows', async () => {
+        mockCloud.tables.goals = owned([{ id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Run', updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }]);
+        mockCloud.tables.goal_progress = owned([{ goal_id: 'g1', date: '2026-05-01', value: 1, note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null }]);
+        const tables = ['goals', 'goal_progress'];
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier());
+        const before = Object.fromEntries(tables.map((t) => [t, mockCloud.rowsServed[t] ?? 0]));
+        expect(before).toEqual({ goals: 1, goal_progress: 1 });
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier());
+        expect(Object.fromEntries(tables.map((t) => [t, (mockCloud.rowsServed[t] ?? 0) - before[t]]))).toEqual({ goals: 0, goal_progress: 0 });
+    });
     // Row 50: each shared setting is a cloud row with the time it changed.
     it('merges settings as records: a setting the cloud changed later wins, one this phone changed later stays', async () => {
         mockCloud.tables.setting_items = owned([
