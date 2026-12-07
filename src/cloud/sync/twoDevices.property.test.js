@@ -80,6 +80,7 @@ function createDevice(name, { notesOn, signedIn = true }) {
         const authCache = require('../auth/authSessionCache');
         const syncLink = require('./syncLink');
         const { runFreshSignInFlow } = require('../auth/freshSignInFlow');
+        const { clearLocalUserDataOnLogout } = require('../../data/sync/cloudLogout');
         if (signedIn)
             authCache.setCachedAuthSession(SESSION);
         device = {
@@ -89,6 +90,15 @@ function createDevice(name, { notesOn, signedIn = true }) {
                 authCache.setCachedAuthSession(SESSION);
                 await syncLink.setSyncLink({ state: 'linked', userId: USER.id });
                 await runFreshSignInFlow(SESSION);
+            },
+            /** What the app does when this phone's person signs out (AuthContext.signOutUser, then wipeDevice). */
+            signOut: async () => {
+                await syncLink.setSyncLink({ state: 'signing_out', userId: USER.id });
+                mockSignedIn.delete(name);
+                authCache.clearCachedAuthSession();
+                await engine.onUserSignedOut();
+                await clearLocalUserDataOnLogout();
+                await syncLink.setSyncLink(syncLink.NEVER_LINKED);
             },
             name,
             mood: require('../../data/storage/moodStorage'),
@@ -933,11 +943,11 @@ describe('two phones, one account: first sign-in', () => {
         expect({ A: await reminderView(phones.A), B: await reminderView(phones.B) }).toEqual({ A: {}, B: {} });
     });
 
-    // Row 49, open: a phone remembers when it changed each check-off, even while signed out, and the
-    // pull treats those times like changes it will upload. A change made while signed out never
-    // uploads, so after signing in the phone keeps its own state over the other phone's check-off for
-    // good. Found by the sign-in property at run 132 of 3,000.
-    it.failing('row 49: a check-off cleared while signed out does not hold back the other phone\'s', async () => {
+    // Row 49: a phone noted when it changed each check-off, even while signed out, and the pull treated
+    // those times like changes it would upload. A change made while signed out never uploads, so after
+    // signing in the phone kept its own state over the other phone's for good. Now only queued changes
+    // are noted (syncBridge). Found by the sign-in property at run 132 of 3,000.
+    it('row 49: a check-off cleared while signed out does not hold back the other phone\'s', async () => {
         phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
         const [habitId] = HABITS;
         const day = '2026-03-02';
@@ -956,6 +966,86 @@ describe('two phones, one account: first sign-in', () => {
         await syncUntilQuiet(phones);
         const checked = [checkOff(day, habitId)];
         expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: checked, B: checked });
+    });
+
+    /** Holds the phone's outbox writes until `release()`: its changes are made but not yet queued. */
+    function holdQueueing(phone) {
+        let release;
+        const held = new Promise((resolve) => {
+            release = resolve;
+        });
+        const enqueue = phone.outbox.enqueueSyncOperation;
+        const spy = jest.spyOn(phone.outbox, 'enqueueSyncOperation').mockImplementation(async (op) => {
+            await held;
+            return enqueue(op);
+        });
+        return async () => {
+            release();
+            spy.mockRestore();
+            await settle();
+        };
+    }
+
+    // Rows 44, 46 and 49: a change counts as queued from the moment it is made, through the times the
+    // bridge notes, because its outbox write can land after a pull has read the outbox.
+    it('a check-off cleared while its upload is still being queued stays cleared through a pull', async () => {
+        phones = createPhones();
+        const [habitId] = HABITS;
+        const day = '2026-03-01';
+        tick();
+        await phones.B.habits.toggleHabitForDate(day, habitId);
+        await settle();
+        await sync(phones.B);
+        await sync(phones.A);
+        const release = holdQueueing(phones.A);
+        tick();
+        await phones.A.habits.toggleHabitForDate(day, habitId);
+        await settle();
+        await sync(phones.A); // reads the cloud's older check and an outbox without A's clear
+        expect(await phoneCheckOffs(phones.A)).toEqual([]);
+        await release();
+        await syncUntilQuiet(phones);
+        expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: [], B: [] });
+    });
+
+    it('a reminder deleted while its upload is still being queued stays deleted through a pull', async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        tick();
+        const [item] = await phones.B.reminders.addTaskForDate(day, 'Call the bank');
+        await settle();
+        await sync(phones.B);
+        await sync(phones.A);
+        const release = holdQueueing(phones.A);
+        tick();
+        await phones.A.reminders.deleteTaskForDate(day, item.id);
+        await settle();
+        await sync(phones.A); // reads the cloud's live reminder and an outbox without A's delete
+        expect(await reminderView(phones.A)).toEqual({});
+        await release();
+        await syncUntilQuiet(phones);
+        expect({ A: await reminderView(phones.A), B: await reminderView(phones.B) }).toEqual({ A: {}, B: {} });
+    });
+
+    // A sign-out wipes the phone, and the wipe forgets the noted times: they were about data the phone
+    // no longer holds, and they would hold back the account's own rows when its person signs back in.
+    it("a phone that signs out and back in gets the account's check-offs and reminders back", async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        const day = '2026-03-01';
+        tick();
+        await phones.A.habits.toggleHabitForDate(day, habitId);
+        const [item] = await phones.A.reminders.addTaskForDate(day, 'Call the bank');
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.A.signOut();
+        expect({ checkOffs: await phoneCheckOffs(phones.A), reminders: await reminderView(phones.A) }).toEqual({ checkOffs: [], reminders: {} });
+        tick();
+        await phones.A.signIn();
+        await settle();
+        expect({ checkOffs: await phoneCheckOffs(phones.A), reminders: await reminderView(phones.A) })
+            .toEqual({ checkOffs: [checkOff(day, habitId)], reminders: { [day]: [`${item.id} open`] } });
     });
 
     it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {

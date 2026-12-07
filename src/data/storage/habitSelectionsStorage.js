@@ -28,7 +28,7 @@ import { logger } from '../../lib/security/logger';
 import { isValidISODateKey } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { clearHabitSelectionsOnDisk, loadHabitSelectionsJsonFromDisk, persistHabitSelectionsJsonToDisk, quarantineRawHabitSelectionsJson, } from './habitSelectionsBackend';
-import { notifyHabitChanges } from '../sync/syncBridge';
+import { forgetQueuedChangeTimes, notifyHabitChanges, queuedChangeTimes } from '../sync/syncBridge';
 const STORAGE_KEY = 'kairo.habitSelections';
 const STORAGE_VERSION = 3;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
@@ -245,11 +245,6 @@ async function getMutableBundleForWrite() {
         return cloneTrustedBundle(await loadPromise);
     return cloneTrustedBundle(await readFromDisk());
 }
-/**
- * When this session last set or cleared each check-off (`date|habitId`). Pull treats these like
- * queued changes, which covers a toggle whose outbox write hasn't landed yet (audit row 44).
- */
-const changedAt = new Map();
 /** `changes`: the check-offs this write set or cleared, each `{ date, habitId, checked, at }`. */
 async function persistBundle(next, changes = []) {
     await ensureLocalPersistenceReady();
@@ -259,8 +254,6 @@ async function persistBundle(next, changes = []) {
     cacheGeneration += 1;
     loadPromise = null;
     cache = safe;
-    for (const change of changes)
-        changedAt.set(`${change.date}|${change.habitId}`, change.at);
     notifyHabitChanges(changes);
 }
 export async function getHabitSelectionsForDate(date) {
@@ -349,7 +342,7 @@ export async function clearAllHabitSelections() {
             loadPromise = null;
             cache = { selections: {}, toggleTotals: {} };
             // A wiped device, such as after sign-out, must not hold change times over the next account's rows.
-            changedAt.clear();
+            forgetQueuedChangeTimes('habit');
         }
         catch (error) {
             logger.error('storage.habitSelections.clear.failed', { error });
@@ -359,14 +352,15 @@ export async function clearAllHabitSelections() {
 }
 /**
  * Pull's write, which sync doesn't hear about: `merge(selections, changedAt)` runs under the write
- * lock, so a toggle lands before or after it, never inside it (audit rows 39 and 44).
+ * lock, so a toggle lands before or after it, never inside it (audit rows 39 and 44). `changedAt`
+ * holds the times of this phone's queued check-off changes (`queuedChangeTimes`, audit row 49).
  */
 export async function mergeHabitSelectionsForSync(merge) {
     return withWriteLock(async () => {
         await ensureLocalPersistenceReady();
         assertLocalPersistenceWritable();
         const current = await getMutableBundleForWrite();
-        const selections = parseSelectionsRoot(await merge(current.selections, new Map(changedAt)));
+        const selections = parseSelectionsRoot(await merge(current.selections, queuedChangeTimes('habit')));
         await persistHabitSelectionsJsonToDisk(serializeCanonicalSelections(selections), selections);
         cacheGeneration += 1;
         loadPromise = null;
@@ -416,7 +410,7 @@ export async function getHabitSelectionsRecordSnapshot() {
 /** Clears in-memory session state for unit tests (`jest.resetModules` alternative when only this store must reset). */
 export function resetHabitSelectionsStorageSessionStateForTests() {
     invalidateHabitSelectionsSessionCache();
-    changedAt.clear();
+    forgetQueuedChangeTimes('habit');
 }
 export function invalidateHabitSelectionsSessionCache() {
     cache = null;

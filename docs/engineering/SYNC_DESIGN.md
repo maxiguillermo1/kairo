@@ -149,7 +149,7 @@ A habits snapshot carried every check-off the phone held, and push added the one
 - A toggle queues `{ kind: 'habit_change', date, habitId, checked, at }`. A newer change to the same check-off replaces the queued one.
 - The cloud keeps one row per check-off. A cleared one stays as a tombstone (`deleted_at` set, `updated_at_ms` the time it was cleared), and the keep-newer trigger orders two phones' changes, as for moods (§9).
 - Push upserts the queued changes, many rows a request.
-- Pull merges under the habits write lock (`src/cloud/sync/habitMerge.js`). A cloud row newer than the queued change for its check-off wins, and that change is dropped; otherwise the phone keeps its change. A toggle made this session counts as queued even before its outbox write lands. A check-off with no cloud row stays as the phone has it.
+- Pull merges under the habits write lock (`src/cloud/sync/habitMerge.js`). A cloud row newer than the queued change for its check-off wins, and that change is dropped; otherwise the phone keeps its change. A toggle counts as queued from the moment it is made, before its outbox write lands: the bridge notes the time of each change it queues, for the account it queues for, and pull reads those notes (`queuedChangeTimes` in `src/data/sync/syncBridge.js`). A change made while signed out is never noted, because it never uploads (row 49), and a wipe forgets the notes. A check-off with no cloud row stays as the phone has it.
 - A first sign-in queues the device's own check-offs as changes made at sign-in, so they win, and leaves the account's to the cloud (§8, row 48).
 
 The tombstones are also what incremental download needs for habits (gate 8).
@@ -169,7 +169,7 @@ A reminder day uploaded as one snapshot stamped with the upload time, so the pho
 
 - Every write to a day queues one `{ kind: 'reminder_change', itemId, date, item, deleted, at }` per reminder it added, changed or deleted. The outbox keeps the latest change per reminder. Ops name the reminder `itemId`, because `id` is the op's own id.
 - The cloud keeps one `reminder_items` row per reminder, keyed by its id, a deleted one as a tombstone, under the keep-newer rule. The migration copies reminders already in `task_day_items` into it; the app no longer reads or writes that table.
-- Push upserts the queued changes, 500 rows a request. Pull merges one day at a time under the reminders write lock (`src/cloud/sync/reminderMerge.js`), with a reminder changed this session counting as queued.
+- Push upserts the queued changes, 500 rows a request. Pull merges one day at a time under the reminders write lock (`src/cloud/sync/reminderMerge.js`), with a reminder change counting as queued from the moment it is made, through the same notes (§10).
 - The reminders record (`tasks_records`, recurrence templates) still uploads as one snapshot with the upload time; no screen creates recurrences yet (audit row 27).
 
 ## Order of work after the decisions

@@ -12,6 +12,7 @@ import { restoreAuthSession } from '../../cloud/auth/authService';
 import { getCachedAuthSession, onAuthSessionAvailable, setCachedAuthSession } from '../../cloud/auth/authSessionCache';
 import { linkQueuesWrites, loadSyncLink, peekSyncLink } from '../../cloud/sync/syncLink';
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
+import { habitKey } from '../../cloud/sync/habitMerge';
 let debounceTimer = null;
 function skipSync() {
     return !isSupabaseConfigured();
@@ -51,29 +52,46 @@ async function scheduleAfterEnqueue(link, enqueued) {
         queuedWithoutSession = true;
 }
 /**
+ * When this phone last changed each check-off (`date|habitId`) and reminder (item id), in changes it
+ * queued for upload to the account `userId`. Pull treats these like queued changes, which covers a
+ * change whose outbox write hasn't landed yet (audit rows 44 and 46). Only queued changes are noted:
+ * one made while signed out never uploads, so it must not hold back the account's rows (audit row
+ * 49). Sync starts only after the link has loaded, so a write from before then is noted in time.
+ */
+let noted = null;
+function notesFor(link) {
+    if (!noted || noted.userId !== link.userId)
+        noted = { userId: link.userId, habit: new Map(), reminder: new Map() };
+    return noted;
+}
+/**
  * The only path from a local write to the outbox. A write is queued while this device's data
  * belongs to an account (`linked`, or `needs_sign_in` after a revoked login), decided from the
  * in-memory sync link with no await, so ops enter the outbox in write order. Nothing is queued for
  * a device that was never linked or has signed out: on sign-in, `enqueueFullLocalSnapshotForCloud`
  * uploads everything written before.
  */
-function enqueueWhenLinked(op) {
-    queueWhenLinked(() => enqueueSyncOperation(op));
+function enqueueWhenLinked(op, note) {
+    queueWhenLinked(() => enqueueSyncOperation(op), note);
 }
-function queueWhenLinked(enqueue) {
+/** `note(notes)`, when given, records the change in the notes of the account it queues for. */
+function queueWhenLinked(enqueue, note) {
     if (skipSync())
         return;
     const link = peekSyncLink();
     if (link) {
-        if (linkQueuesWrites(link))
+        if (linkQueuesWrites(link)) {
+            note?.(notesFor(link));
             void scheduleAfterEnqueue(link, enqueue());
+        }
         return;
     }
     // Before the link has loaded (first writes after launch): same decision once it has.
     void loadSyncLink().then((loaded) => {
-        if (linkQueuesWrites(loaded) && !skipSync())
-            return scheduleAfterEnqueue(loaded, enqueue());
-        return undefined;
+        if (!linkQueuesWrites(loaded) || skipSync())
+            return undefined;
+        note?.(notesFor(loaded));
+        return scheduleAfterEnqueue(loaded, enqueue());
     });
 }
 export function notifyMoodEntryUpserted(entry) {
@@ -90,7 +108,7 @@ export function notifyMoodEntryDeleted(date) {
 /** Each change sets or clears one check-off: `{ date, habitId, checked, at }` (SYNC_DESIGN.md §10). */
 export function notifyHabitChanges(changes) {
     for (const change of changes)
-        enqueueWhenLinked({ kind: 'habit_change', ...change });
+        enqueueWhenLinked({ kind: 'habit_change', ...change }, (notes) => notes.habit.set(habitKey(change.date, change.habitId), change.at));
 }
 export function notifyTrackedHabitsChanged(habitIds) {
     enqueueWhenLinked({ kind: 'tracked_habits_snapshot', habitIds });
@@ -111,7 +129,15 @@ export function notifyTasksRecordChanged(record) {
 /** Each change adds, edits or deletes one reminder: `{ itemId, date, item, deleted, at }` (SYNC_DESIGN.md §12). */
 export function notifyReminderChanges(changes) {
     for (const change of changes)
-        enqueueWhenLinked({ kind: 'reminder_change', ...change });
+        enqueueWhenLinked({ kind: 'reminder_change', ...change }, (notes) => notes.reminder.set(change.itemId, change.at));
+}
+/** Pull's merges read these under the storage write lock: `kind` is `'habit'` or `'reminder'`. */
+export function queuedChangeTimes(kind) {
+    return noted && peekSyncLink()?.userId === noted.userId ? new Map(noted[kind]) : new Map();
+}
+/** A wiped device (sign-out, deleted entries) starts over: its notes were about data it no longer holds. */
+export function forgetQueuedChangeTimes(kind) {
+    noted?.[kind].clear();
 }
 export function notifyInsightsTimingChanged(payload) {
     enqueueWhenLinked({ kind: 'insights_timing_snapshot', payload });
@@ -119,6 +145,7 @@ export function notifyInsightsTimingChanged(payload) {
 /** @internal Jest */
 export function resetSyncBridgeForTests() {
     queuedWithoutSession = false;
+    noted = null;
     if (debounceTimer) {
         clearTimeout(debounceTimer);
         debounceTimer = null;

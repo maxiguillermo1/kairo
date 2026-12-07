@@ -2,7 +2,7 @@
  * @fileoverview syncBridge: which local writes are queued for upload, in what order, and when a
  * sync is scheduled. The queue decision comes from the sync link (docs/engineering/SYNC_DESIGN.md §1).
  */
-import { notifyMoodEntryUpserted, notifyGoalsChanged, resetSyncBridgeForTests } from './syncBridge';
+import { forgetQueuedChangeTimes, notifyHabitChanges, notifyMoodEntryUpserted, notifyGoalsChanged, notifyReminderChanges, queuedChangeTimes, resetSyncBridgeForTests } from './syncBridge';
 import { runSyncCycle } from '../../cloud/sync/syncEngine';
 import { enqueueSyncOperation } from '../../cloud/sync/syncOutbox';
 import { restoreAuthSession } from '../../cloud/auth/authService';
@@ -151,6 +151,47 @@ describe('syncBridge', () => {
         expect(runSyncCycle).not.toHaveBeenCalled();
         jest.useRealTimers();
     });
+    // Pull reads these notes as changes this phone will upload (audit rows 44, 46 and 49).
+    describe('the times of queued check-off and reminder changes', () => {
+        const toggle = { date: '2026-05-01', habitId: 'workout', checked: false, at: 5 };
+        const edit = { itemId: 'r1', date: '2026-05-01', item: null, deleted: true, at: 6 };
+        const notes = () => ({ habit: Object.fromEntries(queuedChangeTimes('habit')), reminder: Object.fromEntries(queuedChangeTimes('reminder')) });
+        it('notes each queued change for the account it is queued for', () => {
+            notifyHabitChanges([toggle]);
+            notifyReminderChanges([edit]);
+            expect(notes()).toEqual({ habit: { '2026-05-01|workout': 5 }, reminder: { r1: 6 } });
+        });
+        it('notes nothing a device never linked or signing out makes, because none of it uploads (row 49)', async () => {
+            for (const link of [{ state: 'never_linked' }, { state: 'signing_out', userId: 'user-1' }]) {
+                await setSyncLink(link);
+                notifyHabitChanges([toggle]);
+                notifyReminderChanges([edit]);
+                await setSyncLink({ state: 'linked', userId: 'user-1' });
+                expect(notes()).toEqual({ habit: {}, reminder: {} });
+            }
+        });
+        it('notes changes made while waiting to sign in again, which still upload', async () => {
+            await setSyncLink({ state: 'needs_sign_in', userId: 'user-1', since: 1 });
+            notifyHabitChanges([toggle]);
+            await setSyncLink({ state: 'linked', userId: 'user-1' });
+            expect(notes().habit).toEqual({ '2026-05-01|workout': 5 });
+        });
+        it("never offers one account's notes to another", async () => {
+            notifyHabitChanges([toggle]);
+            await setSyncLink({ state: 'linked', userId: 'user-2' });
+            expect(notes().habit).toEqual({});
+            notifyHabitChanges([{ ...toggle, habitId: 'read_book', at: 7 }]);
+            expect(notes().habit).toEqual({ '2026-05-01|read_book': 7 });
+            await setSyncLink({ state: 'linked', userId: 'user-1' });
+            expect(notes().habit).toEqual({});
+        });
+        it('forgets one kind after a wipe', () => {
+            notifyHabitChanges([toggle]);
+            notifyReminderChanges([edit]);
+            forgetQueuedChangeTimes('habit');
+            expect(notes()).toEqual({ habit: {}, reminder: { r1: 6 } });
+        });
+    });
     describe('first write after launch, before the link has loaded', () => {
         beforeEach(async () => {
             const AsyncStorage = require('@react-native-async-storage/async-storage');
@@ -169,6 +210,22 @@ describe('syncBridge', () => {
             await new Promise((r) => setTimeout(r, 20)); // AsyncStorage + SecureStore reads
             expect(peekSyncLink()).toEqual({ state: 'never_linked' });
             expect(enqueueSyncOperation).not.toHaveBeenCalled();
+        });
+        it('notes a check-off change once the link says it queues, and not otherwise', async () => {
+            const toggle = { date: '2026-05-01', habitId: 'workout', checked: true, at: 5 };
+            readPersistedAuthUserId.mockResolvedValue('user-1');
+            notifyHabitChanges([toggle]);
+            await new Promise((r) => setTimeout(r, 20)); // AsyncStorage + SecureStore reads
+            expect(Object.fromEntries(queuedChangeTimes('habit'))).toEqual({ '2026-05-01|workout': 5 });
+            resetSyncBridgeForTests();
+            resetSyncLinkForTests();
+            const AsyncStorage = require('@react-native-async-storage/async-storage');
+            await (AsyncStorage.default ?? AsyncStorage).clear();
+            readPersistedAuthUserId.mockResolvedValue(null);
+            notifyHabitChanges([toggle]);
+            await new Promise((r) => setTimeout(r, 20));
+            expect(peekSyncLink()).toEqual({ state: 'never_linked' });
+            expect(Object.fromEntries(queuedChangeTimes('habit'))).toEqual({});
         });
     });
 });
