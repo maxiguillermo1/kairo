@@ -101,3 +101,16 @@ describe('app.config.js', () => {
         }
     });
 });
+
+// Gate 6. EAS can't write an incremented build number back into a JavaScript config: with
+// appVersionSource "local", a production build that sets autoIncrement stops with "autoIncrement
+// option is not supported when using app.config.js" (expo/eas-cli issue 2279). With "remote", EAS
+// keeps the build numbers on its servers, as Expo recommends since EAS CLI 12 (audit row 69).
+describe('eas.json', () => {
+    it('keeps build numbers on EAS when a profile auto-increments them', () => {
+        const eas = require('./eas.json');
+        const incrementing = Object.entries(eas.build).filter(([, profile]) => profile.autoIncrement).map(([name]) => name);
+        expect(incrementing).toEqual(['production']);
+        expect(eas.cli.appVersionSource).toBe('remote');
+    });
+});

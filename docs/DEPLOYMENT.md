@@ -93,7 +93,7 @@ npm run build:all:production
 `production` profile uses:
 
 - `distribution: store`
-- `autoIncrement: true` (native build numbers)
+- `autoIncrement: true`, with `cli.appVersionSource: "remote"`: EAS keeps `ios.buildNumber` and `android.versionCode` on its servers and raises them each production build. EAS can't write a number back into `app.config.js`, so a local source stops the build (audit row 69). The numbers in `app.config.js` only feed local builds.
 - `APP_VARIANT=production`
 
 **Internal testing:**
@@ -127,7 +127,7 @@ Configure App Store Connect API key / Play service account in EAS credentials (`
 ## Versioning checklist (each release)
 
 1. Bump `version` in **`app.config.js`**, **`package.json`**, and **`APP_RELEASE_VERSION`** in `src/constants/app.js`.
-2. Let EAS **`autoIncrement`** bump `ios.buildNumber` / `android.versionCode`, or increment manually in `app.config.js` if not using EAS.
+2. EAS raises the build number itself (`appVersionSource: "remote"`, `autoIncrement` on `production`) and ignores the numbers in `app.config.js`. To start its count from a number already uploaded, sync it first, as Expo's [App version management](https://docs.expo.dev/build-reference/app-versions/) page describes. Kairo has uploaded none.
 3. Run `npm run validate:release`.
 4. Complete physical-device QA per [`RELEASE_CHECKLIST.md`](./RELEASE_CHECKLIST.md).
 
