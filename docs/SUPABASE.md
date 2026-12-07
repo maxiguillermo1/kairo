@@ -139,10 +139,10 @@ The sync link (`kairo.sync.link`, `src/cloud/sync/syncLink.js`) records whether 
 
 ## Verification
 
-After setup, run:
+After setup, run it with a test account of your own (the repository is public, so its password never goes in a file here):
 
 ```bash
-npm run verify:supabase
+KAIRO_SUPABASE_VERIFY_EMAIL=… KAIRO_SUPABASE_VERIFY_PASSWORD=… npm run verify:supabase
 ```
 
 Checks: env vars, all 12 Kairo tables via PostgREST, RLS (anon sees no rows), email sign-in, and that a signed-out `delete_own_account` call is refused (`42501` once migration `20261207080000` is applied).

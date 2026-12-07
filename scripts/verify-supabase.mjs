@@ -82,8 +82,14 @@ async function main() {
   else if (Array.isArray(anonRows) && anonRows.length === 0) pass('RLS: anon session sees no mood rows');
   else fail(`RLS: expected empty anon mood rows, got ${anonRows?.length ?? '?'}`);
 
-  const testEmail = process.env.KAIRO_SUPABASE_VERIFY_EMAIL ?? 'kairo.setup.test2+dev@gmail.com';
-  const testPassword = process.env.KAIRO_SUPABASE_VERIFY_PASSWORD ?? 'KairoTestSetup2026!';
+  // The test account comes from the environment: this repository is public, so a password written
+  // here is anyone's (audit row 59).
+  const testEmail = process.env.KAIRO_SUPABASE_VERIFY_EMAIL?.trim();
+  const testPassword = process.env.KAIRO_SUPABASE_VERIFY_PASSWORD?.trim();
+  if (!testEmail || !testPassword) {
+    fail('Sign-in not checked: set KAIRO_SUPABASE_VERIFY_EMAIL and KAIRO_SUPABASE_VERIFY_PASSWORD to a test account');
+    process.exit(1);
+  }
 
   let signIn = null;
   let signInErr = null;
