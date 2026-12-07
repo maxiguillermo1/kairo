@@ -30,7 +30,7 @@ function MainTabs() {
             }, initialRouteName: "Today", children: [_jsx(Tab.Screen, { name: "Calendar", getComponent: () => require('./CalendarStack').CalendarStack }), _jsx(Tab.Screen, { name: "Today", component: TodayScreen }), _jsx(Tab.Screen, { name: "Journal", getComponent: () => require('@features/journal/screens/JournalScreen').default })] }) }));
 }
 /** Root stack with settings modal */
-function MainStackNavigator() {
+export function MainStackNavigator() {
     const { groupedCanvas, a11y } = useAppTheme();
     const modalAnimation = a11y.reduceMotion ? 'none' : 'slide_from_bottom';
     const pushAnimation = a11y.reduceMotion ? 'none' : 'slide_from_right';
