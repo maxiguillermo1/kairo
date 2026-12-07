@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReorderableList from 'react-native-reorderable-list';
 import { isWorkletFunction } from 'react-native-worklets';
 import TodoScreen from './TodoScreen';
@@ -35,6 +36,9 @@ function todosWith(items) {
     };
 }
 
+// The app renders every screen inside GestureHandlerRootView (RootApp), and Gesture Handler 3 requires it.
+const renderScreen = () => render(React.createElement(GestureHandlerRootView, { style: { flex: 1 } }, React.createElement(TodoScreen)));
+
 const openTitles = (screen) => screen.getAllByLabelText(/^Mark .* as done$/).map((node) => node.props.accessibilityLabel);
 
 describe('TodoScreen', () => {
@@ -48,7 +52,7 @@ describe('TodoScreen', () => {
     });
 
     it('lists the open reminders in their order, and the finished ones apart', () => {
-        const screen = render(React.createElement(TodoScreen));
+        const screen = renderScreen();
         expect(openTitles(screen)).toEqual([
             'Mark Call the bank as done',
             'Mark Water the plants as done',
@@ -58,7 +62,7 @@ describe('TodoScreen', () => {
     });
 
     it('saves the new order when a row is dropped somewhere else', async () => {
-        const screen = render(React.createElement(TodoScreen));
+        const screen = renderScreen();
         await act(async () => {
             await screen.UNSAFE_getByType(ReorderableList).props.onReorder({ from: 0, to: 2 });
         });
@@ -68,13 +72,13 @@ describe('TodoScreen', () => {
     // The list calls these on the UI thread, where a plain function crashes the app. Jest runs
     // everything on one thread, so only this check would notice.
     it('hands the list worklets for the drag callbacks it runs on the UI thread', () => {
-        const list = render(React.createElement(TodoScreen)).UNSAFE_getByType(ReorderableList);
+        const list = renderScreen().UNSAFE_getByType(ReorderableList);
         expect(isWorkletFunction(list.props.onDragStart)).toBe(true);
         expect(isWorkletFunction(list.props.onDragEnd)).toBe(true);
     });
 
     it('starts a drag on the row whose handle is held', async () => {
-        const screen = render(React.createElement(TodoScreen));
+        const screen = renderScreen();
         const handles = screen.getAllByLabelText('Reorder task');
         expect(handles).toHaveLength(3);
         await act(async () => {

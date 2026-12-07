@@ -33,7 +33,7 @@ Kairo is a calm, local-first mood and journal app. Users log daily mood grades a
 | Layer | Technology |
 |-------|------------|
 | **Language** | JavaScript (JSX); no TypeScript since v0.6.0 |
-| **Framework** | Expo SDK 57, React Native 0.86, React 19.2 |
+| **Framework** | Expo SDK 58, React Native 0.88, React 19.3 |
 | **Navigation** | React Navigation v7 (bottom tabs + native stack) |
 | **Local data** | expo-sqlite, AsyncStorage, JSON blobs behind `src/storage` façade |
 | **Optional cloud** | Supabase (`@supabase/supabase-js` 2.105.4) — opt-in via env |

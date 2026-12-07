@@ -3,9 +3,9 @@
 This file is intentionally strict: **only** libraries with clear benefit, low risk, and **confirmed Expo Go compatibility** are considered for adoption.
 
 ### Current baseline assumptions
-- Expo SDK: **57** (`expo` ~57)
-- RN: **0.86**
-- React: **19.2**
+- Expo SDK: **58** (`expo` ~58)
+- RN: **0.88**
+- React: **19.3**
 - Navigation: **React Navigation v7**, `native-stack` already in use
 - List perf:
   - Calendar month timeline uses **FlashList**.

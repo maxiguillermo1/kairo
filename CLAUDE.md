@@ -1,6 +1,6 @@
 # Kairo
 
-Expo SDK 57, React Native 0.86, React 19.2. Plain JavaScript since v0.6.0: there is no TypeScript and no typecheck step.
+Expo SDK 58, React Native 0.88, React 19.3. Plain JavaScript since v0.6.0: there is no TypeScript and no typecheck step.
 Local-first. Data lives on device in SQLite and AsyncStorage. Supabase sync turns on only when `EXPO_PUBLIC_SUPABASE_*` is set.
 
 ## The product
@@ -37,7 +37,7 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 
 CI runs `validate:ci` on every push and PR. Its weekly `expo-drift` job runs `expo-doctor` against Expo's live SDK data. When that job goes red, align versions with `npx expo install --fix`, then clean-install and rerun `npm run validate:ci`.
 
-Tests sit beside their module as `*.test.js`. UI tests use `@testing-library/react-native` with the `jest-expo` preset.
+Tests sit beside their module as `*.test.js`. UI tests use `@testing-library/react-native` with the `jest-expo` preset (`jest.config.js`, with `jest.resolver.js` for Reanimated and Worklets). A test that renders gestures wraps them in `GestureHandlerRootView`, as `RootApp` does.
 
 ## Running the app
 

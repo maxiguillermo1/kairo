@@ -33,7 +33,7 @@ sequenceDiagram
 
 ## Toolchain
 
-Expo SDK 57: React Native 0.86 and React 19.2, for iOS 16.4 and later, with Jest 29 through `jest-expo`. `package.json` and `package-lock.json` hold the exact versions, and `npm ls --depth=0` lists them. `npm run check:deps` checks them against the installed SDK.
+Expo SDK 58: React Native 0.88 and React 19.3, for iOS 16.4 and later, with Jest 29 through `jest-expo`. `package.json` and `package-lock.json` hold the exact versions, and `npm ls --depth=0` lists them. `npm run check:deps` checks them against the installed SDK.
 
 ---
 

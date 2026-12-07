@@ -3,6 +3,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
  * @fileoverview One reminder row: completing it, deleting it, and its drag handle.
  */
 import { fireEvent, render } from '@testing-library/react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { TodoTaskRow } from './TodoTaskRow';
 
 jest.mock('../../theme', () => ({
@@ -26,7 +27,8 @@ const item = { id: 'r1', title: 'Water the plants', done: false, reminderMinutes
 
 function renderRow(props = {}) {
     const handlers = { onToggle: jest.fn(), onDelete: jest.fn(), drag: jest.fn() };
-    const view = render(_jsx(TodoTaskRow, { item, dayKey: '2026-12-07', showSeparator: false, isDragging: false, ...handlers, ...props }));
+    // The app renders every screen inside GestureHandlerRootView (RootApp), and Gesture Handler 3 requires it.
+    const view = render(_jsx(GestureHandlerRootView, { style: { flex: 1 }, children: _jsx(TodoTaskRow, { item, dayKey: '2026-12-07', showSeparator: false, isDragging: false, ...handlers, ...props }) }));
     return { ...view, ...handlers };
 }
 
@@ -37,10 +39,12 @@ describe('TodoTaskRow', () => {
         expect(onToggle).toHaveBeenCalledWith('r1', true);
     });
 
-    it('deletes from the swipe action', () => {
+    // Gesture Handler 3 lets the action take touches only once the row is swiped open, which needs a
+    // real gesture. Closed, a tap there must not delete.
+    it('keeps the swipe action out of reach until the row is swiped open', () => {
         const { getByLabelText, onDelete } = renderRow();
         fireEvent.press(getByLabelText('Delete Water the plants'));
-        expect(onDelete).toHaveBeenCalledWith('r1');
+        expect(onDelete).not.toHaveBeenCalled();
     });
 
     it('deletes from the VoiceOver action', () => {
