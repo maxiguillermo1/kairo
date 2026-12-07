@@ -73,6 +73,7 @@ A PostToolUse hook (`.claude/hooks/lint-edited-file.mjs`) lints every JS file yo
 - Sync reads Supabase tables only through `src/cloud/sync/cloudRead.js`. A bare `.from(...).select(...)` returns at most 1,000 rows and drops the rest without an error.
 - No `console.*` in UI code. Use `logger` from `src/security` with metadata only. Never log note text or settings blobs.
 - Calendar day keys are local `YYYY-MM-DD`. Never `toISOString().slice(...)`.
+- Every `Pressable` or `Touchable` has an `accessibilityRole` and a name VoiceOver can read, an `accessibilityLabel` or text inside it, unless it is hidden from VoiceOver (`kairo/pressable-has-name`, `docs/ACCESSIBILITY.md`).
 - No `InteractionManager`: React Native 0.87 removes it. Defer work with `afterCurrentWork` from `src/utils` (the next `setImmediate`, the timing the stub gave), or `afterNextFrame` for work that must wait for layout.
 
 When the hook reports an error, fix the code. Do not disable the rule.

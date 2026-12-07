@@ -22,7 +22,7 @@ export default function AccountScreen() {
     const { cloudEnabled, initialized, user, syncLink, signInEmail, signUpEmail, signInApple, signInGoogle, prepareSignOut, signOutUser, deleteAccount, refreshSync, } = useAuth();
     const { status, detail } = useCloudSyncStatus();
     const [refreshing, setRefreshing] = useState(false);
-    const backAccessory = useMemo(() => (_jsx(Touchable, { onPress: () => navigation.goBack(), accessibilityLabel: "Back", children: _jsx(Ionicons, { name: "chevron-back", size: 28, color: s.blue }) })), [navigation, s.blue]);
+    const backAccessory = useMemo(() => (_jsx(Touchable, { onPress: () => navigation.goBack(), accessibilityRole: "button", accessibilityLabel: "Back", children: _jsx(Ionicons, { name: "chevron-back", size: 28, color: s.blue }) })), [navigation, s.blue]);
     const styles = useMemo(() => StyleSheet.create({
         container: { flex: 1, backgroundColor: groupedCanvas },
         scroll: { paddingTop: spacing[2], paddingBottom: 120 },

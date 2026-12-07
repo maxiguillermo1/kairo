@@ -71,3 +71,12 @@ describe('AccountScreen while waiting to sign in again', () => {
         expect(screen.queryByText('Sign out')).toBeNull();
     });
 });
+
+describe('AccountScreen header', () => {
+    // docs/ACCESSIBILITY.md: VoiceOver reads the icon-only back control as a button named Back.
+    it('has a Back button VoiceOver can name', () => {
+        mockAuth.current = authWith({ state: 'never_linked' });
+        const screen = render(React.createElement(AccountScreen));
+        expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+    });
+});

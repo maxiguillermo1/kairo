@@ -1,6 +1,10 @@
 // ESLint v9+ flat config — JavaScript + React Native (post TypeScript migration).
 
 const reactHooks = require('eslint-plugin-react-hooks');
+const pressableHasName = require('./scripts/eslint/pressableHasName.cjs');
+
+// Kairo's own rules. Screens are compiled JSX, so JSX accessibility linters can't read them.
+const kairo = { rules: { 'pressable-has-name': pressableHasName } };
 
 // Shared so a narrower files block can keep one rule while dropping the other (flat config
 // replaces a rule's whole option list per matching block instead of merging it).
@@ -237,6 +241,15 @@ module.exports = [
     files: ['src/**/*.{js,jsx}'],
     rules: {
       'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER, NO_DEPRECATED_EXTRAPOLATE],
+    },
+  },
+  {
+    // docs/ACCESSIBILITY.md: every pressable has a name VoiceOver can read and a role (gate 5).
+    files: ['src/**/*.{js,jsx}'],
+    ignores: ['src/**/*.test.{js,jsx}'],
+    plugins: { kairo },
+    rules: {
+      'kairo/pressable-has-name': 'error',
     },
   },
   {
