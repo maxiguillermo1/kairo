@@ -572,10 +572,9 @@ describe('two phones, one account: goals', () => {
         console.log.mockRestore();
     });
 
-    // Row 45, open: push uploads every goal and progress day with its time, and the phone that syncs
-    // last overwrites a later change made on the other phone. A deleted goal is hard-deleted, so a
-    // phone with an older copy uploads it back.
-    it.failing('row 45: every goal ends as its last change left it, on both phones', async () => {
+    // Row 45: the phone that synced last overwrote a later change made on the other phone, and a
+    // hard-deleted goal could be uploaded back. The keep-newer rule and tombstones now cover goals.
+    it('row 45: every goal ends as its last change left it, on both phones', async () => {
         await fc.assert(fc.asyncProperty(fc.array(goalCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
             clock = START;
             jest.setSystemTime(clock);

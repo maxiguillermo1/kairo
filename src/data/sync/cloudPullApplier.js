@@ -18,9 +18,7 @@ export const kairoCloudPullApplier = {
     mergeMoodEntries: mergeAllEntriesForSync,
     mergeHabitSelections: mergeHabitSelectionsForSync,
     applyTrackedHabitIds: setTrackedHabitIdsForSync,
-    applyGoalsRecord: async (record) => {
-        await replaceGoalsForSync(Object.values(record.goalsById ?? {}));
-    },
+    applyGoalsRecord: (record, keepLocal) => replaceGoalsForSync(Object.values(record.goalsById ?? {}), keepLocal),
     applySettings: setSettingsForSync,
     applyTasksRecord: async (record) => {
         await replaceTasksRecordForSync(record);

@@ -58,6 +58,8 @@ async function hasQueuedOp(kind, date) {
 function buildGoalsRecord(goalRows, progressRows) {
     const progressByGoal = new Map();
     for (const row of progressRows ?? []) {
+        if (row.deleted_at)
+            continue;
         const list = progressByGoal.get(row.goal_id) ?? [];
         list.push(row);
         progressByGoal.set(row.goal_id, list);
@@ -65,7 +67,7 @@ function buildGoalsRecord(goalRows, progressRows) {
     const goalsById = {};
     for (const row of goalRows ?? []) {
         const base = row.payload_json;
-        if (!base?.id)
+        if (!base?.id || row.deleted_at)
             continue;
         const history = (progressByGoal.get(row.id) ?? []).map((p) => ({
             id: `${p.goal_id}:${p.date}`,
@@ -135,9 +137,10 @@ export async function pullCloudDataToLocal(user, applier) {
         const ids = trackedRow.habit_ids.filter((id) => typeof id === 'string' && isHabitId(id));
         await applier.applyTrackedHabitIds(ids);
     }
+    // Row 45: decided under the goals write lock. A change made since this pull began keeps the
+    // phone's goals, even before its outbox write lands, and the next sync brings the rest.
     const goalsById = buildGoalsRecord(goalRows, progressRows);
-    if (!(await hasQueuedOp('goals_snapshot')))
-        await applier.applyGoalsRecord({ version: 2, goalsById });
+    await applier.applyGoalsRecord({ version: 2, goalsById }, async (lastLocalChangeAt) => lastLocalChangeAt >= pulledAtMs || (await hasQueuedOp('goals_snapshot')));
     if (settingsRow?.settings_json && typeof settingsRow.settings_json === 'object' && !(await hasQueuedOp('settings_snapshot'))) {
         await applier.applySettings(settingsRow.settings_json);
     }

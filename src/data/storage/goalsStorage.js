@@ -171,6 +171,8 @@ async function getRecord() {
         return cloneRecord(DEFAULT_RECORD);
     }
 }
+/** When this session last changed goals itself, as opposed to a pull writing them (audit row 45). */
+let lastLocalChangeAt = -Infinity;
 /** `removals`: the goals and progress days this write deleted, which sync deletes from the cloud (audit row 40). */
 async function persistGoalsRecordCore(record, { notify = true, removals } = {}) {
     await ensureLocalPersistenceReady();
@@ -182,8 +184,10 @@ async function persistGoalsRecordCore(record, { notify = true, removals } = {}) 
     summaryCacheRecord = null;
     summaryCache = null;
     cache = safeNext;
-    if (notify)
+    if (notify) {
+        lastLocalChangeAt = Date.now();
         notifyGoalsChanged(safeNext, removals);
+    }
 }
 async function persistRecord(record, removals) {
     await persistGoalsRecordCore(record, { removals });
@@ -212,12 +216,18 @@ export async function getTodayGoalSummaries(limit = 3) {
 export async function replaceAllGoalsForDev(goals) {
     return replaceAllGoals(goals, { notify: true });
 }
-/** Cloud pull: replace all goals without queueing them for upload again. */
-export async function replaceGoalsForSync(goals) {
-    return replaceAllGoals(goals, { notify: false });
+/**
+ * Cloud pull: replace all goals without queueing them for upload again. `keepLocal(lastLocalChangeAt)`
+ * runs under the write lock, after any change that took the lock first, and can keep the phone's
+ * goals instead (audit row 45). Resolves whether the goals were replaced.
+ */
+export async function replaceGoalsForSync(goals, keepLocal) {
+    return replaceAllGoals(goals, { notify: false }, keepLocal);
 }
-function replaceAllGoals(goals, options) {
+function replaceAllGoals(goals, options, keepLocal) {
     return withWriteLock(async () => {
+        if (keepLocal && (await keepLocal(lastLocalChangeAt)))
+            return false;
         const goalsById = {};
         for (const raw of goals) {
             const goal = normalizeGoal(raw);
@@ -225,6 +235,7 @@ function replaceAllGoals(goals, options) {
                 goalsById[goal.id] = goal;
         }
         await persistGoalsRecordCore({ version: GOALS_RECORD_VERSION, goalsById }, options);
+        return true;
     });
 }
 export async function upsertGoal(input) {
@@ -347,6 +358,7 @@ export function resetGoalsStorageSessionStateForTests() {
     if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test')
         return;
     invalidateGoalsSessionCache();
+    lastLocalChangeAt = -Infinity;
 }
 export function invalidateGoalsSessionCache() {
     cache = null;

@@ -174,8 +174,10 @@ describe('sync design observations', () => {
             removedProgress: [{ goalId: 'keep', date: '2026-11-01', at: 5 }],
         });
         await require('./cloudPush').pushOutboxToCloud(USER);
-        expect(mockCloud.tables.goals.map((g) => [g.id, g.payload_json.title])).toEqual([['keep', 'Run far']]);
-        expect(mockCloud.tables.goal_progress.map((p) => [p.goal_id, p.date, p.value])).toEqual([['keep', '2026-11-02', 3]]);
+        // Row 45: deleted goals and days stay as tombstones; a deleted goal's own progress is left alone.
+        const live = (rows) => rows.filter((r) => !r.deleted_at);
+        expect(live(mockCloud.tables.goals).map((g) => [g.id, g.payload_json.title])).toEqual([['keep', 'Run far']]);
+        expect(live(mockCloud.tables.goal_progress).filter((p) => p.goal_id === 'keep').map((p) => [p.date, p.value])).toEqual([['2026-11-02', 3]]);
         expect(await outbox.peekOutbox()).toHaveLength(0);
     });
 
@@ -414,8 +416,10 @@ describe('sync design observations', () => {
         mockCloud.tables.goal_progress = [cloudProgress('g1', '2026-11-01')];
         await engine.runSyncCycle(SESSION);
         await saveThenSync(() => goals.deleteGoal('g1'));
-        expect(mockCloud.tables.goals).toEqual([]);
-        expect(mockCloud.tables.goal_progress).toEqual([]);
+        // Row 45: the goal stays as a tombstone, so no phone shows it, and its progress waits with it.
+        expect(mockCloud.tables.goals.filter((g) => !g.deleted_at)).toEqual([]);
+        await engine.runSyncCycle(SESSION);
+        expect(await goals.getGoalById('g1')).toBeNull();
     });
 
     it('row 40 a goal deleted here stays when another phone changed it after the deletion', async () => {
@@ -439,7 +443,7 @@ describe('sync design observations', () => {
         await engine.runSyncCycle(SESSION);
         const goal = await goals.getGoalById('g1');
         await saveThenSync(() => goals.upsertGoal({ ...goal, history: goal.history.filter((h) => h.date === '2026-11-02') }));
-        expect(mockCloud.tables.goal_progress.map((p) => p.date)).toEqual(['2026-11-02']);
+        expect(mockCloud.tables.goal_progress.filter((p) => !p.deleted_at).map((p) => p.date)).toEqual(['2026-11-02']);
     });
 
     it('row 40 a check-off cleared and checked again before syncing stays in the cloud', async () => {

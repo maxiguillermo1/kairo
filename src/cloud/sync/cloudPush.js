@@ -6,8 +6,6 @@ import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
-import { selectAllRows } from './cloudRead';
-import { keysOnly } from './cloudTables';
 function check({ error }) {
     if (error)
         throw error;
@@ -54,35 +52,35 @@ async function pushGoals(client, userId, goals, { removedGoals = [], removedProg
         note: h.note ?? '',
         created_at_ms: h.createdAt,
         updated_at_ms: h.createdAt,
+        deleted_at: null,
     })));
     if (progressRows.length > 0)
         check(await client.from('goal_progress').upsert(progressRows, { onConflict: 'user_id,goal_id,date' }));
+    // Row 45: a deleted goal or progress day is a tombstone, so a phone with an older copy can't
+    // upload it back. A goal's progress stays: if a later change brings the goal back, so does it.
     const keptIds = new Set(goals.map((g) => g.id));
-    if (removedGoals.length > 0) {
-        const cloudGoalIds = new Set((await selectAllRows(client, 'goals', { userId, ...keysOnly('goals') })).map((r) => r.id));
-        for (const { id, at } of removedGoals) {
-            if (keptIds.has(id))
-                continue;
-            if (cloudGoalIds.has(id)) {
-                const { data, error } = await client.from('goals').delete()
-                    .eq('user_id', userId).eq('id', id).lt('updated_at_ms', at).select('id');
-                if (error)
-                    throw error;
-                if (!data?.length)
-                    continue;
-            }
-            // The goal is gone: its progress goes too. A retry after a failure here finds the goal
-            // already gone and still clears the progress.
-            check(await client.from('goal_progress').delete().eq('user_id', userId).eq('goal_id', id));
-        }
-    }
+    const goalTombstones = removedGoals.filter(({ id }) => !keptIds.has(id)).map(({ id, at }) => ({
+        user_id: userId,
+        id,
+        payload_json: { id },
+        updated_at_ms: at,
+        deleted_at: new Date(at).toISOString(),
+    }));
+    if (goalTombstones.length > 0)
+        check(await client.from('goals').upsert(goalTombstones, { onConflict: 'user_id,id' }));
     const keptDays = new Set(progressRows.map((p) => `${p.goal_id}|${p.date}`));
-    for (const { goalId, date, at } of removedProgress) {
-        if (!keptIds.has(goalId) || keptDays.has(`${goalId}|${date}`))
-            continue;
-        check(await client.from('goal_progress').delete()
-            .eq('user_id', userId).eq('goal_id', goalId).eq('date', date).lt('updated_at_ms', at));
-    }
+    const dayTombstones = removedProgress.filter(({ goalId, date }) => keptIds.has(goalId) && !keptDays.has(`${goalId}|${date}`)).map(({ goalId, date, at }) => ({
+        user_id: userId,
+        goal_id: goalId,
+        date,
+        value: 0,
+        note: '',
+        created_at_ms: at,
+        updated_at_ms: at,
+        deleted_at: new Date(at).toISOString(),
+    }));
+    if (dayTombstones.length > 0)
+        check(await client.from('goal_progress').upsert(dayTombstones, { onConflict: 'user_id,goal_id,date' }));
 }
 async function pushOperation(userId, op) {
     const client = getSupabaseClient();

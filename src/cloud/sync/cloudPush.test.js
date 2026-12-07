@@ -88,28 +88,23 @@ describe('pushOutboxToCloud', () => {
         await pushOutboxToCloud({ id: 'user-1' });
         expect(mockUpsert.mock.calls.map(([rows]) => rows.length)).toEqual([500, 1]);
     });
-    it('goals_snapshot upserts goals and deletes only goals removed on the device', async () => {
-        mockCloudRows.goals = [{ id: 'g1' }, { id: 'g2' }];
-        await enqueueSyncOperationsBatch([
-            {
-                kind: 'goals_snapshot',
-                record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 2, history: [] } } },
-                removedGoals: [{ id: 'g2', at: 5 }],
-            },
-        ]);
+    // Row 45: a goal deleted on the device uploads as a tombstone; nothing is deleted from the cloud.
+    it('goals_snapshot upserts goals and a tombstone for each goal removed on the device', async () => {
+        await enqueueSyncOperationsBatch([{
+            kind: 'goals_snapshot',
+            record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 2, history: [] } } },
+            removedGoals: [{ id: 'g2', at: 5 }],
+        }]);
         await pushOutboxToCloud({ id: 'user-1' });
-        expect(mockUpsert).toHaveBeenCalledWith([expect.objectContaining({ id: 'g1', deleted_at: null })], { onConflict: 'user_id,id' });
-        expect(mockDeletes).toEqual([
-            { table: 'goals', filters: { user_id: 'user-1', id: 'g2', 'updated_at_ms<': 5 } },
-            { table: 'goal_progress', filters: { user_id: 'user-1', goal_id: 'g2' } },
-        ]);
+        expect(mockUpsert).toHaveBeenCalledWith([expect.objectContaining({ id: 'g1', updated_at_ms: 2, deleted_at: null })], { onConflict: 'user_id,id' });
+        expect(mockUpsert).toHaveBeenCalledWith([{ user_id: 'user-1', id: 'g2', payload_json: { id: 'g2' }, updated_at_ms: 5, deleted_at: new Date(5).toISOString() }], { onConflict: 'user_id,id' });
+        expect(mockDeletes).toEqual([]);
     });
-    it('an empty goals_snapshot deletes only the goals it removed, with no upsert', async () => {
-        mockCloudRows.goals = [{ id: 'g1' }];
+    it('an empty goals_snapshot uploads only the tombstones of the goals it removed, and leaves their progress', async () => {
         await enqueueSyncOperationsBatch([{ kind: 'goals_snapshot', record: { version: 2, goalsById: {} }, removedGoals: [{ id: 'g1', at: 5 }] }]);
         await pushOutboxToCloud({ id: 'user-1' });
-        expect(mockUpsert).not.toHaveBeenCalled();
-        expect(mockDeletes.map((d) => d.table)).toEqual(['goals', 'goal_progress']);
+        expect(mockUpsert.mock.calls.map(([rows]) => rows.map((r) => [r.id, r.deleted_at]))).toEqual([[['g1', new Date(5).toISOString()]]]);
+        expect(mockDeletes).toEqual([]);
     });
     // Row 40: a row this device doesn't have came from another device. Push never deletes it.
     it('goals_snapshot leaves a goal another device added', async () => {
@@ -117,13 +112,6 @@ describe('pushOutboxToCloud', () => {
         await enqueueSyncOperationsBatch([{ kind: 'goals_snapshot', record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 2, history: [] } } } }]);
         await pushOutboxToCloud({ id: 'user-1' });
         expect(mockDeletes).toEqual([]);
-    });
-    it('a deleted goal that another device changed later keeps its progress', async () => {
-        mockCloudRows.goals = [{ id: 'g2' }];
-        mockDeleteResult.mockReturnValueOnce({ error: null, data: [] });
-        await enqueueSyncOperationsBatch([{ kind: 'goals_snapshot', record: { version: 2, goalsById: {} }, removedGoals: [{ id: 'g2', at: 5 }] }]);
-        await pushOutboxToCloud({ id: 'user-1' });
-        expect(mockDeletes.map((d) => d.table)).toEqual(['goals']);
     });
     it('mood_upsert uses upsert only (non-destructive)', async () => {
         await enqueueSyncOperationsBatch([

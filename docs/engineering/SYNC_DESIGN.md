@@ -152,7 +152,18 @@ A habits snapshot carried every check-off the phone held, and push added the one
 - Pull merges under the habits write lock (`src/cloud/sync/habitMerge.js`). A cloud row newer than the queued change for its check-off wins, and that change is dropped; otherwise the phone keeps its change. A toggle made this session counts as queued even before its outbox write lands. A check-off with no cloud row stays as the phone has it.
 - A first sign-in queues every check-off of the merged device as a change made at sign-in, so the union uploads (§8).
 
-The tombstones are also what incremental download needs for habits (gate 8). Goals, goal progress and reminder days upload as snapshots too, so they get the same treatment once the property test covers them.
+The tombstones are also what incremental download needs for habits (gate 8).
+
+### 11. Goals keep the newer change: row 45
+
+Goals still upload as a snapshot, but every goal and progress day carries its own time, so the keep-newer rule (§9) makes each one a last-writer-wins record without changing the outbox. Found by the two-phone goals property and fixed 2026-12-06:
+
+- Both goal tables use the keep-newer trigger. A phone's older copy of a goal or day changes nothing.
+- A deleted goal or progress day uploads as a tombstone with the time of the delete. Nothing is deleted from the cloud, so a phone with an older copy can't upload it back, and a later change on another phone still brings it back. A deleted goal's progress stays, and comes back with it.
+- Pull still replaces the goals when nothing is queued, but decides under the goals write lock and keeps the phone's goals when they changed after the pull began (`replaceGoalsForSync`), even before that change's outbox write lands.
+- A goal's `updatedAt` moves on every log, so a log on one phone keeps that phone's title over an earlier rename on the other. Separate times for the goal's fields and its days would fix that, at the cost of a change to the stored goal format.
+
+Reminder days still upload as snapshots stamped with the upload time, so the last phone to upload wins (inferred from `cloudPush.js`).
 
 ## Order of work after the decisions
 

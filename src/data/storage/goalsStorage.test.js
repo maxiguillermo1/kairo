@@ -7,6 +7,22 @@ describe('goalsStorage foundation', () => {
         const { resetPersistenceBootstrapForTests } = require('../persistence/bootstrap');
         resetPersistenceBootstrapForTests();
     });
+    // Row 45: pull decides under the write lock, with the time of this session's last change.
+    it('a pull keeps the phone goals when keepLocal says a change landed after the pull began', async () => {
+        const goals = require('./goalsStorage');
+        const pullStartedAt = Date.now() - 1;
+        await goals.upsertGoal({ id: 'g1', title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' } });
+        const seen = [];
+        const keepLocal = async (lastLocalChangeAt) => {
+            seen.push(lastLocalChangeAt >= pullStartedAt);
+            return lastLocalChangeAt >= pullStartedAt;
+        };
+        expect(await goals.replaceGoalsForSync([], keepLocal)).toBe(false);
+        expect(seen).toEqual([true]);
+        expect((await goals.getGoals()).map((g) => g.id)).toEqual(['g1']);
+        expect(await goals.replaceGoalsForSync([], async () => false)).toBe(true);
+        expect(await goals.getGoals()).toEqual([]);
+    });
     it('creates goals and returns defensive copies', async () => {
         const goals = require('./goalsStorage');
         const created = await goals.upsertGoal({

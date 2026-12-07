@@ -137,6 +137,17 @@ async function main() {
     const laterAdd = await change(3000, false);
     check(!laterAdd.error && (await live()), 'a later check sets it again', laterAdd.error?.message);
 
+    // User B, so gate 4's count of A's goals is unchanged.
+    console.log('\nRow 45: goals keep the newer change, and a deleted goal stays deleted');
+    const goalRow = (title, at, deleted) => ({ user_id: b.id, id: 'goal-row-45', payload_json: { id: 'goal-row-45', title }, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });
+    const goalState = async () => (await b.client.from('goals').select('payload_json,deleted_at').eq('user_id', b.id).eq('id', 'goal-row-45').maybeSingle()).data;
+    await b.client.from('goals').upsert(goalRow('Run 5k', 2000, false), { onConflict: 'user_id,id' });
+    const staleGoal = await b.client.from('goals').upsert(goalRow('Run', 1000, false), { onConflict: 'user_id,id' });
+    check(!staleGoal.error && (await goalState())?.payload_json?.title === 'Run 5k', "an older phone's goal doesn't replace a later edit", staleGoal.error?.message);
+    await b.client.from('goals').upsert(goalRow('Run 5k', 3000, true), { onConflict: 'user_id,id' });
+    const staleRevive = await b.client.from('goals').upsert(goalRow('Run 5k', 2500, false), { onConflict: 'user_id,id' });
+    check(!staleRevive.error && (await goalState())?.deleted_at !== null, "an older phone's copy doesn't bring back a goal deleted later", staleRevive.error?.message);
+
     console.log('\nGate 4: row-level security');
     const asB = await selectAllRows(b.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries });
     check(asB.length === 0, "another user reads none of A's entries", `${asB.length} rows`);
