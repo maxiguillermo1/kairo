@@ -16,34 +16,12 @@
  *
  * Usage: DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run check:rls
  */
-import { spawnSync } from 'node:child_process';
+import { localDatabaseUrl, policySql as policiesOf, psql, psqlOrThrow, quote } from './lib/localDatabase.mjs';
 
-const url = process.env.DATABASE_URL?.trim() ?? '';
-if (!URL.canParse(url)) {
-  console.error('✗ Set DATABASE_URL to the local database (`DB_URL` from `supabase status -o env`).');
-  process.exit(1);
-}
-const target = new URL(url);
-if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.searchParams.has('host') || target.searchParams.has('hostaddr')) {
-  console.error('✗ DATABASE_URL must name 127.0.0.1, localhost or [::1]. This check changes policies, so it only runs against a database on this machine.');
-  process.exit(1);
-}
-
+const url = localDatabaseUrl();
 /** One psql run as the database owner. Returns its output, or the error's SQLSTATE. */
-function sql(text) {
-  const run = spawnSync('psql', [url, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose'], { input: text, encoding: 'utf8' });
-  if (run.error)
-    throw new Error(`psql didn't start (${run.error.code}). Install the PostgreSQL client.`);
-  if (run.status === 0)
-    return { out: run.stdout.trim() };
-  return { error: run.stderr.match(/ERROR:\s+([0-9A-Z]{5}):/)?.[1] ?? 'unknown', message: run.stderr.trim().split('\n')[0] };
-}
-function must(text) {
-  const result = sql(text);
-  if (result.error)
-    throw new Error(`${result.message}\n${text}`);
-  return result.out;
-}
+const sql = (text) => psql(url, text);
+const must = (text) => psqlOrThrow(url, text);
 /** The last `n` lines of a probe's output as numbers: the counts its check printed. */
 function counts(result, n) {
   if (result.error)
@@ -53,7 +31,6 @@ function counts(result, n) {
 
 const A = '00000000-0000-4000-8000-00000000a11a';
 const B = '00000000-0000-4000-8000-00000000b22b';
-const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
 /** Row keys (`n`). A's and B's rows never share one, so a row moved between them can't hide behind a duplicate key. */
 const N = { seededA: 1, addedA: 2, seededB: 3, addedB: 4 };
 
@@ -286,17 +263,6 @@ function catalogProblems() {
   ];
 }
 
-/** SQL that drops the table's policies, and SQL that creates them again as they are now. */
-function policySql(table) {
-  const rows = JSON.parse(must(`select coalesce(json_agg(json_build_array(
-      format('drop policy if exists %I on public.%I;', policyname, tablename),
-      format('create policy %I on public.%I as %s for %s to %s%s%s;', policyname, tablename, permissive, cmd,
-        (select string_agg(quote_ident(r), ', ') from unnest(roles) r),
-        coalesce(' using (' || qual || ')', ''), coalesce(' with check (' || with_check || ')', '')))), '[]')
-    from pg_policies where schemaname = 'public' and tablename = ${quote(table)}`));
-  return { drop: rows.map(([drop]) => drop).join('\n'), create: rows.map(([, create]) => create).join('\n') };
-}
-
 /**
  * Each plant breaks one thing in a way a real migration could, and `check` must report a problem.
  * All are built before any is applied, so each restores what was there at the start.
@@ -317,7 +283,7 @@ function plants() {
       'rows changeable signed out': { ...sound, anon_update: 'for update to anon using (true) with check (true)' },
       'rows deletable signed out': { ...sound, anon_delete: 'for delete to anon using (true)' },
     };
-    const original = policySql(table);
+    const original = policiesOf(url, table);
     const broken = {
       'row-level security off': `alter table public.${table} disable row level security`,
       ...Object.fromEntries(Object.entries(replaced).map(([what, policies]) => [what,

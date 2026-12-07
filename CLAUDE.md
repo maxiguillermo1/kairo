@@ -25,6 +25,7 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | Storage stress suite | `npm run test:storage-stress` |
 | Sync reads and row-level security against a local Supabase (CI starts it with `supabase start`) | `npm run test:supabase-local` |
 | Row-level security on every table and client-callable function, with planted holes it must catch (gate 4, about a minute; `DATABASE_URL` is the local `DB_URL`) | `npm run check:rls` |
+| Database load from sync at 10,000 seeded accounts, with pgbench (gate 8, about five minutes; `docs/engineering/LOAD_TEST.md`) | `npm run load-test` |
 | iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
 | Agent docs still match the code | `npm run check:agent-docs` |
 | Each fixed sync bug, planted back, fails a test (gate 1, about 25 minutes) | `npm run check:planted-bugs` |

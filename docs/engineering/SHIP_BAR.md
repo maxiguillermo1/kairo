@@ -15,7 +15,7 @@ Status as of 2026-12-06, after that evening's Simulator checks of `480cf2e`.
 | 5. Accessibility | The `docs/ACCESSIBILITY.md` matrix passes on a physical iPhone each release. | A recorded pass per release. | Never run on a device. |
 | 6. Release | One command from a green `main` to TestFlight. Phased App Store release. A tested hotfix path. | A TestFlight build from CI. | Fails. The EAS submit profile is empty and the EAS CLI on the Mac isn't logged in. |
 | 7. Platform | A supported Expo SDK, built with the SDK Apple requires for uploads. | `npm run validate:release`, then EAS Build. | Fails. Expo gives each SDK about a year of critical fixes, which ended for SDK 54 around September or October 2026 (Expo SDK 57 changelog). Xcode 26.3 meets Apple's rule, in force since April 28, 2026, that uploads use Xcode 26 and an iOS 26 SDK. |
-| 8. Scale | Sync downloads only what changed, in pages. A load test at the target user count. Point-in-time recovery on the database. | Paged-download tests, a load test report, the Supabase setting. | Partly. Every synced table now downloads only what changed since the last pull, from a server watermark that can't skip a late commit, in pages (`docs/engineering/SYNC_DESIGN.md` §14, migration `20261207060000`; checked against a real Postgres in CI). A first sign-in uploads a ten-year history in 32 requests, not 7,300 (audit row 56, counted against the in-memory Supabase). No load test yet. Point-in-time recovery is a Supabase setting for Maxi. |
+| 8. Scale | Sync downloads only what changed, in pages. A load test at the target user count. Point-in-time recovery on the database. | Paged-download tests, a load test report, the Supabase setting. | Partly. Every synced table now downloads only what changed since the last pull, from a server watermark that can't skip a late commit, in pages (`docs/engineering/SYNC_DESIGN.md` §14, migration `20261207060000`; checked against a real Postgres in CI). A first sign-in uploads a ten-year history in 32 requests, not 7,300 (audit row 56, counted against the in-memory Supabase). A database load test at 10,000 seeded accounts (`npm run load-test`, `docs/engineering/LOAD_TEST.md`): on 2 vCPUs the database sustains about 510 syncs a second, and at the guessed peak of 15 a second a sync's database time stays under 10 ms at p95. Not measured: PostgREST, the network and the production plan's limits, which need a staging project. Point-in-time recovery is a Supabase setting for Maxi. |
 
 The audit is `docs/engineering/AUDIT_2026-11.md`. The sync design is `docs/engineering/SYNC_DESIGN.md`.
 
@@ -27,6 +27,7 @@ Working guesses stand until Maxi answers.
 - Are the targets above right? Guess: yes, as written.
 - Which iPhone is the oldest Kairo supports? Guess: iPhone 12.
 - Do mood grades count as Health data on the App Store label and in the privacy manifest? Apple counts "any other user provided health or medical data" (App privacy details on the App Store). Guess: yes, until Maxi decides.
+- How many accounts must 1.0 hold? Guess: 10,000, with a peak of about 12 syncs a second (`docs/engineering/LOAD_TEST.md`).
 - What is the production Supabase row limit? It no longer decides correctness, because reads page past any limit (row 37). Guess: 1,000, the default.
 
 ## Order of work

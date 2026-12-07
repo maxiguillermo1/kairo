@@ -1,0 +1,68 @@
+# Sync load test (gate 8)
+
+Ship bar gate 8 asks for a load test at the target number of accounts. `npm run load-test` (`scripts/load-test-sync.mjs`) measures what the database spends on sync, with row-level security on, using pgbench.
+
+## What it runs
+
+Against a local Postgres with Kairo's migrations (`DATABASE_URL` must name this machine; the script seeds and deletes accounts), it seeds the accounts, then sends the requests a phone's sync makes. Each request is its own transaction, as that account (the `authenticated` role with its JWT claims), in the shape PostgREST sends it:
+
+- **pull**: the watermark, the six many-row tables changed since the last pull with an exact count, and the three one-row tables (`src/cloud/sync/cloudTables.js`). Ten requests.
+- **push**: one mood save and one check-off. Two requests.
+- **restore**: every row of a ten-year account, 1,000 rows a page, as a new phone reads it. Twenty-one requests.
+
+Seeded history: every hundredth account has ten years; the rest follow an exponential tail with a 120-day mean. Per day of history, a mood, two check-offs, a goal log every third day and a reminder every fifth; per account, two goals, eight settings and the one-row tables.
+
+It measures the database alone: no PostgREST, no API gateway, no network.
+
+## The target (a guess until Maxi sets one)
+
+10,000 accounts. If 40% open Kairo on a given day, each pulling about five times and pushing about twice, that is 28,000 syncs a day. With 15% of them in the evening's busiest hour and bursts ten times that hour's average, the peak is about 12 syncs a second. The test holds 15.
+
+## Results, 2026-12-07
+
+Measured in the cloud session: 2 vCPUs, 7 GB RAM, Postgres 16.15 with stand-ins for Supabase's `auth` schema, roles and default grants, `shared_buffers` 128 MB. 10,000 accounts, 5.5 million rows (1.56 million moods, 3.12 million check-offs). Median history 84 days, 99th percentile 1,260 days, 100 accounts at ten years. Seeding took 60 s. Each run 20 s.
+
+| Run | Syncs a second | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|
+| pull, 1 client | 198 | 4.9 | 6.7 | 8.0 |
+| push, 1 client | 554 | 1.7 | 2.5 | 4.1 |
+| restore of a ten-year account, 1 client | 25 | 36.6 | 54.4 | 67.1 |
+| pull, 4 clients | 511 | 6.1 | 14.4 | 17.2 |
+| pull, 16 clients | 520 | 29.4 | 47.3 | 55.0 |
+| target: 15 syncs a second, 4 pulls to 1 push | 15 | 6.2 | 9.7 | 11.3 |
+
+- **At the target the database is nearly idle.** 15 syncs a second is about 3% of the 510 to 520 a second two CPUs sustain, and transactions started on schedule (average lag 0.15 ms, at most 1.8 ms).
+- **A quiet pull costs about 5 ms of database time** for its ten requests. Reads go through the `(user_id, changed_xid)` indexes, so the cost depends on what changed, not on how long the history is.
+- **A ten-year restore costs about 37 ms** for its twenty-one pages.
+- **Capacity is CPU.** Four clients reach it; sixteen add latency, not throughput.
+
+## Policies with `(select auth.uid())`
+
+Supabase recommends wrapping `auth.uid()` in a select so a policy evaluates it once per statement, not once per row ("RLS Performance and Best Practices"; its advisor flags the bare call as `auth_rls_initplan`). Every Kairo policy calls it bare. The script runs the pull with each form, three alternated runs of each:
+
+| Run | Medians, syncs a second (runs) |
+|---|---|
+| first: `auth.uid()` | 558 (585, 519, 558) |
+| first: `(select auth.uid())` | 579 (579, 595, 542) |
+| second: `auth.uid()` | 611 (534, 647, 611) |
+| second: `(select auth.uid())` | 500 (495, 500, 622) |
+
+Inconclusive in both directions: the runs overlap, and the two rounds disagree. Inferred cause: sync always filters on `user_id` (`.eq('user_id', userId)`, `src/cloud/sync/cloudRead.js`), which Supabase's same page also recommends, so an index finds the account's rows first and the policy is checked only on those. Decision: no migration now. Revisit if a query ever reads without the user filter, or if Supabase's advisor is added to CI.
+
+## Not measured
+
+- PostgREST, the API gateway and the network. A sync is ten HTTP requests; on a phone their round trips, not the database, set how long it takes.
+- The production project's compute size and its connection limits.
+- Many restores at once, as after an outage. One restore holds a connection for about 37 ms of database time.
+
+The stronger test runs an HTTP load generator against a staging Supabase project on production's plan. That needs Maxi's account.
+
+## Running it
+
+With a local Supabase (`supabase start`) and pgbench on the PATH (it ships with the PostgreSQL server package):
+
+```bash
+DATABASE_URL="$(supabase status -o env | sed -n 's/^DB_URL="\(.*\)"$/\1/p')" npm run load-test -- --users 10000 --rate 15 --seconds 20
+```
+
+It takes about five minutes at 10,000 accounts, and deletes its accounts at the end.
