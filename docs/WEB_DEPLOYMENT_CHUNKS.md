@@ -1,12 +1,13 @@
 # Web deployment — logical work chunks
 
-Kairo is **optimized for native (iOS first)**. **`npm run web`** is supported via Expo, but **web is not the primary product** until you deliberately invest in it. Use this doc to sequence web work without blocking mobile release.
+Kairo is **optimized for native (iOS first)** and doesn't run on the web today. `react-native-web` isn't installed, so there is no web script (audit row 26). **Web is not the primary product** until you deliberately invest in it. Use this doc to sequence web work without blocking mobile release.
 
 ---
 
 ## Chunk 1 — Baseline smoke
 
-- Run **`npm run web`** locally; fix **Platform** assumptions (safe area, haptics, blur fallbacks) only where they break the page.
+- Install what Expo's web support needs, `npx expo install react-dom react-native-web @expo/metro-runtime` (Expo, Develop websites), and add `"web": "expo start --web"` back to `package.json`.
+- Run it locally; fix **Platform** assumptions (safe area, haptics, blur fallbacks) only where they break the page.
 - Confirm **AsyncStorage** behaves in the browser (Expo’s web implementation); smoke **Today → save → reload**.
 
 ## Chunk 2 — Static export sanity

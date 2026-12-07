@@ -12,7 +12,6 @@
     "fix:dev-path": "node scripts/relocate-dev-root.mjs",
     "android": "node scripts/expo-start.mjs start --android",
     "ios": "node scripts/expo-start.mjs start --ios",
-    "web": "expo start --web",
     "lint": "eslint . --ext .js,.jsx",
     "test": "NODE_ENV=test TZ=America/Los_Angeles jest",
     "test:soak": "NODE_ENV=test KAIRO_SOAK_RUN=1 TZ=America/Los_Angeles node --expose-gc ./node_modules/jest/bin/jest.js --runTestsByPath src/qa/soak/soak.test.js --runInBand --testTimeout=2147483647",

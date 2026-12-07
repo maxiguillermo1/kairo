@@ -67,9 +67,9 @@ No large language model (LLM) or AI service is required to use Kairo. v0.6 inclu
 
 ## Software requirements
 
-- **Node.js** LTS (18+ recommended)
+- **Node.js** 22 (`.nvmrc`)
 - **npm**
-- **Xcode** (macOS, for iOS simulator) or **Android Studio** (for Android emulator) — optional; **Expo Go** works for development on a physical device
+- A **Mac with Xcode 26.4** or later, which Expo SDK 58 requires to build the iOS app. Kairo runs as its own development build, not in Expo Go ([docs/DECISIONS.md](docs/DECISIONS.md) § 16).
 
 ---
 
@@ -78,7 +78,7 @@ No large language model (LLM) or AI service is required to use Kairo. v0.6 inclu
 ```bash
 git clone https://github.com/maxiguillermo1/kairo.git kairo
 cd kairo
-npm install
+npm ci
 ```
 
 ---
@@ -86,10 +86,9 @@ npm install
 ## Usage
 
 ```bash
-npm run start          # Expo dev server — press i/a for simulators or scan QR with Expo Go
-npm run ios            # iOS simulator
-npm run android        # Android emulator
-npm run web            # Web preview (native is primary)
+npm run run:ios        # Build Kairo Dev and install it in the iOS Simulator (first time, and after native changes)
+npm run start          # Serve JavaScript to the installed build; press i to open it in the Simulator
+npm run validate       # Lint, agent docs and tests before a commit
 ```
 
 **Smoke test:** Today → mood → note → Save → force-quit → reopen → entry persists.
@@ -100,7 +99,7 @@ npm run web            # Web preview (native is primary)
 
 ```bash
 rm -rf node_modules .expo .metro-cache .tmp-expo-export
-npm install
+npm ci
 npm run start:clear
 ```
 

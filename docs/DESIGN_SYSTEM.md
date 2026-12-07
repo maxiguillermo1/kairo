@@ -36,9 +36,9 @@ This describes the **implemented** styling layer: tokens, theme runtime, accessi
 
 - `userInterfaceStyle` is **`"automatic"`** so **native chrome** (splash, status bar tint where Expo applies defaults) tends to track the **system** light/dark style. Inside React screens, palettes still come from **`AppThemeProvider`**; when the user pins **Light** or **Dark** in **Settings → Appearance**, that overrides the resolved scheme regardless of OS.
 
-### Web preview (`npm run web`)
+### Web
 
-Expo web is **supported for dev/preview** only until you follow **`docs/WEB_DEPLOYMENT_CHUNKS.md`**. Expect differences in **blur (`LiquidGlass`)**, **haptics**, and **safe-area** handling compared to iOS; verify opaque fallbacks still meet contrast goals.
+Kairo doesn't run on the web today. `react-native-web` isn't installed, so there is no web script (audit row 26). Web work starts with **`docs/WEB_DEPLOYMENT_CHUNKS.md`**. Expect differences in **blur (`LiquidGlass`)**, **haptics**, and **safe-area** handling compared to iOS; verify opaque fallbacks still meet contrast goals.
 
 ### Native splash screen (`expo-splash-screen`)
 

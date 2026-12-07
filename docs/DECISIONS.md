@@ -113,7 +113,7 @@ If you change one of these, update this doc and the relevant module comments.
 ### 13) Native-first ship; web is optional
 
 - **Decision**: CI and release discipline target **iOS + Android** bundles first. **Web** is supported via Expo but not the primary product until explicitly invested in (see **`docs/WEB_DEPLOYMENT_CHUNKS.md`**).
-- **Where**: `npm run export:bundles-check` (`expo export -p ios -p android`) validates native JS output; **`npm run web`** remains dev/preview. The platforms are named because Expo CLI 54.0.28 started failing `-p all` when `react-native-web` is not installed.
+- **Where**: `npm run export:bundles-check` (`expo export -p ios -p android`) validates native JS output; There is no web script. `react-native-web` isn't installed, so `expo start --web` couldn't run (audit row 26). Web work starts with `docs/WEB_DEPLOYMENT_CHUNKS.md`. The platforms are named because Expo CLI 54.0.28 started failing `-p all` when `react-native-web` is not installed.
 
 ### 14) Day-scoped **Reminders** (`kairo.dayTodos`) — in-app times, not push by default
 
