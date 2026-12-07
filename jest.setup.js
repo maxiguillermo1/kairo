@@ -6,6 +6,9 @@ jest.mock('@react-native-async-storage/async-storage', () => require('@react-nat
 // React 19 + RNTL require development `act()` — see package.json `test` script.
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 jest.mock('expo-sqlite', () => require('./src/data/persistence/sqlite/__mocks__/expoSqliteMock'));
+// Worklets 0.7 throws on import without its native part. Its Jest mock is the documented setup
+// (docs.swmansion.com/react-native-worklets/docs/guides/testing).
+jest.mock('react-native-worklets', () => require('react-native-worklets/lib/module/mock'));
 jest.mock('react-native-draggable-flatlist', () => {
     const React = require('react');
     const { ScrollView } = require('react-native');

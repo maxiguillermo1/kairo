@@ -31,29 +31,9 @@ sequenceDiagram
 
 ---
 
-## Toolchain (exact versions from package.json)
+## Toolchain
 
-| Package | Version |
-|---------|---------|
-| **kairo** (app) | 0.6.0 |
-| **expo** | ~54.0.36 |
-| **react** | 19.1.0 |
-| **react-native** | 0.81.5 |
-| **@react-navigation/native** | ^7.0.0 |
-| **@react-navigation/bottom-tabs** | ^7.0.0 |
-| **@react-navigation/native-stack** | ^7.0.0 |
-| **react-native-screens** | 4.16.0 |
-| **react-native-gesture-handler** | ~2.28.0 |
-| **react-native-reanimated** | 4.1.1 |
-| **react-native-safe-area-context** | 5.6.0 |
-| **@shopify/flash-list** | 2.0.2 |
-| **@supabase/supabase-js** | 2.105.4 |
-| **@react-native-async-storage/async-storage** | 2.2.0 |
-| **expo-sqlite** | ~16.0.10 |
-| **jest** | ^29.7.0 |
-| **jest-expo** | ~54.0.4 |
-| **typescript** | ^5.3.0 |
-| **eslint** | ^9.17.0 |
+Expo SDK 55: React Native 0.83 and React 19.2, with Jest 29 through `jest-expo`. `package.json` and `package-lock.json` hold the exact versions, and `npm ls --depth=0` lists them. `npm run check:deps` checks them against the installed SDK.
 
 ---
 

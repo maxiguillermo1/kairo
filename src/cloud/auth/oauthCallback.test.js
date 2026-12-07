@@ -3,6 +3,21 @@
  * @module cloud/auth/oauthCallback.test
  */
 import { parseOAuthCallbackUrl } from './oauthCallback';
+// The app runs as its own build (`bare`), so expo-linking never looks for Expo Go's linking URI.
+// jest-expo's expo-constants mock says `mock`, and expo-linking 55 then reads a URI that isn't there.
+jest.mock('expo-constants', () => {
+    const actual = jest.requireActual('expo-constants');
+    return { ...actual, __esModule: true, default: { ...actual.default, executionEnvironment: 'bare' } };
+});
+// expo-linking 55 parses with the global URL. On a phone that is React Native's own class, not
+// Node's, so these tests use it.
+const NodeURL = global.URL;
+beforeAll(() => {
+    global.URL = jest.requireActual('react-native/Libraries/Blob/URL').URL;
+});
+afterAll(() => {
+    global.URL = NodeURL;
+});
 describe('parseOAuthCallbackUrl', () => {
     it('reads authorization code from query string', () => {
         const params = parseOAuthCallbackUrl('kairo://auth/callback?code=abc123');

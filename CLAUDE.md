@@ -1,6 +1,6 @@
 # Kairo
 
-Expo SDK 54, React Native 0.81, React 19. Plain JavaScript since v0.6.0: there is no TypeScript and no typecheck step.
+Expo SDK 55, React Native 0.83, React 19.2. Plain JavaScript since v0.6.0: there is no TypeScript and no typecheck step.
 Local-first. Data lives on device in SQLite and AsyncStorage. Supabase sync turns on only when `EXPO_PUBLIC_SUPABASE_*` is set.
 
 ## The product

@@ -3,9 +3,9 @@
 This file is intentionally strict: **only** libraries with clear benefit, low risk, and **confirmed Expo Go compatibility** are considered for adoption.
 
 ### Current baseline assumptions
-- Expo SDK: **54** (`expo` ~54)
-- RN: **0.81.5**
-- React: **19.1**
+- Expo SDK: **55** (`expo` ~55)
+- RN: **0.83**
+- React: **19.2**
 - Navigation: **React Navigation v7**, `native-stack` already in use
 - List perf:
   - Calendar month timeline uses **FlashList**.
@@ -24,7 +24,7 @@ This file is intentionally strict: **only** libraries with clear benefit, low ri
 | `@welldone-software/why-did-you-render` | Find wasted renders in dev | **NOT SURE → treat as NO** (reported issues + React Compiler incompatibility) | Med | Low (dev-only) | Medium | Med (debug value) | **NO** (for now) | Use React DevTools Profiler + our `src/perf/*` probes; add targeted memoization instead of global WDYR |
 
 ### Notes / citations
-- **FlashList**: Expo maintains official docs and installation guidance (see link above), and Expo SDK 54 projects commonly use it in Expo Go.
+- **FlashList**: Expo maintains official docs and installation guidance (see link above), and it ships in Expo SDK projects.
 - **why-did-you-render**: npm docs and open issues indicate incompatibilities (notably with React Compiler); for Kairo we prefer stable built-in profiling + targeted probes.
 
 ---
