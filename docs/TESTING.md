@@ -66,7 +66,7 @@ Outputs land in **`.tmp-expo-export/`** (gitignored). For a **sequenced web road
 
 ### Two-phone property test (sync)
 
-`src/cloud/sync/twoDevices.property.test.js` runs two phones on one account against an in-memory Supabase. Each phone loads its own copy of the storage and sync modules (`jest.isolateModules`), so its storage, caches and outbox are its own. fast-check generates what the person does (saves, deletes, syncs, and saves during a sync) and its scheduler orders the cloud requests. After the phones sync until quiet, every day must match its last change on both phones and in the cloud, and with note sync off no note may reach the cloud. A failure prints the seed, the path and the shortest command list it found; pass `{ seed, path }` to `fc.assert` to replay it. Ship bar gate 1 asks that every fixed sync bug is a property here (`docs/engineering/SHIP_BAR.md`).
+`src/cloud/sync/twoDevices.property.test.js` runs two phones on one account against an in-memory Supabase. Each phone loads its own copy of the storage and sync modules (`jest.isolateModules`), so its storage, caches and outbox are its own. fast-check generates what the person does on moods, habits, goals and reminders (changes, syncs, changes during a sync, both phones syncing at once) mixed with failed reads and writes, and its scheduler orders the cloud requests. After the phones sync until quiet, every day must match its last change on both phones and in the cloud, and with note sync off no note may reach the cloud. A failure prints the seed, the path and the shortest command list it found; pass `{ seed, path }` to `fc.assert` to replay it. Ship bar gate 1 asks that every fixed sync bug is a property here (`docs/engineering/SHIP_BAR.md`).
 
 ### Continuous integration
 

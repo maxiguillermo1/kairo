@@ -81,8 +81,10 @@ async function sync(device) {
     await settle();
 }
 
-/** Enough rounds for every write to reach the other phone if sync is correct. */
+/** Enough rounds for every write to reach the other phone if sync is correct, with the network working. */
 async function syncUntilQuiet(phones) {
+    mockCloud.failReadOnce.clear();
+    mockCloud.failWriteOnce.clear();
     for (const name of ['A', 'B', 'A', 'B'])
         await sync(phones[name]);
 }
@@ -303,6 +305,18 @@ describe('two phones, one account: switches that belong to one phone', () => {
 
 const device = fc.constantFrom('A', 'B');
 const date = fc.constantFrom(...DATES);
+/** The next read or write of a table fails, as on a dropped connection. Each property mixes these in. */
+const fault = fc.record({
+    type: fc.constant('fault'),
+    kind: fc.constantFrom('read', 'write'),
+    table: fc.constantFrom('mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items'),
+});
+function applyFault(c) {
+    if (c.type !== 'fault')
+        return false;
+    (c.kind === 'read' ? mockCloud.failReadOnce : mockCloud.failWriteOnce).add(c.table);
+    return true;
+}
 const mood = fc.constantFrom(...GRADES);
 const note = fc.constantFrom(...NOTES);
 /**
@@ -311,6 +325,7 @@ const note = fc.constantFrom(...NOTES);
  * which picks the order in which the cloud requests and the save land.
  */
 const command = fc.oneof(
+    fault,
     fc.record({ type: fc.constant('save'), device, date, mood, note }),
     fc.record({ type: fc.constant('delete'), device, date }),
     fc.record({ type: fc.constant('sync'), device }),
@@ -333,6 +348,8 @@ async function scheduled(s, work) {
 async function runCommands(commands, s) {
     const writes = [];
     for (const c of commands) {
+        if (applyFault(c))
+            continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
             await sync(phone);
@@ -431,6 +448,7 @@ const HABITS = require('../../lib/constants/habitsCatalog').HABIT_IDS.slice(0, 2
 const habit = fc.constantFrom(...HABITS);
 /** Checking a habit off or clearing it, the same with syncs, and a toggle made during a sync. */
 const habitCommand = fc.oneof(
+    fault,
     fc.record({ type: fc.constant('toggle'), device, date, habit }),
     fc.record({ type: fc.constant('sync'), device }),
     fc.record({ type: fc.constant('toggleWhileSyncing'), device, date, habit }),
@@ -457,6 +475,8 @@ const cloudCheckOffs = () => (mockCloud.tables.habit_selections ?? [])
 async function runHabitCommands(commands, s) {
     const toggles = [];
     for (const c of commands) {
+        if (applyFault(c))
+            continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
             await sync(phone);
@@ -531,6 +551,7 @@ const goalId = fc.constantFrom(...GOAL_IDS);
  * gives every new goal a fresh id, so an id is never created twice.
  */
 const goalCommand = fc.oneof(
+    fault,
     fc.record({ type: fc.constant('name'), device, goalId, title: fc.constantFrom('Run', 'Run 5k', 'Read') }),
     fc.record({ type: fc.constant('log'), device, goalId, date, value: fc.constantFrom(1, 2, 3) }),
     fc.record({ type: fc.constant('deleteGoal'), device, goalId }),
@@ -587,6 +608,8 @@ async function runGoalCommands(commands, s) {
     const events = [];
     const created = new Set();
     for (const c of commands) {
+        if (applyFault(c))
+            continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
             await sync(phone);
@@ -671,6 +694,7 @@ describe('two phones, one account: goals', () => {
 
 /** Adding a reminder, marking the k-th one done or not, deleting it, adding during a sync, and syncs. */
 const reminderCommand = fc.oneof(
+    fault,
     fc.record({ type: fc.constant('add'), device, date }),
     fc.record({ type: fc.constant('toggleDone'), device, date, k: fc.nat(3) }),
     fc.record({ type: fc.constant('deleteReminder'), device, date, k: fc.nat(3) }),
@@ -708,6 +732,8 @@ async function runReminderCommands(commands, s) {
     const events = [];
     let n = 0;
     for (const c of commands) {
+        if (applyFault(c))
+            continue;
         const phone = phones[c.device];
         if (c.type === 'sync') {
             await sync(phone);
