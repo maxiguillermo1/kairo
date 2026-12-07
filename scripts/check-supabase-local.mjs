@@ -78,12 +78,12 @@ async function seedHistory(userId) {
   await seed('goal_progress', GOAL_IDS.flatMap((goal_id) => days.slice(0, 400).map((date, i) => ({
     user_id: userId, goal_id, date, value: 1, note: '', created_at_ms: i + 1, updated_at_ms: i + 1,
   }))));
-  await seed('task_day_items', days.slice(0, 1200).map((date) => ({ user_id: userId, date, items_json: [], updated_at_ms: 1 })));
+  await seed('reminder_items', days.slice(0, 1200).map((date, i) => ({ user_id: userId, id: `r${i}`, date, item_json: { id: `r${i}`, title: 'Water plants', done: false, sortIndex: 0 }, updated_at_ms: 1 })));
   await seed('tracked_habits', [{ user_id: userId, habit_ids: HABITS, updated_at_ms: 1 }]);
   await seed('app_settings', [{ user_id: userId, settings_json: { habitsEnabled: true }, updated_at_ms: 1 }]);
   await seed('tasks_records', [{ user_id: userId, payload_json: { version: 1, tasksById: {} }, updated_at_ms: 1 }]);
   await seed('insights_reflection_timing', [{ user_id: userId, payload_json: {}, updated_at_ms: 1 }]);
-  return { mood_entries: 3650, habit_selections: 10950, goals: 6, goal_progress: 2400, task_day_items: 1200 };
+  return { mood_entries: 3650, habit_selections: 10950, goals: 6, goal_progress: 2400, reminder_items: 1200 };
 }
 
 const keyOf = (key) => (row) => key.map((column) => row[column]).join('\u0000');
@@ -138,6 +138,16 @@ async function main() {
     check(!laterAdd.error && (await live()), 'a later check sets it again', laterAdd.error?.message);
 
     // User B, so gate 4's count of A's goals is unchanged.
+    console.log('\nRow 46: reminders keep the newer change, and a deleted one stays deleted');
+    const reminderRow = (title, at, deleted) => ({ user_id: b.id, id: 'reminder-row-46', date: '2031-02-01', item_json: { id: 'reminder-row-46', title }, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });
+    const reminderState = async () => (await b.client.from('reminder_items').select('item_json,deleted_at').eq('user_id', b.id).eq('id', 'reminder-row-46').maybeSingle()).data;
+    await b.client.from('reminder_items').upsert(reminderRow('Pay rent today', 2000, false), { onConflict: 'user_id,id' });
+    const staleReminder = await b.client.from('reminder_items').upsert(reminderRow('Pay rent', 1000, false), { onConflict: 'user_id,id' });
+    check(!staleReminder.error && (await reminderState())?.item_json?.title === 'Pay rent today', "an older phone's reminder doesn't replace a later edit", staleReminder.error?.message);
+    await b.client.from('reminder_items').upsert(reminderRow('Pay rent today', 3000, true), { onConflict: 'user_id,id' });
+    const staleUndelete = await b.client.from('reminder_items').upsert(reminderRow('Pay rent today', 2500, false), { onConflict: 'user_id,id' });
+    check(!staleUndelete.error && (await reminderState())?.deleted_at !== null, "an older phone's copy doesn't bring back a reminder deleted later", staleUndelete.error?.message);
+
     console.log('\nRow 45: goals keep the newer change, and a deleted goal stays deleted');
     const goalRow = (title, at, deleted) => ({ user_id: b.id, id: 'goal-row-45', payload_json: { id: 'goal-row-45', title }, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });
     const goalState = async () => (await b.client.from('goals').select('payload_json,deleted_at').eq('user_id', b.id).eq('id', 'goal-row-45').maybeSingle()).data;

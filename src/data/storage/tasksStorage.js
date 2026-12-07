@@ -7,7 +7,7 @@ import { DAY_TODO_MAX_ITEMS_PER_DAY } from '../../types';
 import { logger } from '../../lib/security/logger';
 import { isValidISODateKey } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
-import { notifyTaskDayChanged, notifyTasksRecordChanged } from '../sync/syncBridge';
+import { notifyReminderChanges, notifyTasksRecordChanged } from '../sync/syncBridge';
 import { storage } from './asyncStorage';
 import { createDayTask, dayTodoItemToTask, nextRecurrenceDate, taskReminderForDay, taskToDayTodoItem } from '../../lib/todos/taskModel';
 const STORAGE_KEY = 'kairo.tasks';
@@ -132,12 +132,33 @@ async function persistDayShardData(date, items) {
     await storage.setItem(`${DAY_SHARD_PREFIX}${date}`, JSON.stringify(safeItems));
     dayShardCache.set(date, safeItems);
 }
+/**
+ * When this session last changed each reminder, by id. Pull treats these like queued changes, which
+ * covers an edit whose outbox write hasn't landed yet (audit row 46).
+ */
+const changedAt = new Map();
+/** The reminders a write added, changed or deleted, each `{ itemId, date, item, deleted, at }`. */
+function reminderChanges(date, before, after, at) {
+    const old = new Map((before ?? []).map((item) => [item.id, JSON.stringify(item)]));
+    const changes = [];
+    for (const item of after ?? []) {
+        if (old.get(item.id) !== JSON.stringify(item))
+            changes.push({ itemId: item.id, date, item: cloneDayItem(item), deleted: false, at });
+        old.delete(item.id);
+    }
+    for (const itemId of old.keys())
+        changes.push({ itemId, date, item: null, deleted: true, at });
+    return changes;
+}
 async function persistDayShard(date, items) {
+    const before = dayShardCache.has(date) ? dayShardCache.get(date) : await getDayShardItems(date);
     await persistDayShardData(date, items);
     await ensureDateInDayIndex(date);
-    const synced = dayShardCache.get(date);
-    if (synced)
-        notifyTaskDayChanged(date, synced);
+    const at = Date.now();
+    const changes = reminderChanges(date, before, dayShardCache.get(date), at);
+    for (const change of changes)
+        changedAt.set(change.itemId, at);
+    notifyReminderChanges(changes);
 }
 function normalizeSubtask(raw, fallbackSort, createdAt) {
     if (!raw || typeof raw !== 'object')
@@ -474,6 +495,8 @@ export function resetTasksStorageCaches() {
  */
 export async function wipeTasksStorageCompletely() {
     return withWriteLock(async () => {
+        // A wiped device, such as after sign-out, must not hold change times over the next account's rows.
+        changedAt.clear();
         const keys = await AsyncStorage.getAllKeys();
         const toRemove = keys.filter((k) => k === STORAGE_KEY ||
             k === LEGACY_DAY_TODOS_KEY ||
@@ -808,6 +831,7 @@ export function resetTasksStorageSessionStateForTests() {
     if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test')
         return;
     invalidateTasksSessionCache();
+    changedAt.clear();
 }
 export function invalidateTasksSessionCache() {
     cache = null;
@@ -834,6 +858,19 @@ export async function replaceTasksRecordForSync(record) {
     });
 }
 /** Cloud sync: replace one day shard (during pull). */
+/**
+ * Pull's write for one day, which sync doesn't hear about: `merge(items, changedAt)` runs under the
+ * write lock, so an edit lands before or after it, never inside it (audit row 46).
+ */
+export async function mergeTaskDayForSync(date, merge) {
+    if (!isValidISODateKey(date))
+        return;
+    return withWriteLock(async () => {
+        const current = (await getDayShardItems(date)).map(cloneDayItem);
+        await persistDayShardData(date, await merge(current, new Map(changedAt)));
+        await ensureDateInDayIndex(date);
+    });
+}
 export async function replaceTaskDayShardForSync(date, items) {
     if (!isValidISODateKey(date))
         return;

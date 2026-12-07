@@ -163,7 +163,14 @@ Goals still upload as a snapshot, but every goal and progress day carries its ow
 - Pull still replaces the goals when nothing is queued, but decides under the goals write lock and keeps the phone's goals when they changed after the pull began (`replaceGoalsForSync`), even before that change's outbox write lands.
 - A goal's `updatedAt` moves on every log, so a log on one phone keeps that phone's title over an earlier rename on the other. Separate times for the goal's fields and its days would fix that, at the cost of a change to the stored goal format.
 
-Reminder days still upload as snapshots stamped with the upload time, so the last phone to upload wins (inferred from `cloudPush.js`).
+### 12. Reminders sync as items: row 46
+
+A reminder day uploaded as one snapshot stamped with the upload time, so the phone that synced last replaced the other phone's reminders for that day (row 46, found by the two-phone reminders property). Done 2026-12-06: reminders are records, like check-offs (§10).
+
+- Every write to a day queues one `{ kind: 'reminder_change', itemId, date, item, deleted, at }` per reminder it added, changed or deleted. The outbox keeps the latest change per reminder. Ops name the reminder `itemId`, because `id` is the op's own id.
+- The cloud keeps one `reminder_items` row per reminder, keyed by its id, a deleted one as a tombstone, under the keep-newer rule. The migration copies reminders already in `task_day_items` into it; the app no longer reads or writes that table.
+- Push upserts the queued changes, 500 rows a request. Pull merges one day at a time under the reminders write lock (`src/cloud/sync/reminderMerge.js`), with a reminder changed this session counting as queued.
+- The reminders record (`tasks_records`, recurrence templates) still uploads as one snapshot with the upload time; no screen creates recurrences yet (audit row 27).
 
 ## Order of work after the decisions
 

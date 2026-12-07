@@ -42,6 +42,7 @@ const TABLES = [
   'tracked_habits',
   'tasks_records',
   'task_day_items',
+  'reminder_items',
   'insights_reflection_timing',
 ];
 

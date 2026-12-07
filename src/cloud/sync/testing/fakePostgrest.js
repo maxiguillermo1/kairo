@@ -5,14 +5,14 @@
  *   PostgREST documents them. Without an order, rows come back in insertion order, like a heap scan.
  * - A select returns only the columns it names. An upsert merges into the row it conflicts with.
  * - An upsert older than the row it conflicts with in `KEEP_NEWER_TABLES` leaves that row alone, as
- *   the database's keep-newer trigger does (audit rows 43 to 45, `supabase/migrations/`).
+ *   the database's keep-newer trigger does (audit rows 43 to 46, `supabase/migrations/`).
  * Tests can hold a read open, run code right after each read, fail the next read or write of a
  * table, and order every request through a gate.
  * @module cloud/sync/testing/fakePostgrest
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
 /** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. */
-export const KEEP_NEWER_TABLES = new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress']);
+export const KEEP_NEWER_TABLES = new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items']);
 
 /** PostgREST sends filter values as text, and Postgres compares them as the column's type. */
 function compare(rowValue, value) {

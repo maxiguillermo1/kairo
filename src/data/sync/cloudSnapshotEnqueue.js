@@ -33,14 +33,12 @@ export async function enqueueFullLocalSnapshotForCloud() {
         { kind: 'tasks_snapshot', record: tasksRecord },
         { kind: 'insights_timing_snapshot', payload: insights },
     ];
-    const taskDaySnapshots = await Promise.all(dayIndex.map(async (date) => ({
-        kind: 'task_day_snapshot',
-        date,
-        items: await getTasksForDate(date),
-    })));
-    ops.push(...taskDaySnapshots);
-    // Row 44: check-offs upload as changes, each made now, so the device's union wins at sign-in (§8).
+    // Rows 44 and 46: check-offs and reminders upload as changes, each made now, so the device's union wins at sign-in (§8).
     const now = Date.now();
+    for (const date of dayIndex) {
+        for (const item of await getTasksForDate(date))
+            ops.push({ kind: 'reminder_change', itemId: item.id, date, item, deleted: false, at: now });
+    }
     for (const [date, habitIds] of Object.entries(habitSelections)) {
         for (const habitId of habitIds)
             ops.push({ kind: 'habit_change', date, habitId, checked: true, at: now });

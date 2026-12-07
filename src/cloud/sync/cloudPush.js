@@ -10,8 +10,8 @@ function check({ error }) {
     if (error)
         throw error;
 }
-/** Rows per upsert request: a first sign-in can queue every check-off a device holds. */
-const HABIT_ROWS_PER_REQUEST = 500;
+/** Rows per upsert request: a first sign-in can queue every check-off and reminder a device holds. */
+const ROWS_PER_REQUEST = 500;
 /**
  * Row 44: each queued check-off change is a row with its own time. A cleared one is a tombstone, so a
  * phone with an older copy can't add it back, and the database keeps the newer of two phones' rows.
@@ -27,9 +27,27 @@ async function pushHabitChanges(userId, ops) {
         updated_at_ms: op.at,
         deleted_at: op.checked ? null : new Date(op.at).toISOString(),
     }));
-    for (let i = 0; i < rows.length; i += HABIT_ROWS_PER_REQUEST)
-        check(await client.from('habit_selections').upsert(rows.slice(i, i + HABIT_ROWS_PER_REQUEST), { onConflict: 'user_id,date,habit_id' }));
+    for (let i = 0; i < rows.length; i += ROWS_PER_REQUEST)
+        check(await client.from('habit_selections').upsert(rows.slice(i, i + ROWS_PER_REQUEST), { onConflict: 'user_id,date,habit_id' }));
 }
+/** Row 46: each queued reminder change is a row with its own time; a deleted reminder is a tombstone. */
+async function pushReminderChanges(userId, ops) {
+    const client = getSupabaseClient();
+    if (!client)
+        throw new Error('Supabase client unavailable');
+    const rows = ops.map((op) => ({
+        user_id: userId,
+        id: op.itemId,
+        date: op.date,
+        item_json: op.deleted ? { id: op.itemId } : op.item,
+        updated_at_ms: op.at,
+        deleted_at: op.deleted ? new Date(op.at).toISOString() : null,
+    }));
+    for (let i = 0; i < rows.length; i += ROWS_PER_REQUEST)
+        check(await client.from('reminder_items').upsert(rows.slice(i, i + ROWS_PER_REQUEST), { onConflict: 'user_id,id' }));
+}
+/** Record kinds that push in batches, each with its own uploader. */
+const BATCHED = { habit_change: pushHabitChanges, reminder_change: pushReminderChanges };
 /**
  * Rows 11 and 40, as for habits: upsert goals and progress, then delete only the goals and progress
  * days the user deleted on this device. A goal another device changed after the deletion stays.
@@ -140,17 +158,6 @@ async function pushOperation(userId, op) {
                 throw error;
             return;
         }
-        case 'task_day_snapshot': {
-            const { error } = await client.from('task_day_items').upsert({
-                user_id: userId,
-                date: op.date,
-                items_json: op.items,
-                updated_at_ms: Date.now(),
-            }, { onConflict: 'user_id,date' });
-            if (error)
-                throw error;
-            return;
-        }
         case 'insights_timing_snapshot': {
             const { error } = await client.from('insights_reflection_timing').upsert({
                 user_id: userId,
@@ -170,19 +177,21 @@ export async function pushOutboxToCloud(user) {
     if (ops.length === 0)
         return { pushed: 0, remaining: 0 };
     const pushedIds = new Set();
-    const habitOps = ops.filter((op) => op.kind === 'habit_change');
-    if (habitOps.length > 0) {
+    for (const [kind, upload] of Object.entries(BATCHED)) {
+        const batch = ops.filter((op) => op.kind === kind);
+        if (batch.length === 0)
+            continue;
         try {
-            await pushHabitChanges(user.id, habitOps);
-            for (const op of habitOps)
+            await upload(user.id, batch);
+            for (const op of batch)
                 pushedIds.add(op.id);
         }
         catch (e) {
-            logger.warn('cloud.sync.push.op_failed', { kind: 'habit_change', error: e });
+            logger.warn('cloud.sync.push.op_failed', { kind, error: e });
         }
     }
     for (const op of ops) {
-        if (op.kind === 'habit_change')
+        if (BATCHED[op.kind])
             continue;
         try {
             await pushOperation(user.id, op);

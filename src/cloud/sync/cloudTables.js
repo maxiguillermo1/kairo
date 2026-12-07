@@ -11,7 +11,7 @@ export const MULTI_ROW_TABLES = {
     habit_selections: { columns: 'date,habit_id,updated_at_ms,deleted_at', key: ['date', 'habit_id'] },
     goals: { columns: 'id,payload_json,updated_at_ms,deleted_at', key: ['id'] },
     goal_progress: { columns: 'goal_id,date,value,note,created_at_ms,updated_at_ms,deleted_at', key: ['goal_id', 'date'] },
-    task_day_items: { columns: 'date,items_json', key: ['date'] },
+    reminder_items: { columns: 'id,date,item_json,updated_at_ms,deleted_at', key: ['id'] },
 };
 
 /** Tables with one row per user, and the column pull reads. */

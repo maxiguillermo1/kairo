@@ -108,8 +108,10 @@ export function notifySettingsChanged(settings) {
 export function notifyTasksRecordChanged(record) {
     enqueueWhenLinked({ kind: 'tasks_snapshot', record });
 }
-export function notifyTaskDayChanged(date, items) {
-    enqueueWhenLinked({ kind: 'task_day_snapshot', date, items });
+/** Each change adds, edits or deletes one reminder: `{ itemId, date, item, deleted, at }` (SYNC_DESIGN.md §12). */
+export function notifyReminderChanges(changes) {
+    for (const change of changes)
+        enqueueWhenLinked({ kind: 'reminder_change', ...change });
 }
 export function notifyInsightsTimingChanged(payload) {
     enqueueWhenLinked({ kind: 'insights_timing_snapshot', payload });

@@ -9,7 +9,7 @@ import { mergeHabitSelectionsForSync } from '../storage/habitSelectionsStorage';
 import { setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
 import { replaceGoalsForSync } from '../storage/goalsStorage';
 import { setSettingsForSync } from '../storage/settingsStorage';
-import { replaceTasksRecordForSync, replaceTaskDayShardForSync } from '../storage/tasksStorage';
+import { mergeTaskDayForSync, replaceTasksRecordForSync } from '../storage/tasksStorage';
 import { replaceInsightsReflectionTimingForSync } from '../storage/insightsReflectionStateStorage';
 import { journalNotesSyncEnabled } from './journalNoteSync';
 export const kairoCloudPullApplier = {
@@ -23,9 +23,7 @@ export const kairoCloudPullApplier = {
     applyTasksRecord: async (record) => {
         await replaceTasksRecordForSync(record);
     },
-    applyTaskDayItems: async (date, items) => {
-        await replaceTaskDayShardForSync(date, items);
-    },
+    mergeReminderDay: mergeTaskDayForSync,
     applyInsightsTiming: replaceInsightsReflectionTimingForSync,
 };
 export async function registerKairoCloudPullApplier() {

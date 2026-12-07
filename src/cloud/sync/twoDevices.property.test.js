@@ -229,6 +229,46 @@ describe('two phones, one account: a check-off changed on both', () => {
     });
 });
 
+describe('two phones, one account: a reminder changed on both', () => {
+    // Row 46: A's older change to a reminder reaches the cloud after B synced a later one. The
+    // keep-newer rule must leave B's row, and A's next pull must bring B's change.
+    it('an older change that lands after the other phone synced a later one leaves both with the later one', async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        tick();
+        const [{ id }] = await phones.A.reminders.addTaskForDate(day, 'Pay rent');
+        await settle();
+        await syncUntilQuiet(phones);
+        const setDone = async (phone, done) => {
+            tick();
+            await phone.reminders.setTaskDoneForDate(day, id, done);
+            await settle();
+        };
+        await setDone(phones.A, true); // A marks it done
+        await setDone(phones.B, true); // B marks it done, then open again later
+        await setDone(phones.B, false);
+        let releaseA;
+        const bSynced = new Promise((resolve) => (releaseA = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'reminder_items')
+                await bSynced;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await sync(phones.B);
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await syncUntilQuiet(phones);
+
+        const done = async (phone) => (await phone.reminders.getTasksForDate(day)).find((r) => r.id === id)?.done;
+        const cloud = (mockCloud.tables.reminder_items ?? []).find((r) => r.id === id);
+        expect({ A: await done(phones.A), B: await done(phones.B), cloud: cloud?.item_json?.done })
+            .toEqual({ A: false, B: false, cloud: false });
+    });
+});
+
 const device = fc.constantFrom('A', 'B');
 const date = fc.constantFrom(...DATES);
 const mood = fc.constantFrom(...GRADES);
@@ -691,9 +731,9 @@ describe('two phones, one account: reminders', () => {
         console.log.mockRestore();
     });
 
-    // Row 46, open: a reminder day uploads as one snapshot stamped with the upload time, so the phone
-    // that syncs last replaces the other phone's reminders for that day.
-    it.failing('row 46: every reminder ends as its last change left it, on both phones', async () => {
+    // Row 46: a reminder day uploaded as one snapshot stamped with the upload time, so the phone that
+    // synced last replaced the other phone's reminders. Reminders now sync as items (SYNC_DESIGN.md §12).
+    it('row 46: every reminder ends as its last change left it, on both phones', async () => {
         await fc.assert(fc.asyncProperty(fc.array(reminderCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
             clock = START;
             jest.setSystemTime(clock);

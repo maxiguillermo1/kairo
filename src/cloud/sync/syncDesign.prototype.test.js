@@ -468,7 +468,9 @@ describe('sync design observations', () => {
         mockCloud.tables.goal_progress = days.map((date, i) => ({
             user_id: USER.id, goal_id: 'g1', date, value: 1, note: '', created_at_ms: i + 1, updated_at_ms: i + 1,
         }));
-        mockCloud.tables.task_day_items = days.map((date) => ({ user_id: USER.id, date, items_json: [], updated_at_ms: 1 }));
+        mockCloud.tables.reminder_items = days.map((date, i) => ({
+            user_id: USER.id, id: `r${i}`, date, item_json: { id: `r${i}`, title: 'Water plants', done: false, createdAt: 1, sortIndex: 0, reminderMinutes: null }, updated_at_ms: 1, deleted_at: null,
+        }));
         await engine.runInitialCloudRestore(USER);
         expect(Object.keys(await mood.getAllEntries())).toHaveLength(3650);
         const restoredHabits = await habits.getHabitSelectionsRecordSnapshot();
@@ -519,7 +521,7 @@ describe('sync design observations', () => {
             mockCloud.tables.habit_selections = [{ user_id: USER.id, date: '2026-11-01', habit_id: 'meditate', updated_at_ms: 1 }];
             mockCloud.tables.tracked_habits = [{ user_id: USER.id, habit_ids: ['meditate'], updated_at_ms: 1 }];
             mockCloud.tables.goals = [{ user_id: USER.id, id: 'g9', payload_json: { id: 'g9', type: 'habit', title: 'Read', createdAt: 1, updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }];
-            mockCloud.tables.task_day_items = [{ user_id: USER.id, date: '2026-11-05', items_json: [reminder('t-cloud', 'Pay rent')], updated_at_ms: 1 }];
+            mockCloud.tables.reminder_items = [{ user_id: USER.id, id: 't-cloud', date: '2026-11-05', item_json: reminder('t-cloud', 'Pay rent'), updated_at_ms: 1, deleted_at: null }];
             mockCloud.tables.tasks_records = [{ user_id: USER.id, payload_json: { version: 1, tasksById: { 'task-cloud': task('task-cloud', 'Book dentist') }, listsById: {}, tagsById: {}, historyByTaskId: {} }, updated_at_ms: 1 }];
             await runFreshSignIn();
             expect(Object.keys(await habits.getHabitSelectionsRecordSnapshot()).sort()).toEqual(['2026-11-01', '2026-11-05']);
@@ -529,7 +531,7 @@ describe('sync design observations', () => {
             expect(Object.keys((await tasks.getTasksRecordSnapshot()).tasksById).sort()).toEqual(['task-cloud', 'task-local']);
             expect(mockCloud.tables.habit_selections.map((r) => r.date).sort()).toEqual(['2026-11-01', '2026-11-05']);
             expect(mockCloud.tables.goals.map((g) => g.id).sort()).toEqual(['g1', 'g9']);
-            expect(mockCloud.tables.task_day_items[0].items_json.map((r) => r.id).sort()).toEqual(['t-cloud', 't-local']);
+            expect(mockCloud.tables.reminder_items.filter((r) => !r.deleted_at).map((r) => r.id).sort()).toEqual(['t-cloud', 't-local']);
         });
     });
 

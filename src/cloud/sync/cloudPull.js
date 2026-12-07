@@ -7,6 +7,7 @@ import { isValidISODateKey } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
 import { mergeHabitSelections, parseHabitRows, queuedHabitChanges, supersededHabitChanges } from './habitMerge';
+import { mergeReminderDay, parseReminderRows, queuedReminderChanges, supersededReminderChanges } from './reminderMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 import { selectAllRows, selectUserRow } from './cloudRead';
@@ -88,12 +89,12 @@ export async function pullCloudDataToLocal(user, applier) {
     const pulledAtMs = Date.now();
     const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table] });
     const one = (table) => selectUserRow(client, table, { userId, columns: SINGLE_ROW_TABLES[table] });
-    const [moodRows, habitRows, goalRows, progressRows, dayRows, trackedRow, settingsRow, tasksRow, insightsRow] = await Promise.all([
+    const [moodRows, habitRows, goalRows, progressRows, reminderRows, trackedRow, settingsRow, tasksRow, insightsRow] = await Promise.all([
         all('mood_entries'),
         all('habit_selections'),
         all('goals'),
         all('goal_progress'),
-        all('task_day_items'),
+        all('reminder_items'),
         one('tracked_habits'),
         one('app_settings'),
         one('tasks_records'),
@@ -147,12 +148,18 @@ export async function pullCloudDataToLocal(user, applier) {
     if (tasksRow?.payload_json && typeof tasksRow.payload_json === 'object' && !(await hasQueuedOp('tasks_snapshot'))) {
         await applier.applyTasksRecord(tasksRow.payload_json);
     }
-    for (const row of dayRows) {
-        if (!isValidISODateKey(row.date) || (await hasQueuedOp('task_day_snapshot', row.date)))
-            continue;
-        const items = Array.isArray(row.items_json) ? row.items_json : [];
-        await applier.applyTaskDayItems(row.date, items);
+    // Row 46: reminders merge as items, one day at a time under the reminders write lock, with the
+    // queued changes read inside it, after any edit that took the lock first.
+    const cloudReminders = parseReminderRows(reminderRows);
+    const remindersByDate = new Map();
+    for (const row of cloudReminders.values())
+        remindersByDate.set(row.date, [...(remindersByDate.get(row.date) ?? []), row]);
+    for (const [date, rows] of remindersByDate) {
+        await applier.mergeReminderDay(date, async (local, changedAt) => mergeReminderDay(local, rows, queuedReminderChanges(await peekOutbox()), changedAt));
     }
+    const supersededReminders = supersededReminderChanges(cloudReminders, queuedReminderChanges(await peekOutbox()));
+    if (supersededReminders.length > 0)
+        await removeFromOutbox(new Set(supersededReminders));
     if (insightsRow?.payload_json && typeof insightsRow.payload_json === 'object' && !(await hasQueuedOp('insights_timing_snapshot'))) {
         await applier.applyInsightsTiming(insightsRow.payload_json);
     }

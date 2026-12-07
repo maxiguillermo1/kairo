@@ -108,10 +108,11 @@ function carryRemovals(previous, next) {
     return next;
 }
 
-/** Coalesce mood ops for the same date and habit changes for the same check-off: the latest stays. */
+/** Coalesce mood ops for the same date, and habit and reminder changes to the same record: the latest stays. */
 function coalesceOps(ops) {
     const moodByDate = new Map();
     const habitByKey = new Map();
+    const reminderById = new Map();
     const snapshotKinds = new Set([
         'tracked_habits_snapshot',
         'goals_snapshot',
@@ -120,7 +121,6 @@ function coalesceOps(ops) {
         'insights_timing_snapshot',
     ]);
     const latestSnapshot = new Map();
-    const daySnapshots = new Map();
     const ordered = [];
     for (const op of ops) {
         if (op.kind === 'mood_upsert' || op.kind === 'mood_delete') {
@@ -133,8 +133,9 @@ function coalesceOps(ops) {
                 habitByKey.set(key, op);
             continue;
         }
-        if (op.kind === 'task_day_snapshot') {
-            daySnapshots.set(op.date, op);
+        if (op.kind === 'reminder_change') {
+            if (!reminderById.has(op.itemId) || reminderById.get(op.itemId).at <= op.at)
+                reminderById.set(op.itemId, op);
             continue;
         }
         if (snapshotKinds.has(op.kind)) {
@@ -148,8 +149,8 @@ function coalesceOps(ops) {
         ...ordered,
         ...moodByDate.values(),
         ...habitByKey.values(),
+        ...reminderById.values(),
         ...latestSnapshot.values(),
-        ...daySnapshots.values(),
     ];
 }
 

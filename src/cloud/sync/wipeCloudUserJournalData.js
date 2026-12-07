@@ -11,6 +11,7 @@ const JOURNAL_TABLES = [
     'goal_progress',
     'goals',
     'task_day_items',
+    'reminder_items',
     'tasks_records',
     'insights_reflection_timing',
 ];
