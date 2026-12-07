@@ -16,7 +16,8 @@ import * as fresh from './freshSignInFlow';
 import * as engine from '../sync/syncEngine';
 
 let mockAuthCallback = null;
-jest.mock('../supabase/client', () => ({ isSupabaseConfigured: () => true, getSupabaseClient: () => null }));
+const mockAuthRefresh = { startAutoRefresh: jest.fn(async () => undefined), stopAutoRefresh: jest.fn(async () => undefined) };
+jest.mock('../supabase/client', () => ({ isSupabaseConfigured: () => true, getSupabaseClient: () => ({ auth: mockAuthRefresh }) }));
 jest.mock('./authService', () => ({
     onAuthStateChange: (cb) => {
         mockAuthCallback = cb;
@@ -141,6 +142,20 @@ describe('row 67: back from the background', () => {
         expect(engine.runSyncCycle.mock.calls).toEqual([[A]]);
         await appStates('background', 'inactive', 'active');
         expect(engine.runSyncCycle).toHaveBeenCalledTimes(2);
+    });
+
+    // supabase-js can't tell whether an app is in front outside a browser, and asks the app to start
+    // its session refresh when it comes to the front and stop it when it leaves.
+    it("starts the login's refresh in front and stops it behind", async () => {
+        await mount();
+        await emit('INITIAL_SESSION', A);
+        mockAuthRefresh.startAutoRefresh.mockClear();
+        mockAuthRefresh.stopAutoRefresh.mockClear();
+        await appStates('inactive');
+        expect(mockAuthRefresh.stopAutoRefresh).toHaveBeenCalledTimes(1);
+        await appStates('active', 'background');
+        expect(mockAuthRefresh.startAutoRefresh).toHaveBeenCalledTimes(1);
+        expect(mockAuthRefresh.stopAutoRefresh).toHaveBeenCalledTimes(2);
     });
 
     it('does nothing while signed out', async () => {

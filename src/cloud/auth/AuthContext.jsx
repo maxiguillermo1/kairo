@@ -6,7 +6,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { logger } from '../../lib/security/logger';
-import { isSupabaseConfigured } from '../supabase/client';
+import { getSupabaseClient, isSupabaseConfigured } from '../supabase/client';
 import { deleteCloudAccount, onAuthStateChange, signInWithApple, signInWithEmail, signInWithGoogle, signOut, signUpWithEmail, } from './authService';
 import { shouldBlockUiDuringRestore, shouldRunCloudRestore } from './authSessionPolicy';
 import { runSyncCycle, onUserSignedOut, pauseSync } from '../sync/syncEngine';
@@ -118,16 +118,22 @@ export function AuthProvider({ children }) {
     // Row 67: the other phone's changes arrive when the person comes back to Kairo, not only at launch
     // or after a change here. iOS also passes through `inactive` for Control Center and the app
     // switcher, so only a return from the background counts. runSyncCycle checks the link.
+    // supabase-js can't tell outside a browser whether the app is in front, so it asks the app to
+    // start the login's refresh in front and stop it otherwise, as here.
     useEffect(() => {
         if (!cloudEnabled)
             return undefined;
         let wasInBackground = false;
         const subscription = AppState.addEventListener('change', (next) => {
-            if (next === 'background') {
-                wasInBackground = true;
+            const auth = getSupabaseClient()?.auth;
+            if (next !== 'active') {
+                void auth?.stopAutoRefresh();
+                if (next === 'background')
+                    wasInBackground = true;
                 return;
             }
-            if (next !== 'active' || !wasInBackground)
+            void auth?.startAutoRefresh();
+            if (!wasInBackground)
                 return;
             wasInBackground = false;
             const session = sessionRef.current;
