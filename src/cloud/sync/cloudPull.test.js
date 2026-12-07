@@ -11,8 +11,7 @@ const USER_ID = 'user-1';
 const owned = (rows) => rows.map((row) => ({ user_id: USER_ID, ...row }));
 function noopApplier(overrides = {}) {
     return {
-        getLocalMoodEntries: async () => ({}),
-        applyMoodEntries: async () => undefined,
+        mergeMoodEntries: async (merge) => merge({}),
         applyHabitSelections: async () => undefined,
         applyTrackedHabitIds: async () => undefined,
         applyGoalsRecord: async () => undefined,
@@ -28,7 +27,7 @@ describe('pullCloudDataToLocal', () => {
         jest.clearAllMocks();
         mockCloud.reset();
     });
-    it('merges cloud moods with local LWW before applyMoodEntries', async () => {
+    it('merges cloud moods into local ones, newer wins, in one locked step', async () => {
         mockCloud.tables.mood_entries = owned([
             {
                 date: '2026-05-01',
@@ -47,32 +46,32 @@ describe('pullCloudDataToLocal', () => {
                 deleted_at: '2026-05-01T00:00:00.000Z',
             },
         ]);
-        const applyMoodEntries = jest.fn(async () => undefined);
+        let merged;
+        const local = {
+            '2026-05-01': {
+                date: '2026-05-01',
+                mood: 'A',
+                note: 'local',
+                createdAt: 1,
+                updatedAt: 100,
+            },
+            '2026-05-03': {
+                date: '2026-05-03',
+                mood: 'C',
+                note: 'local only',
+                createdAt: 1,
+                updatedAt: 300,
+            },
+        };
         const applier = noopApplier({
-            getLocalMoodEntries: async () => ({
-                '2026-05-01': {
-                    date: '2026-05-01',
-                    mood: 'A',
-                    note: 'local',
-                    createdAt: 1,
-                    updatedAt: 100,
-                },
-                '2026-05-03': {
-                    date: '2026-05-03',
-                    mood: 'C',
-                    note: 'local only',
-                    createdAt: 1,
-                    updatedAt: 300,
-                },
-            }),
-            applyMoodEntries,
+            mergeMoodEntries: async (merge) => {
+                merged = merge(local);
+            },
         });
         await pullCloudDataToLocal({ id: USER_ID }, applier);
-        expect(applyMoodEntries).toHaveBeenCalledTimes(1);
-        const callArgs = applyMoodEntries.mock.calls[0];
-        expect(callArgs[0]['2026-05-01']?.mood).toBe('B');
-        expect(callArgs[0]['2026-05-02']).toBeUndefined();
-        expect(callArgs[0]['2026-05-03']?.mood).toBe('C');
+        expect(merged['2026-05-01']?.mood).toBe('B');
+        expect(merged['2026-05-02']).toBeUndefined();
+        expect(merged['2026-05-03']?.mood).toBe('C');
     });
     it('applies habit selections from cloud rows', async () => {
         mockCloud.tables.habit_selections = owned([{ date: '2026-05-01', habit_id: 'workout' }]);

@@ -370,6 +370,22 @@ export async function setAllEntries(next) {
         invalidateDerivedCaches();
     });
 }
+/**
+ * Cloud pull (audit row 39): reads every entry and persists `merge(entries)` inside the write lock,
+ * so a save can't land between the read and the write and be replaced by its older value. A save
+ * made meanwhile waits for the lock and applies on top. Queues nothing for upload.
+ * @param {(entries: Record<string, object>) => Record<string, object>} merge synchronous
+ */
+export async function mergeAllEntriesForSync(merge) {
+    await ensureLocalPersistenceReady();
+    assertLocalPersistenceWritable();
+    await withEntriesWriteLock(async () => {
+        const next = merge(cloneEntriesRecord(await loadEntriesCacheIfNeeded()));
+        await persistMoodEntriesBlob(next);
+        setEntriesCache(next);
+        invalidateDerivedCaches();
+    });
+}
 // ============================================================================
 // CRUD Operations
 // ============================================================================

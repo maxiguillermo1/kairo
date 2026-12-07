@@ -4,7 +4,7 @@
  * upload again, and the bridge can queue every user write, even during a pull (audit row 8).
  * @module data/sync/cloudPullApplier
  */
-import { getAllEntries, setAllEntries } from '../storage/moodStorage';
+import { getAllEntries, mergeAllEntriesForSync } from '../storage/moodStorage';
 import { setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
 import { setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
 import { replaceGoalsForSync } from '../storage/goalsStorage';
@@ -15,7 +15,7 @@ import { journalNotesSyncEnabled } from './journalNoteSync';
 export const kairoCloudPullApplier = {
     journalNotesEnabled: journalNotesSyncEnabled,
     getLocalMoodEntries: getAllEntries,
-    applyMoodEntries: setAllEntries,
+    mergeMoodEntries: mergeAllEntriesForSync,
     applyHabitSelections: async (selections) => {
         await setAllHabitSelectionsRecord(selections);
     },

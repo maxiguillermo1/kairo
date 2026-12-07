@@ -111,17 +111,21 @@ export async function pullCloudDataToLocal(user, applier) {
     // newer cloud copy does, and the stale op is dropped.
     const { cloudMoods, cloudDeletes } = parseCloudMoods(moodRows);
     const { pending, opIds } = pendingMoodOps(await peekOutbox());
-    const localMoods = await applier.getLocalMoodEntries();
-    const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, cloudDeletes });
-    if (!(await journalNotesSyncEnabled())) {
-        // D1: while notes don't sync, the cloud copy has no note; the device's note is the only one.
-        for (const [date, entry] of Object.entries(merged)) {
-            const localEntry = localMoods[date];
-            if (localEntry && entry !== localEntry)
-                merged[date] = { ...entry, note: localEntry.note };
+    const notesSync = await journalNotesSyncEnabled();
+    // Row 39: the local read, the merge and the write happen in one step under the entries write
+    // lock, so a save made during the merge applies after it instead of being overwritten.
+    await applier.mergeMoodEntries((localMoods) => {
+        const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, cloudDeletes });
+        if (!notesSync) {
+            // D1: while notes don't sync, the cloud copy has no note; the device's note is the only one.
+            for (const [date, entry] of Object.entries(merged)) {
+                const localEntry = localMoods[date];
+                if (localEntry && entry !== localEntry)
+                    merged[date] = { ...entry, note: localEntry.note };
+            }
         }
-    }
-    await applier.applyMoodEntries(merged);
+        return merged;
+    });
     const superseded = supersededPendingDates(pending, cloudMoods, cloudDeletes);
     if (superseded.length > 0)
         await removeFromOutbox(new Set(superseded.map((date) => opIds[date])));

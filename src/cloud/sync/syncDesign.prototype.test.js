@@ -303,7 +303,7 @@ describe('sync design observations', () => {
 
     // Row 39: pull read local entries, merged, and wrote the merge back. A save landing between the
     // read and the write was replaced by its older value until the next sync.
-    it.failing('row 39 an edit saved while a pull merges stays on the device', async () => {
+    it('row 39 an edit saved while a pull merges stays on the device', async () => {
         mockCloud.tables.mood_entries = [
             { user_id: USER.id, date: '2026-11-20', mood: 'B', note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null },
         ];
