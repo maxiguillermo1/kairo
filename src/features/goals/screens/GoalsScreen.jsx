@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LiquidGlass, ScreenHeader, screenHeaderPrimaryTabPaddingX } from '@/components';
-import { addGoalProgress, archiveGoal, deleteGoal, upsertGoal } from '@/storage';
+import { addGoalProgress, archiveGoal, deleteGoal, resumeGoal, setGoalLength, upsertGoal } from '@/storage';
 import { computeGoalProgress, formatDateForDisplay, getToday, goalLoggedDayCount, isValidLocalCalendarDayKey, } from '@/utils';
 import { useGoalsFocusLoad } from '@/hooks';
 import { borderRadius, spacing, typography, useAppTheme } from '@/theme';
@@ -363,25 +363,11 @@ export default function GoalsScreen() {
             Alert.alert('Error', 'Could not log this goal. Please try again.');
         }
     }, [closeLogger, logNote, logValue, loggingGoal, reload, routeDate]);
+    // Row 65: only the length changes, on the goal as stored now. The list's copy can be older than a
+    // log another phone sent since it loaded.
     const updateGoalDuration = useCallback(async (goal, durationDays) => {
         try {
-            await upsertGoal({
-                id: goal.id,
-                title: goal.title,
-                type: goal.type,
-                status: durationDays === null && goal.status === 'completed' ? 'active' : goal.status,
-                category: goal.category,
-                customCategory: goal.customCategory,
-                accentColor: goal.accentColor,
-                progress: goal.progress,
-                reminder: goal.reminder,
-                milestones: goal.milestones,
-                history: goal.history,
-                notes: goal.notes,
-                durationDays,
-                completedAt: durationDays === null ? null : goal.completedAt,
-                archivedAt: goal.archivedAt,
-            });
+            await setGoalLength(goal.id, durationDays);
             haptics.success();
             await reload();
         }
@@ -412,23 +398,7 @@ export default function GoalsScreen() {
     }, [reload]);
     const onResume = useCallback(async (goal) => {
         try {
-            await upsertGoal({
-                id: goal.id,
-                title: goal.title,
-                type: goal.type,
-                status: 'active',
-                category: goal.category,
-                customCategory: goal.customCategory,
-                accentColor: goal.accentColor,
-                progress: goal.progress,
-                reminder: goal.reminder,
-                milestones: goal.milestones,
-                history: goal.history,
-                notes: goal.notes,
-                durationDays: goal.durationDays,
-                completedAt: null,
-                archivedAt: null,
-            });
+            await resumeGoal(goal.id);
             haptics.success();
             await reload();
         }

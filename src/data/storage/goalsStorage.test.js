@@ -38,6 +38,41 @@ describe('goalsStorage foundation', () => {
         expect(await goals.patchGoalsForSync(() => ({}), async () => true)).toBe(false);
         expect(await goals.getGoals()).toHaveLength(2);
     });
+    // Row 65: the Goals screen saved a goal's length from the copy it loaded earlier. A sync runs after
+    // every change, so a log from the other phone could arrive in between, and that save dropped it.
+    it('a save from a copy loaded before a log arrived keeps that log', async () => {
+        const goals = require('./goalsStorage');
+        const created = await goals.upsertGoal({ title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        const shown = await goals.getGoalById(created.id);
+        await goals.addGoalProgress(created.id, '2026-05-11', 1);
+        await goals.upsertGoal({ ...shown, durationDays: 30 });
+        expect((await goals.getGoalById(created.id)).history.map((h) => h.date)).toEqual(['2026-05-11']);
+    });
+    // Row 65: a length or resume changes only those fields of the goal as stored now.
+    it("changing a goal's length or resuming it keeps everything else as stored now", async () => {
+        const goals = require('./goalsStorage');
+        const created = await goals.upsertGoal({ title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        const shown = await goals.getGoalById(created.id);
+        await goals.addGoalProgress(created.id, '2026-05-11', 1);
+        await goals.upsertGoal({ ...(await goals.getGoalById(created.id)), title: 'Run 5k' });
+        expect(await goals.setGoalLength(shown.id, 30)).toMatchObject({ title: 'Run 5k', durationDays: 30 });
+        await goals.archiveGoal(shown.id);
+        expect(await goals.resumeGoal(shown.id)).toMatchObject({ title: 'Run 5k', durationDays: 30, status: 'active', archivedAt: null, completedAt: null });
+        expect((await goals.getGoalById(shown.id)).history.map((h) => h.date)).toEqual(['2026-05-11']);
+    });
+    it("a goal's length set to what it already is writes nothing", async () => {
+        const goals = require('./goalsStorage');
+        const created = await goals.upsertGoal({ title: 'Read', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: 30 });
+        const before = await goals.getGoalById(created.id);
+        const at = jest.spyOn(Date, 'now').mockReturnValue(before.updatedAt + 1000);
+        try {
+            expect(await goals.setGoalLength(created.id, 30)).toMatchObject({ updatedAt: before.updatedAt });
+            expect(await goals.setGoalLength(created.id, null)).toMatchObject({ durationDays: null, updatedAt: before.updatedAt + 1000 });
+        }
+        finally {
+            at.mockRestore();
+        }
+    });
     it('creates goals and returns defensive copies', async () => {
         const goals = require('./goalsStorage');
         const created = await goals.upsertGoal({

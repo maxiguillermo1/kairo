@@ -254,6 +254,11 @@ export async function patchGoalsForSync(apply, keepLocal) {
         return true;
     });
 }
+/**
+ * Creates a goal, or updates one from the fields given. An existing goal keeps the days logged as
+ * stored now: a copy loaded earlier, before a sync brought another phone's log, can't drop them
+ * (audit row 65). Days change through `addGoalProgress` and `deleteGoal` only.
+ */
 export async function upsertGoal(input) {
     const now = Date.now();
     return withWriteLock(async () => {
@@ -271,7 +276,7 @@ export async function upsertGoal(input) {
             progress: input.progress ?? existing?.progress ?? { currentValue: 0, targetValue: 1, unit: '', frequency: 'none' },
             reminder: input.reminder ?? existing?.reminder ?? null,
             milestones: input.milestones ?? existing?.milestones ?? [],
-            history: input.history ?? existing?.history ?? [],
+            history: existing ? existing.history : input.history ?? [],
             notes: input.notes ?? existing?.notes ?? '',
             durationDays: input.durationDays !== undefined ? input.durationDays : existing?.durationDays,
             createdAt: existing?.createdAt ?? now,
@@ -282,13 +287,39 @@ export async function upsertGoal(input) {
         if (!goal || !goal.title)
             throw new Error('[goalsStorage] Goal title is required');
         record.goalsById[id] = goal;
-        const keptDays = new Set(goal.history.map((h) => h.date));
-        const removedProgress = (existing?.history ?? [])
-            .filter((h) => !keptDays.has(h.date))
-            .map((h) => ({ goalId: id, date: h.date, at: now }));
-        await persistRecord(record, { removedProgress });
+        await persistRecord(record);
         return cloneGoal(goal);
     });
+}
+/**
+ * Changes only what `patch` returns for the goal as stored now, under the write lock, so nothing a
+ * screen loaded earlier is written back (audit row 65). Writes nothing when nothing changes.
+ */
+async function patchGoal(goalId, patch) {
+    return withWriteLock(async () => {
+        const record = cloneRecord(await getRecord());
+        const goal = record.goalsById[goalId];
+        if (!goal)
+            return null;
+        const changes = patch(goal);
+        if (Object.entries(changes).every(([key, value]) => goal[key] === value))
+            return cloneGoal(goal);
+        record.goalsById[goalId] = canonicalizeGoalModel({ ...goal, ...changes, updatedAt: Date.now() });
+        await persistRecord(record);
+        return cloneGoal(record.goalsById[goalId]);
+    });
+}
+/** A positive number of days, or null for never ending, which reopens a completed goal. */
+export async function setGoalLength(goalId, durationDays) {
+    return patchGoal(goalId, (goal) => ({
+        durationDays,
+        status: durationDays === null && goal.status === 'completed' ? 'active' : goal.status,
+        completedAt: durationDays === null ? null : goal.completedAt,
+    }));
+}
+/** Makes a paused or completed goal active again. */
+export async function resumeGoal(goalId) {
+    return patchGoal(goalId, () => ({ status: 'active', completedAt: null, archivedAt: null }));
 }
 export async function addGoalProgress(goalId, date, value, noteRaw = '') {
     if (!isValidISODateKey(date) || !Number.isFinite(value) || value < 0)

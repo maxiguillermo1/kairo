@@ -8,6 +8,8 @@ export const goalsRepository = {
     getGoals: goalsImpl.getGoals,
     upsertGoal: goalsImpl.upsertGoal,
     addGoalProgress: goalsImpl.addGoalProgress,
+    setGoalLength: goalsImpl.setGoalLength,
+    resumeGoal: goalsImpl.resumeGoal,
     archiveGoal: goalsImpl.archiveGoal,
     completeGoal: goalsImpl.completeGoal,
     deleteGoal: goalsImpl.deleteGoal,

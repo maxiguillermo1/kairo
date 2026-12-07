@@ -114,11 +114,11 @@ export function notifyTrackedHabitsChanged(habitIds) {
     enqueueWhenLinked({ kind: 'tracked_habits_snapshot', habitIds });
 }
 /**
- * `removedGoals` (`{ id, at }`) and `removedProgress` (`{ goalId, date, at }`): what the user
- * deleted in this change. Push deletes only these (audit row 40).
+ * `removedGoals` (`{ id, at }`): the goals the user deleted in this change. Push deletes only these
+ * (audit row 40). A progress day leaves the cloud only with its goal (row 65).
  */
-export function notifyGoalsChanged(record, { removedGoals = [], removedProgress = [] } = {}) {
-    enqueueWhenLinked({ kind: 'goals_snapshot', record, removedGoals, removedProgress });
+export function notifyGoalsChanged(record, { removedGoals = [] } = {}) {
+    enqueueWhenLinked({ kind: 'goals_snapshot', record, removedGoals });
 }
 /** Sync journal notes turned off here or in a pull: remove every note from the cloud (decision 20). */
 export function notifyJournalNotesRemoved() {

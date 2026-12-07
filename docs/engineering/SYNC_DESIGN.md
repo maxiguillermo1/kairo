@@ -110,7 +110,7 @@ Every sync still reads whole tables. Reading only what changed is gate 8 in `doc
 
 Push used to delete every cloud row missing from the device's snapshot. That can't tell a row the user removed from one another device added since this device last pulled, so a queued change deleted the other device's check-offs and goals.
 
-- Habit storage records each check-off the user clears, and goal storage records each goal deleted and each progress day an edit drops, with the time (`at`). The bridge puts them on the snapshot op.
+- Habit storage records each check-off the user clears, and goal storage records each goal deleted, with the time (`at`). The bridge puts them on the snapshot op. Goal storage also recorded each progress day an edit dropped, until row 65 found those were other phones' logs (§18).
 - When a newer snapshot replaces a queued one, the outbox keeps the older removals, minus anything the newer state holds again.
 - Push deletes only those removals, and only where the cloud row's `updated_at_ms` is older than `at`, so a later change on another device wins. A deleted goal's progress goes only once the goal itself is gone.
 - Anything a device simply doesn't have stays in the cloud.
@@ -262,3 +262,12 @@ Today's Save stays blue for a day that has a grade, so a person can tap it with 
 - **A save that changes neither part writes nothing.** It returns the stored entry, queues no upload and keeps `updatedAt`, so the day can't come out newer than a change made elsewhere.
 - **A save that changes only the note still moves the day's time** (§15: the grade's time is the day's time). It keeps the grade the phone holds, so a grade a sync brought while the editor was open stays. A phone that hasn't heard of the other phone's newer grade at all still sends its own older one with the new time. Only a time of its own for the grade on the phone would remove that. The server already keeps each part by its own time, but then a phone that missed a delete could leave a note in the day's tombstone, so the database would need to clear the note of a deleted day too. Until then it is a known limit, like phone clocks (§9).
 - **What the properties check.** The two-phone property taps Save with nothing changed, alone and during a sync, and neither counts as a write. Every save in it is a change only in the parts that differ from what its editor opened with. Two example tests cover an editor opened before the other phone's newer grade arrived, with nothing changed and with only the note changed. Plants T1 to T6 in `npm run check:planted-bugs` put each part of the fix back, and each fails a test.
+
+### 18. A goal change touches only what changed: row 65
+
+The Goals screen kept the list it loaded and saved a goal's new length, or resumed it, by sending the whole goal from that list. A sync runs within half a second of every change, so a log from the other phone could land in between. The save then replaced the goal's days with the list's older ones, and queued a tombstone for each day it dropped, so the other phone's log was deleted on both phones.
+
+- **Length and resume change only those fields** (`setGoalLength`, `resumeGoal` in `goalsStorage.js`), read and written under the goals write lock on the goal as stored now. A change that changes nothing writes nothing.
+- **No save drops a logged day.** `upsertGoal` keeps an existing goal's days as stored. Only `addGoalProgress` and `deleteGoal` change them.
+- **A progress day leaves the cloud only with its goal.** Push no longer writes a tombstone for a single day, and the bridge and outbox no longer carry day removals. An op an older version queued with day removals deletes none of them, because those removals came from this bug. Pull still applies a day tombstone that an older version wrote. A feature that removes one logged day would need its own removal, with a test that another phone's later log survives it.
+- **What checks it.** Storage tests for a save from an older copy, for length and resume, and for a change that changes nothing. A two-phone test where A's list predates B's log. Prototype tests that an edit leaving out a day keeps it here and in the cloud, and that an older version's queued day removal deletes nothing. A Goals screen test that the length and resume go by id. Plants V1 to V5 each fail a test.

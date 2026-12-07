@@ -91,20 +91,14 @@ function latestByKey(items, key) {
 }
 
 /**
- * A newer goals snapshot replaces the queued one but keeps the removals the older one
- * carried, minus anything the newer state holds again. Push deletes only these (audit row 40).
+ * A newer goals snapshot replaces the queued one but keeps the goals the older one removed, minus
+ * any the newer state holds again. Push deletes only these (audit row 40).
  */
 function carryRemovals(previous, next) {
     if (next.kind === 'goals_snapshot') {
         const goals = next.record?.goalsById ?? {};
-        const hasDay = (r) => goals[r.goalId]?.history?.some((h) => h.date === r.date) ?? false;
         const removedGoals = latestByKey([...(previous.removedGoals ?? []), ...(next.removedGoals ?? [])], (r) => r.id);
-        const removedProgress = latestByKey([...(previous.removedProgress ?? []), ...(next.removedProgress ?? [])], (r) => `${r.goalId}|${r.date}`);
-        return {
-            ...next,
-            removedGoals: removedGoals.filter((r) => !goals[r.id]),
-            removedProgress: removedProgress.filter((r) => !hasDay(r)),
-        };
+        return { ...next, removedGoals: removedGoals.filter((r) => !goals[r.id]) };
     }
     return next;
 }

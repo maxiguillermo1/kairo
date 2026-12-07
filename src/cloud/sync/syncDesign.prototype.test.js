@@ -157,7 +157,7 @@ describe('sync design observations', () => {
         expect(mockCloud.tables.goals).toHaveLength(1);
     });
 
-    it('row 11 a goals push removes only the goals and progress deleted on the device', async () => {
+    it('row 11 a goals push removes only the goals deleted on the device', async () => {
         mockCloud.tables.goals = [
             { user_id: USER.id, id: 'keep', payload_json: { id: 'keep', title: 'Run' }, updated_at_ms: 1, deleted_at: null },
             { user_id: USER.id, id: 'gone', payload_json: { id: 'gone', title: 'Old' }, updated_at_ms: 1, deleted_at: null },
@@ -171,13 +171,30 @@ describe('sync design observations', () => {
             kind: 'goals_snapshot',
             record: { goalsById: { keep: { id: 'keep', title: 'Run far', updatedAt: 2, history: [{ date: '2026-11-02', value: 3, note: '', createdAt: 2 }] } } },
             removedGoals: [{ id: 'gone', at: 5 }],
-            removedProgress: [{ goalId: 'keep', date: '2026-11-01', at: 5 }],
         });
         await require('./cloudPush').pushOutboxToCloud(USER);
-        // Row 45: deleted goals and days stay as tombstones; a deleted goal's own progress is left alone.
+        // Row 45: a deleted goal stays as a tombstone, and its own progress is left alone. Row 65: a
+        // day the snapshot lacks stays too.
         const live = (rows) => rows.filter((r) => !r.deleted_at);
         expect(live(mockCloud.tables.goals).map((g) => [g.id, g.payload_json.title])).toEqual([['keep', 'Run far']]);
-        expect(live(mockCloud.tables.goal_progress).filter((p) => p.goal_id === 'keep').map((p) => [p.date, p.value])).toEqual([['2026-11-02', 3]]);
+        expect(live(mockCloud.tables.goal_progress).filter((p) => p.goal_id === 'keep').map((p) => [p.date, p.value]).sort()).toEqual([['2026-11-01', 1], ['2026-11-02', 3]]);
+        expect(await outbox.peekOutbox()).toHaveLength(0);
+    });
+
+    // Row 65: an older version queued the days a goal edit dropped, and push deleted them. Those edits
+    // were saved from a list loaded before a sync, so the days were another phone's logs.
+    it('row 65 a day an older version queued as removed stays in the cloud', async () => {
+        const day = (date, value) => ({ user_id: USER.id, goal_id: 'g1', date, value, note: '', created_at_ms: 1, updated_at_ms: 1 });
+        mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: { id: 'g1', title: 'Run' }, updated_at_ms: 1, deleted_at: null }];
+        mockCloud.tables.goal_progress = [day('2026-11-01', 1), day('2026-11-02', 1)];
+        await outbox.enqueueSyncOperation({
+            kind: 'goals_snapshot',
+            record: { goalsById: { g1: { id: 'g1', title: 'Run', updatedAt: 2, history: [{ date: '2026-11-02', value: 1, note: '', createdAt: 1 }] } } },
+            removedGoals: [],
+            removedProgress: [{ goalId: 'g1', date: '2026-11-01', at: 5 }],
+        });
+        await require('./cloudPush').pushOutboxToCloud(USER);
+        expect(mockCloud.tables.goal_progress.filter((p) => !p.deleted_at).map((p) => p.date).sort()).toEqual(['2026-11-01', '2026-11-02']);
         expect(await outbox.peekOutbox()).toHaveLength(0);
     });
 
@@ -438,14 +455,16 @@ describe('sync design observations', () => {
         expect((await goals.getGoalById('g1'))?.title).toBe('Run farther');
     });
 
-    it('row 40 a progress day removed by editing a goal leaves the cloud', async () => {
+    it('row 65 a goal edit that leaves out a logged day keeps it, here and in the cloud', async () => {
         const goals = require('../../data/storage/goalsStorage');
         mockCloud.tables.goals = [cloudGoal('g1', 'Run')];
         mockCloud.tables.goal_progress = [cloudProgress('g1', '2026-11-01'), cloudProgress('g1', '2026-11-02')];
         await engine.runSyncCycle(SESSION);
         const goal = await goals.getGoalById('g1');
-        await saveThenSync(() => goals.upsertGoal({ ...goal, history: goal.history.filter((h) => h.date === '2026-11-02') }));
-        expect(mockCloud.tables.goal_progress.filter((p) => !p.deleted_at).map((p) => p.date)).toEqual(['2026-11-02']);
+        await saveThenSync(() => goals.upsertGoal({ ...goal, title: 'Run farther', history: goal.history.filter((h) => h.date === '2026-11-02') }));
+        expect(mockCloud.tables.goals.find((g) => g.id === 'g1').payload_json.title).toBe('Run farther');
+        expect((await goals.getGoalById('g1')).history.map((h) => h.date).sort()).toEqual(['2026-11-01', '2026-11-02']);
+        expect(mockCloud.tables.goal_progress.filter((p) => !p.deleted_at).map((p) => p.date).sort()).toEqual(['2026-11-01', '2026-11-02']);
     });
 
     it('row 40 a check-off cleared and checked again before syncing stays in the cloud', async () => {

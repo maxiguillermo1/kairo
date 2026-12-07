@@ -391,7 +391,8 @@ CI runs this on every push and PR. It covers lint, the agent-doc check, tests, s
 
 ## Goals — technical detail
 
-- **Paused / archived**: `archiveGoal`; progress blocked while archived.
+- **Paused / archived**: `archiveGoal`; progress blocked while archived. Resume with `resumeGoal(id)`.
+- **Changes by id**: a screen changes a goal's length with `setGoalLength(id, days)`, never by saving the goal from its list, which can be older than a log another phone sent. `upsertGoal` never changes an existing goal's logged days (audit row 65).
 - **Duration**: `durationDays` **`undefined`** = legacy/default target behavior; **number** = finite day run; **`null`** = never-ending day counter mode (see Goals UI copy and `goalMath`).
 
 ---

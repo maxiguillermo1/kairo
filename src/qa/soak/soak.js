@@ -5,7 +5,7 @@
  * storage/domain APIs without touching simulator/device/user data.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addGoalProgress, archiveGoal, getGoals, resetGoalsStorageSessionStateForTests, upsertGoal } from '../../data/storage/goalsStorage';
+import { addGoalProgress, archiveGoal, getGoals, resetGoalsStorageSessionStateForTests, resumeGoal, upsertGoal } from '../../data/storage/goalsStorage';
 import { addDayTodo, deleteDayTodo, getDayTodosForDate, resetDayTodosStorageSessionStateForTests, setDayTodoDone } from '../../data/storage/dayTodosStorage';
 import { generateDueTaskRecurrences, getTasks, resetTasksStorageSessionStateForTests } from '../../data/storage/tasksStorage';
 import { fetchMoodCalendarSnapshot } from '../../data/storage/calendarSnapshot';
@@ -206,15 +206,7 @@ async function simulateToday(state, date, loop) {
     const goalHistoryCount = goals.reduce((sum, goal) => sum + goal.history.length, 0);
     if (reversibleGoal && goalHistoryCount < TARGET_GOAL_HISTORY) {
         await measure(state, 'goal.complete', () => addGoalProgress(reversibleGoal.id, date, Math.max(1, reversibleGoal.progress.targetValue)));
-        await measure(state, 'goal.undoCompletion', () => upsertGoal({
-            id: reversibleGoal.id,
-            title: reversibleGoal.title,
-            type: reversibleGoal.type,
-            status: 'active',
-            category: reversibleGoal.category,
-            progress: { ...reversibleGoal.progress, currentValue: 0 },
-            history: reversibleGoal.history,
-        }));
+        await measure(state, 'goal.resume', () => resumeGoal(reversibleGoal.id));
     }
     if (targetGoal && goalHistoryCount < TARGET_GOAL_HISTORY) {
         await measure(state, 'goal.targetProgress', () => addGoalProgress(targetGoal.id, date, 1));
@@ -245,7 +237,6 @@ async function simulateGoalsPage(state, date, loop) {
         category: editable.category,
         notes: `Edited during soak loop ${loop}`,
         progress: editable.progress,
-        history: editable.history,
     }));
     if (loop % 7 === 0) {
         const archiveCandidate = goals.find((goal) => goal.status !== 'archived');

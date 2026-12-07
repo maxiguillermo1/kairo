@@ -364,6 +364,38 @@ describe('two phones, one account: a reminder changed on both', () => {
     // Row 46: A's older change to a reminder reaches the cloud after B synced a later one. The
     // keep-newer rule must leave B's row, and A's next pull must bring B's change.
     // Row 45: the keep-newer rule orders two phones' changes to the same goal.
+    // Row 65: the Goals screen kept the list it loaded and saved a goal's new length from it. A sync runs
+    // after every change, so the other phone's log could land in between, and the save dropped it on both
+    // phones. Now a length change touches only the length, and no save can drop a logged day.
+    it("row 65: a goal changed from a list loaded before the other phone's log arrived keeps that log", async () => {
+        phones = createPhones();
+        tick();
+        await phones.A.goals.upsertGoal({ id: 'goal-run', type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        await syncUntilQuiet(phones);
+        const listed = await phones.A.goals.getGoalById('goal-run');
+        tick();
+        await phones.B.goals.addGoalProgress('goal-run', '2026-03-02', 2);
+        await settle();
+        await sync(phones.B);
+        await sync(phones.A);
+        // The screen changes the goal's length.
+        tick();
+        await phones.A.goals.setGoalLength(listed.id, 30);
+        await settle();
+        await syncUntilQuiet(phones);
+        const logged = { 'goal-run': { title: 'Run', days: { '2026-03-02': 2 } } };
+        expect({ A: await phoneGoals(phones.A), B: await phoneGoals(phones.B) }).toEqual({ A: logged, B: logged });
+        expect((await phones.B.goals.getGoalById('goal-run')).durationDays).toBe(30);
+        // Even a whole goal saved from that old copy keeps the day.
+        tick();
+        await phones.A.goals.upsertGoal({ ...listed, title: 'Run 5k' });
+        await settle();
+        await syncUntilQuiet(phones);
+        const renamed = { 'goal-run': { title: 'Run 5k', days: { '2026-03-02': 2 } } };
+        expect({ A: await phoneGoals(phones.A), B: await phoneGoals(phones.B) }).toEqual({ A: renamed, B: renamed });
+    });
+
     it('a goal rename that lands after the other phone synced a later one leaves both with the later one', async () => {
         phones = createPhones();
         tick();

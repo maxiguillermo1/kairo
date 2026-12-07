@@ -128,10 +128,12 @@ const BATCHED = {
     setting_change: pushSettingChanges,
 };
 /**
- * Rows 11 and 40, as for habits: upsert goals and progress, then delete only the goals and progress
- * days the user deleted on this device. A goal another device changed after the deletion stays.
+ * Rows 11 and 40, as for habits: upsert goals and progress, then delete only the goals the user
+ * deleted on this device. A goal another device changed after the deletion stays. A progress day
+ * leaves the cloud only with its goal (row 65): the day removals an older version queued came from
+ * edits saved over another phone's logs, so push deletes none of them.
  */
-async function pushGoals(client, userId, goals, { removedGoals = [], removedProgress = [] } = {}) {
+async function pushGoals(client, userId, goals, { removedGoals = [] } = {}) {
     if (goals.length > 0) {
         check(await client.from('goals').upsert(goals.map((g) => ({
             user_id: userId,
@@ -153,8 +155,8 @@ async function pushGoals(client, userId, goals, { removedGoals = [], removedProg
     })));
     if (progressRows.length > 0)
         check(await client.from('goal_progress').upsert(progressRows, { onConflict: 'user_id,goal_id,date' }));
-    // Row 45: a deleted goal or progress day is a tombstone, so a phone with an older copy can't
-    // upload it back. A goal's progress stays: if a later change brings the goal back, so does it.
+    // Row 45: a deleted goal is a tombstone, so a phone with an older copy can't upload it back. Its
+    // progress stays: if a later change brings the goal back, so does it.
     const keptIds = new Set(goals.map((g) => g.id));
     const goalTombstones = removedGoals.filter(({ id }) => !keptIds.has(id)).map(({ id, at }) => ({
         user_id: userId,
@@ -165,19 +167,6 @@ async function pushGoals(client, userId, goals, { removedGoals = [], removedProg
     }));
     if (goalTombstones.length > 0)
         check(await client.from('goals').upsert(goalTombstones, { onConflict: 'user_id,id' }));
-    const keptDays = new Set(progressRows.map((p) => `${p.goal_id}|${p.date}`));
-    const dayTombstones = removedProgress.filter(({ goalId, date }) => keptIds.has(goalId) && !keptDays.has(`${goalId}|${date}`)).map(({ goalId, date, at }) => ({
-        user_id: userId,
-        goal_id: goalId,
-        date,
-        value: 0,
-        note: '',
-        created_at_ms: at,
-        updated_at_ms: at,
-        deleted_at: new Date(at).toISOString(),
-    }));
-    if (dayTombstones.length > 0)
-        check(await client.from('goal_progress').upsert(dayTombstones, { onConflict: 'user_id,goal_id,date' }));
 }
 async function pushOperation(userId, op) {
     const client = getSupabaseClient();

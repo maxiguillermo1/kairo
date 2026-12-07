@@ -54,22 +54,19 @@ describe('syncOutbox', () => {
         const [op] = await peekOutbox();
         expect(op).toMatchObject({ checked: false, at: 5 });
     });
-    it('keeps removed goals and progress days across goals snapshots, unless they are back', async () => {
+    it('keeps removed goals across goals snapshots, unless they are back', async () => {
         await enqueueSyncOperation({
             kind: 'goals_snapshot',
             record: { goalsById: { g1: { id: 'g1', history: [] } } },
-            removedGoals: [{ id: 'g2', at: 1 }],
-            removedProgress: [{ goalId: 'g1', date: '2026-05-01', at: 1 }],
+            removedGoals: [{ id: 'g2', at: 1 }, { id: 'g3', at: 1 }],
         });
         await enqueueSyncOperation({
             kind: 'goals_snapshot',
-            record: { goalsById: { g1: { id: 'g1', history: [{ date: '2026-05-01' }] } } },
+            record: { goalsById: { g1: { id: 'g1', history: [] }, g3: { id: 'g3', history: [] } } },
             removedGoals: [],
-            removedProgress: [],
         });
         const [op] = await peekOutbox();
         expect(op.removedGoals).toEqual([{ id: 'g2', at: 1 }]);
-        expect(op.removedProgress).toEqual([]);
     });
     it('persists a batch with one disk write', async () => {
         const storage = getAsyncStorage();

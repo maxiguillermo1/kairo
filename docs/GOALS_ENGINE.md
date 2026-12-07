@@ -27,6 +27,8 @@ This note complements **`docs/AGENTS.md`** § Goals — it is the **technical co
 
 - **`deleteGoal`**: removes the goal from `goalsById` (destructive).
 - **`completeGoal`**: marks **`active` → `completed`** with `completedAt` set; preserves history.
+- **`setGoalLength`** and **`resumeGoal`**: change only the length (and reopen a completed goal made never ending), or the status, on the goal as stored now. A screen calls these with the goal's id, never a whole goal from its list, which can be older than a log another phone sent (audit row 65). A change that changes nothing writes nothing.
+- **`upsertGoal`** creates a goal, or updates one from the fields given. An existing goal keeps its logged days as stored: only `addGoalProgress` and `deleteGoal` change them.
 
 ## Storage
 
@@ -36,7 +38,7 @@ This note complements **`docs/AGENTS.md`** § Goals — it is the **technical co
 
 ## APIs (repository)
 
-`getGoals`, `upsertGoal`, `addGoalProgress`, `archiveGoal`, `completeGoal`, `deleteGoal`, plus read-optimized **`getGoalSummaries`** / **`getTodayGoalSummaries`**.
+`getGoals`, `upsertGoal`, `addGoalProgress`, `setGoalLength`, `resumeGoal`, `archiveGoal`, `completeGoal`, `deleteGoal`, plus read-optimized **`getGoalSummaries`** / **`getTodayGoalSummaries`**.
 
 ## Tests
 
