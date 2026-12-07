@@ -56,6 +56,7 @@ function createDevice(name, { notesOn }) {
         device = {
             name,
             mood: require('../../data/storage/moodStorage'),
+            habits: require('../../data/storage/habitSelectionsStorage'),
             outbox: require('./syncOutbox'),
             bridge: require('../../data/sync/syncBridge'),
             engine,
@@ -309,6 +310,103 @@ describe('two phones, one account: properties', () => {
             expect(gradesOnly(await phoneView(phones.B))).toEqual(grades);
             expect(gradesOnly(cloudView())).toEqual(grades);
             expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note)).toEqual([]);
+        }), { numRuns: 300 });
+    }, 120_000);
+});
+
+const HABITS = require('../../lib/constants/habitsCatalog').HABIT_IDS.slice(0, 2);
+const habit = fc.constantFrom(...HABITS);
+/** Checking a habit off or clearing it, the same with syncs, and a toggle made during a sync. */
+const habitCommand = fc.oneof(
+    fc.record({ type: fc.constant('toggle'), device, date, habit }),
+    fc.record({ type: fc.constant('sync'), device }),
+    fc.record({ type: fc.constant('toggleWhileSyncing'), device, date, habit }),
+    fc.record({ type: fc.constant('syncBoth') }),
+);
+
+const checkOff = (day, id) => `${day} ${id}`;
+
+async function phoneCheckOffs(phone) {
+    const out = [];
+    for (const [day, ids] of Object.entries(await phone.habits.getHabitSelectionsRecordSnapshot())) {
+        for (const id of ids)
+            out.push(checkOff(day, id));
+    }
+    return out.sort();
+}
+
+const cloudCheckOffs = () => (mockCloud.tables.habit_selections ?? [])
+    .filter((row) => row.user_id === USER.id)
+    .map((row) => checkOff(row.date, row.habit_id))
+    .sort();
+
+/** Runs the habit commands and returns each toggle with its time and whether it left the habit checked. */
+async function runHabitCommands(commands, s) {
+    const toggles = [];
+    for (const c of commands) {
+        const phone = phones[c.device];
+        if (c.type === 'sync') {
+            await sync(phone);
+        }
+        else if (c.type === 'syncBoth') {
+            tick();
+            await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
+            await settle();
+        }
+        else {
+            const at = tick();
+            let result;
+            if (c.type === 'toggle') {
+                result = await phone.habits.toggleHabitForDate(c.date, c.habit);
+            }
+            else {
+                await scheduled(s, () => Promise.all([
+                    phone.engine.runSyncCycle(SESSION),
+                    s.schedule(Promise.resolve(), `${c.device} toggles ${c.habit} on ${c.date}`)
+                        .then(async () => (result = await phone.habits.toggleHabitForDate(c.date, c.habit))),
+                ]));
+            }
+            await settle();
+            const checked = result.habitIdsForDate.includes(c.habit);
+            toggles.push({ key: checkOff(c.date, c.habit), checked, at });
+            // Row 8: the toggle is the newest change anywhere, so the phone must still show it.
+            expect((await phone.habits.getHabitSelectionsForDate(c.date)).includes(c.habit)).toBe(checked);
+        }
+    }
+    return toggles;
+}
+
+describe('two phones, one account: habit check-offs', () => {
+    beforeAll(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => { });
+    });
+    afterAll(() => {
+        console.log.mockRestore();
+    });
+
+    // Row 44, open: habits upload as a whole snapshot, and push adds every check-off in it that the
+    // cloud lacks. A phone that pulled a check-off earlier re-adds it after the other phone cleared it.
+    // Found in 8 of 8 seeds within 81 runs, so this stays it.failing until habits sync as changes.
+    it.failing('row 44: every check-off ends as its last toggle left it, on both phones and in the cloud', async () => {
+        await fc.assert(fc.asyncProperty(fc.array(habitCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+            clock = START;
+            jest.setSystemTime(clock);
+            phones = createPhones();
+            try {
+                const toggles = await runHabitCommands(commands, s);
+                await syncUntilQuiet(phones);
+                const last = new Map(toggles.map((t) => [t.key, t.checked]));
+                const expected = [...last].filter(([, checked]) => checked).map(([key]) => key).sort();
+                expect(await phoneCheckOffs(phones.A)).toEqual(expected);
+                expect(await phoneCheckOffs(phones.B)).toEqual(expected);
+                expect(cloudCheckOffs()).toEqual(expected);
+                expect(await phones.A.outbox.peekOutbox()).toEqual([]);
+                expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+            }
+            finally {
+                teardown(phones);
+                phones = null;
+            }
         }), { numRuns: 300 });
     }, 120_000);
 });
