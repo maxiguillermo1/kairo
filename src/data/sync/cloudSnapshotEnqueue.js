@@ -6,7 +6,7 @@ import { getAllEntries } from '../storage/moodStorage';
 import { getHabitSelectionsRecordSnapshot } from '../storage/habitSelectionsStorage';
 import { getTrackedHabitIds } from '../storage/habitTrackingStorage';
 import { getGoals } from '../storage/goalsStorage';
-import { getSettings } from '../storage/settingsStorage';
+import { getSettings, settingsForCloud } from '../storage/settingsStorage';
 import { getTasksRecordSnapshot, getTaskDayIndexSnapshot, getTasksForDate } from '../storage/tasksStorage';
 import { insightsReflectionStateStorage } from '../storage/insightsReflectionStateStorage';
 import { enqueueSyncOperationsBatch } from '../../cloud/sync/syncOutbox';
@@ -27,7 +27,7 @@ export async function enqueueFullLocalSnapshotForCloud() {
     ]);
     const goalsById = Object.fromEntries(goals.map((g) => [g.id, g]));
     const ops = [
-        { kind: 'settings_snapshot', settings },
+        { kind: 'settings_snapshot', settings: settingsForCloud(settings) },
         { kind: 'tracked_habits_snapshot', habitIds: trackedIds },
         { kind: 'goals_snapshot', record: { version: 2, goalsById } },
         { kind: 'tasks_snapshot', record: tasksRecord },

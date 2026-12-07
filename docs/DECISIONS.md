@@ -158,6 +158,14 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: `app.config.test.js`; `npx expo config --type introspect` shows the key as false in both variants; in the Simulator, once the build has run (AsyncStorage applies the key at its first read), `xattr -l` shows no `com.apple.metadata:com_apple_backup_excludeItem` on the AsyncStorage folder (`Library/Application Support/<bundle ID>/RCTAsyncLocalStorage_V1`) or on `Documents/SQLite/kairo.db`. That passed on 2026-12-06 for a Release build of `480cf2e`, and the build before it had the flag on the folder. Foundation's `isExcludedFromBackup` read on the Mac is no check, because it reads true for every path in the Simulator folder.
 - **Failure mode**: the key dropped from `app.config.js`, or a build made without prebuild picking it up. The test catches the first; the Simulator check catches the second.
 
+### 19) The consent switches belong to each phone
+
+- **Decision** (2026-12-06, under Maxi's standing go-ahead): Sync journal notes, local-only mode and the cloud backup prompt's state never sync (`DEVICE_ONLY_SETTINGS` in `src/data/storage/settingsStorage.js`). Each phone's person decides whether that phone uploads journal notes or syncs at all. The other settings still sync.
+- **Why**: settings synced as one blob and the phone that uploaded last won, so the other phone's older copy turned note sync back on and the phone uploaded a note its person had chosen to keep (audit row 47). An older copy must not undo a consent choice.
+- **What changes**: turning note sync on applies to that phone only. A second phone needs its own switch. The Account copy doesn't say "on this iPhone" yet.
+- **Verify**: the row 47 test in `src/cloud/sync/twoDevices.property.test.js`; the device-only tests in `src/data/storage/settingsStorage.test.js`.
+- **Failure mode**: a new consent or privacy switch added to settings without adding it to `DEVICE_ONLY_SETTINGS`.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.

@@ -142,3 +142,27 @@ describe('settingsStorage corrupt JSON handling', () => {
         expect(second.todayExtensionsOrder).toEqual(['todo', 'habits', 'goals']);
     });
 });
+
+// Row 47: the consent switches belong to each phone. They never upload, and a pull never changes them.
+describe('settingsStorage device-only switches', () => {
+    beforeEach(async () => {
+        jest.resetModules();
+        const mod = require('@react-native-async-storage/async-storage');
+        await (mod?.default ?? mod).clear();
+    });
+    it('a pull keeps this phone\'s switches and takes the shared preferences', async () => {
+        const settings = require('./settingsStorage');
+        await settings.setSyncJournalNotesSetting(true);
+        await settings.setLocalOnlyMode(true);
+        await settings.setSettingsForSync({ ...(await settings.getSettings()), syncJournalNotes: false, localOnlyMode: false, appearance: 'dark' });
+        const after = await settings.getSettings();
+        expect({ notes: after.syncJournalNotes, localOnly: after.localOnlyMode, appearance: after.appearance })
+            .toEqual({ notes: true, localOnly: true, appearance: 'dark' });
+    });
+    it('what uploads leaves out every device-only switch', () => {
+        const { DEVICE_ONLY_SETTINGS, settingsForCloud } = require('./settingsStorage');
+        const cloud = settingsForCloud({ appearance: 'dark', syncJournalNotes: true, localOnlyMode: true, cloudBackupPromptDismissed: true });
+        expect(cloud).toEqual({ appearance: 'dark' });
+        expect(DEVICE_ONLY_SETTINGS.every((key) => !(key in cloud))).toBe(true);
+    });
+});

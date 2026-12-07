@@ -206,10 +206,25 @@ export async function setSettings(next) {
         await persistSettingsUnlocked(next);
     });
 }
-/** Cloud pull: replace settings without queueing them for upload again. */
+/**
+ * Settings that belong to one phone and never sync: the two consent switches and a prompt's state
+ * (audit row 47, `docs/DECISIONS.md` § 19). Each phone's person decides whether that phone uploads
+ * journal notes or syncs at all, and the other phone's older copy can't change it.
+ */
+export const DEVICE_ONLY_SETTINGS = ['syncJournalNotes', 'localOnlyMode', 'cloudBackupPromptDismissed'];
+/** The settings that sync: everything but the device-only ones. */
+export function settingsForCloud(settings) {
+    const out = { ...settings };
+    for (const key of DEVICE_ONLY_SETTINGS)
+        delete out[key];
+    return out;
+}
+/** Cloud pull: replace settings without queueing them for upload again, keeping this phone's own switches. */
 export async function setSettingsForSync(next) {
     return withSettingsWriteLock(async () => {
-        await persistSettingsUnlocked(next, { notify: false });
+        const current = await getSettings();
+        const own = Object.fromEntries(DEVICE_ONLY_SETTINGS.map((key) => [key, current[key]]));
+        await persistSettingsUnlocked({ ...next, ...own }, { notify: false });
     });
 }
 function assertValidSettingsForDev(next) {
@@ -255,7 +270,7 @@ async function persistSettingsUnlocked(next, { notify = true } = {}) {
         settingsCache = safeNext;
         settingsSessionEpoch += 1;
         if (notify)
-            notifySettingsChanged(safeNext);
+            notifySettingsChanged(settingsForCloud(safeNext));
     }
     catch (error) {
         logger.error('storage.settings.set.failed', { key: SETTINGS_KEY, error });

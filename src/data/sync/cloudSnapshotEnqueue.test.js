@@ -22,7 +22,8 @@ jest.mock('../storage/goalsStorage', () => ({
     getGoals: jest.fn(async () => []),
 }));
 jest.mock('../storage/settingsStorage', () => ({
-    getSettings: jest.fn(async () => ({ version: 1 })),
+    getSettings: jest.fn(async () => ({ version: 1, syncJournalNotes: true })),
+    settingsForCloud: jest.requireActual('../storage/settingsStorage').settingsForCloud,
 }));
 jest.mock('../storage/tasksStorage', () => ({
     getTasksRecordSnapshot: jest.fn(async () => ({ version: 1, tasksById: {} })),

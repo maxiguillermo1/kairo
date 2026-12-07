@@ -273,9 +273,10 @@ describe('two phones, one account: a reminder changed on both', () => {
 });
 
 describe('two phones, one account: switches that belong to one phone', () => {
-    // Row 47: settings sync as one blob, and the phone that uploads last wins. B's older copy still
+    // Row 47: settings synced as one blob, and the phone that uploaded last won. B's older copy still
     // had Sync journal notes on, so A turned it back on and uploaded a note A's person kept private.
-    it.failing('row 47: the other phone\'s older settings do not turn note sync back on', async () => {
+    // The consent switches now belong to each phone and never sync (DECISIONS.md § 19).
+    it('row 47: the other phone\'s older settings do not turn note sync back on', async () => {
         phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
         const switchNotes = async (phone, on) => {
             tick();
