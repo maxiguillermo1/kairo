@@ -19,9 +19,9 @@ This register tracks known product and platform risks that are accepted for the 
 
 ## Current Automated Evidence
 
-- `npm run validate:ios-release` includes typecheck, lint, full Jest, storage stress, Expo Doctor, iOS export, and production audit.
-- `npm run validate:release` includes typecheck, lint, full Jest, storage stress, Expo Doctor, and native bundle export.
-- `npm audit --omit=dev --audit-level=moderate` must report `0 vulnerabilities`.
+- `npm run validate:ios-release` includes lint, full Jest, storage stress, Expo Doctor, iOS export, and the production audit.
+- `npm run validate:release` includes lint, full Jest, storage stress, Expo Doctor, and native bundle export.
+- `npm run audit:prod` must pass: no moderate or worse advisory in production dependencies outside the reviewed exceptions in `scripts/audit-exceptions.json`.
 
 ## Accepted Unknowns
 

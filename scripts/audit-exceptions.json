@@ -1,0 +1,14 @@
+[
+  {
+    "id": "GHSA-g3hv-75wg-m249",
+    "package": "minimatch",
+    "reason": "Denial of service from a crafted glob. In production dependencies, minimatch comes only through @expo/fingerprint, a build tool that hashes the native project against Expo's and the project's own ignore patterns, never user input, and nothing from it ships in the app. @expo/fingerprint 0.22 requires minimatch ^10.2.6; the fix is in 11.0.1. Remove when Expo's range reaches it.",
+    "until": "2027-03-01"
+  },
+  {
+    "id": "GHSA-c859-jr93-m5j4",
+    "package": "minimatch",
+    "reason": "minimatch.escape() can match more or less than its input. @expo/fingerprint, the only production path to minimatch, never calls escape() (its build has no such call) and ships nothing in the app. The fix is in 11.0.8, outside its ^10.2.6 range. Remove when Expo's range reaches it.",
+    "until": "2027-03-01"
+  }
+]

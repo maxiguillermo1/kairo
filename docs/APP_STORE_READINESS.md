@@ -129,10 +129,10 @@ focused storage/persistence stress, Expo Doctor, iOS bundle export, and producti
 Production dependency hygiene:
 
 ```bash
-npm audit --omit=dev --audit-level=moderate
+npm run audit:prod
 ```
 
-This must report `0 vulnerabilities` before submission.
+It must pass before submission. It fails on any moderate or worse advisory in production dependencies that `scripts/audit-exceptions.json` doesn't cover with a reason and a review date, on an exception past that date, and on one the audit no longer needs.
 
 Latest iOS gate:
 

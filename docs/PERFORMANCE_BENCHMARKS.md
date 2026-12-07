@@ -13,7 +13,7 @@ Run from the repo root:
 | `npm run test:storage-stress` | Passed | Included in release gates; mood/day Reminder/task/goals/persistence stress and corruption coverage. |
 | `npm run doctor` | Passed | Expo Doctor `17/17 checks`. |
 | `npm run export:bundles-check` | Passed | Metro export for iOS and Android. |
-| `npm audit --omit=dev --audit-level=moderate` | Passed | Production dependency audit reports `0 vulnerabilities`. |
+| `npm run audit:prod` | Passed (2026-12-07) | Production dependency audit; two reviewed minimatch advisories in Expo's build tooling (`scripts/audit-exceptions.json`). |
 
 Bundle export output:
 

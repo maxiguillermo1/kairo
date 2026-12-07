@@ -25,7 +25,8 @@
     "export:bundles-check": "npx expo export -p ios -p android --output-dir .tmp-expo-export -c",
     "validate": "NODE_ENV=development npm run lint && npm run check:agent-docs && npm run test",
     "validate:ci": "NODE_ENV=development npm run validate && npm run test:storage-stress && npm run check:deps && npm run export:bundles-check",
-    "validate:ios-release": "NODE_ENV=development npm run lint && npm run test && npm run test:storage-stress && npm run doctor && npm run export:ios-check && npm audit --omit=dev --audit-level=moderate",
+    "validate:ios-release": "NODE_ENV=development npm run lint && npm run test && npm run test:storage-stress && npm run doctor && npm run export:ios-check && npm run audit:prod",
+    "audit:prod": "node scripts/check-audit.mjs",
     "validate:release": "NODE_ENV=development npm run validate && npm run test:storage-stress && npm run doctor && npm run export:bundles-check",
     "verify:supabase": "node scripts/verify-supabase.mjs",
     "configure:oauth": "node scripts/configure-oauth-providers.mjs",
@@ -92,8 +93,5 @@
     "jest-expo": "~58.0.16",
     "react-test-renderer": "19.3.0"
   },
-  "private": true,
-  "overrides": {
-    "postcss": "8.5.14"
-  }
+  "private": true
 }

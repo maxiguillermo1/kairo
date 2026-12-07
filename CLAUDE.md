@@ -34,6 +34,7 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | Pre-commit gate (lint, agent docs, tests) | `npm run validate` |
 | CI gate (adds storage stress, deps, iOS and Android bundles) | `npm run validate:ci` |
 | Release gate (adds online `expo-doctor`) | `npm run validate:release` |
+| Production dependency audit, failing on anything not reviewed in `scripts/audit-exceptions.json` (iOS release gate) | `npm run audit:prod` |
 
 CI runs `validate:ci` on every push and PR. Its weekly `expo-drift` job runs `expo-doctor` against Expo's live SDK data. When that job goes red, align versions with `npx expo install --fix`, then clean-install and rerun `npm run validate:ci`.
 
