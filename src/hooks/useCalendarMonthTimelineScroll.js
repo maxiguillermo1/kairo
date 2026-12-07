@@ -274,9 +274,6 @@ export function useCalendarMonthTimelineScroll({ currentDate, reduceMotion, isFo
     useEffect(() => {
         maybeRecenterAfterWindowChange();
     }, [listReady, maybeRecenterAfterWindowChange, monthsData.length]);
-    const overrideItemLayout = useCallback((layout, _item, index) => {
-        layout.size = timelineRowHeights[index] ?? 420;
-    }, [timelineRowHeights]);
     return {
         visibleMonth,
         monthsData,
@@ -297,7 +294,6 @@ export function useCalendarMonthTimelineScroll({ currentDate, reduceMotion, isFo
         monthTimelineSpacing: monthPad,
         onCalendarCardInnerLayout,
         timelineRowHeights,
-        overrideItemLayout,
         clearLayoutCoalesce,
     };
 }

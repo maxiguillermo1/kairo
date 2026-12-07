@@ -15,6 +15,11 @@ const NO_INTERACTION_MANAGER = {
   message:
     'React Native 0.87 removes InteractionManager, and on 0.81 it is a stub that runs on the next setImmediate. Use `afterCurrentWork` from src/utils for the same timing, or `afterNextFrame` for work that must wait for layout.',
 };
+const NO_DEPRECATED_EXTRAPOLATE = {
+  selector: 'ImportDeclaration[source.value="react-native-reanimated"] ImportSpecifier[imported.name="Extrapolate"]',
+  message:
+    'Extrapolate is a deprecated alias of Extrapolation in Reanimated 4. Import Extrapolation. Once the alias goes, Extrapolate.CLAMP throws inside the worklet, and bundling does not catch it (audit row 21).',
+};
 const NO_BARE_CLOUD_SELECT = {
   selector:
     'CallExpression[callee.property.name="select"][callee.object.type="CallExpression"][callee.object.callee.property.name="from"]',
@@ -229,7 +234,7 @@ module.exports = [
     // This is a common footgun that breaks local-day semantics near midnight/DST.
     files: ['src/**/*.{js,jsx}'],
     rules: {
-      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER],
+      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER, NO_DEPRECATED_EXTRAPOLATE],
     },
   },
   {
@@ -237,7 +242,7 @@ module.exports = [
     files: ['src/cloud/**/*.{js,jsx}'],
     ignores: ['src/cloud/sync/cloudRead.js', 'src/cloud/**/*.test.{js,jsx}', 'src/cloud/sync/testing/**'],
     rules: {
-      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER, NO_BARE_CLOUD_SELECT],
+      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER, NO_DEPRECATED_EXTRAPOLATE, NO_BARE_CLOUD_SELECT],
     },
   },
   {

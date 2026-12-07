@@ -59,7 +59,7 @@ On device, smoke: cold launch → Calendar scroll → day tap → Today save →
 ## 2026-05 — Storage + calendar timeline pass
 
 - **`moodStorage`**: `upsertEntry` / `deleteEntry` read the warm session cache via `loadEntriesCacheIfNeeded()` instead of cloning the full record on every write. **`getJournalEntriesSortedDescSnapshot()`** returns stable sorted-array identity for Journal focus reloads (defensive **`getEntriesSortedDesc`** unchanged).
-- **`CalendarScreen`**: aligned with **`fetchMoodCalendarSnapshot`** (parallel coalesced read, same as year view). **`CalendarTimelineMonth`** memo row wired in production. Card-width **`onLayout`** coalesced (rAF + scroll guard + flush on scroll end). FlashList **`overrideItemLayout`** uses per-month height math. Deferred recenter/window-extend work is **cancelled on blur**; **`calendarListEpoch`** bumps only when local today changes across blur (or while focused at midnight).
+- **`CalendarScreen`**: aligned with **`fetchMoodCalendarSnapshot`** (parallel coalesced read, same as year view). **`CalendarTimelineMonth`** memo row wired in production. Card-width **`onLayout`** coalesced (rAF + scroll guard + flush on scroll end). Per-month height math places scroll targets; FlashList 2 measures the rows (audit row 18). Deferred recenter/window-extend work is **cancelled on blur**; **`calendarListEpoch`** bumps only when local today changes across blur (or while focused at midnight).
 
 ## 2026-05 — Production readiness pass
 

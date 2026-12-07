@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { View, Text, StyleSheet, AccessibilityInfo, Dimensions, } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import Animated, { Extrapolate, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, } from 'react-native-reanimated';
+import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, } from 'react-native-reanimated';
 import { CalendarTimelineMonth, CapsuleButton, MountWhenSized } from '@/components';
 import { useAppTheme, getCalendarTextLimits, spacing, typography } from '@/theme';
 import { getLastAllEntriesSource } from '@/storage/entries';
@@ -78,7 +78,7 @@ export default function CalendarScreen() {
     const [measuredListViewportHeight, setMeasuredListViewportHeight] = useState(0);
     const listViewportHeight = measuredListViewportHeight > 0 ? measuredListViewportHeight : estimatedListViewportHeight;
     const scrollY = useSharedValue(0);
-    const { visibleMonth, monthsData, timelineKey, initialMonthIndex, monthListRef, viewabilityConfig, onViewableItemsChanged, onListLayout, onScrollBeginDrag, onMomentumScrollBegin, onScrollEndDrag, onMomentumScrollEnd, AnimatedFlashList, keyExtractor, fullGridMetrics, monthTimelineSpacing: monthPad, onCalendarCardInnerLayout, overrideItemLayout, clearLayoutCoalesce, } = useCalendarMonthTimelineScroll({
+    const { visibleMonth, monthsData, timelineKey, initialMonthIndex, monthListRef, viewabilityConfig, onViewableItemsChanged, onListLayout, onScrollBeginDrag, onMomentumScrollBegin, onScrollEndDrag, onMomentumScrollEnd, AnimatedFlashList, keyExtractor, fullGridMetrics, monthTimelineSpacing: monthPad, onCalendarCardInnerLayout, clearLayoutCoalesce, } = useCalendarMonthTimelineScroll({
         currentDate,
         reduceMotion: rm,
         isFocusedRef,
@@ -163,8 +163,8 @@ export default function CalendarScreen() {
         return {
             opacity,
             transform: [
-                { translateY: interpolate(t, [0, 1], [0, TITLE_TRANSLATE_Y], Extrapolate.CLAMP) },
-                { scale: interpolate(t, [0, 1], [1, TITLE_SCALE_MIN], Extrapolate.CLAMP) },
+                { translateY: interpolate(t, [0, 1], [0, TITLE_TRANSLATE_Y], Extrapolation.CLAMP) },
+                { scale: interpolate(t, [0, 1], [1, TITLE_SCALE_MIN], Extrapolation.CLAMP) },
             ],
         };
     }, [rm]);
@@ -283,11 +283,9 @@ export default function CalendarScreen() {
                             width: windowWidth,
                             height: Math.max(320, listViewportHeight),
                         }, 
-                        // Phase 5 perf knobs (tuning): tighten render-ahead/batching to reduce work during active scroll.
-                        // Rollback: restore drawDistance={800} and remove batching props if blanking occurs.
-                        drawDistance: 500, initialNumToRender: 2, maxToRenderPerBatch: 2, updateCellsBatchingPeriod: 80, 
-                        // Phase 3: isolate scroll-path work; allow native to clip offscreen views.
-                        removeClippedSubviews: true, overrideItemLayout: overrideItemLayout, onLayout: onListLayout, initialScrollIndex: initialMonthIndex, showsVerticalScrollIndicator: false, contentContainerStyle: styles.monthTimeline, onScrollBeginDrag: onScrollBeginDrag, onMomentumScrollBegin: onMomentumScrollBegin, onScrollEndDrag: onScrollEndDrag, onMomentumScrollEnd: onMomentumScrollEnd, onScroll: scrollHandler, scrollEventThrottle: 16, keyboardShouldPersistTaps: "handled", viewabilityConfig: viewabilityConfig, onViewableItemsChanged: onViewableItemsChanged, renderItem: renderMonthItem, extraData: monthListExtraData }, timelineKey) }) }), _jsx(CalendarEditModal, { visible: isEditOpen, selectedDate: selectedDate, editMood: editMood, editNote: editNote, isSaving: isSaving, setEditMood: setEditMood, setEditNote: setEditNote, onCancel: closeEdit, onSave: () => {
+                        // Render-ahead in points. FlashList 2 has no batching props, sets removeClippedSubviews
+                        // itself, and reads only `span` from overrideItemLayout (audit row 18).
+                        drawDistance: 500, onLayout: onListLayout, initialScrollIndex: initialMonthIndex, showsVerticalScrollIndicator: false, contentContainerStyle: styles.monthTimeline, onScrollBeginDrag: onScrollBeginDrag, onMomentumScrollBegin: onMomentumScrollBegin, onScrollEndDrag: onScrollEndDrag, onMomentumScrollEnd: onMomentumScrollEnd, onScroll: scrollHandler, scrollEventThrottle: 16, keyboardShouldPersistTaps: "handled", viewabilityConfig: viewabilityConfig, onViewableItemsChanged: onViewableItemsChanged, renderItem: renderMonthItem, extraData: monthListExtraData }, timelineKey) }) }), _jsx(CalendarEditModal, { visible: isEditOpen, selectedDate: selectedDate, editMood: editMood, editNote: editNote, isSaving: isSaving, setEditMood: setEditMood, setEditNote: setEditNote, onCancel: closeEdit, onSave: () => {
                     void handleSave();
                 } })] }));
 }

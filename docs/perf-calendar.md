@@ -21,7 +21,7 @@ This document describes Kairo’s calendar hot paths and the “rules of engagem
 - **Data load**: **`fetchMoodCalendarSnapshot`** on focus (deferred via **`afterCurrentWork`**) pulls **entries-by-month index + settings** in one parallel, coalesced read (`calendar.loadData` perf event in dev).
 - **Month rows**: **`CalendarTimelineMonth`** (`React.memo` + `timelineMonthPropsEqual`) is the production row component; **`selectedDateRef`** keeps **`renderMonthItem`** stable across day taps while **`extraData`** still carries `selectedDate` for recycled rows.
 - **Recycle epoch**: **`calendarListEpoch`** bumps only when local **today** changes across blur (`didLocalTodayChangeAcrossBlur`) or at midnight while focused — not on every tab focus.
-- **FlashList sizing**: **`overrideItemLayout`** uses **`computeMonthTimelineRowHeights`** (5- vs 6-week months) from `src/lib/calendar/timeline/flashListLayout.js` (re-exported via **`src/utils`**).
+- **Month offsets**: **`computeMonthTimelineRowHeights`** (5- vs 6-week months, `src/lib/calendar/timeline/flashListLayout.js`, re-exported via **`src/utils`**) gives the offset that centers a month card. FlashList 2 measures the rows itself and reads only `span` from `overrideItemLayout`, so the list no longer passes one (audit row 18).
 - **Deferred work**: window extend / recenter **`afterCurrentWork`** tasks are **cancelled on blur** and guarded with **`isFocusedRef`** so hidden tabs do not apply stale list mutations.
 
 #### Year pager (`CalendarView`)

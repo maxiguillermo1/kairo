@@ -45,7 +45,7 @@ Bundle export output:
 - Entry/settings cache reads return defensive copies, preventing caller mutation from creating long-session RAM/data desync.
 - Error recovery and Reduce Motion behavior were refined without visual redesign: Calendar stack transitions now respect Reduce Motion, and the app error boundary remounts the subtree on retry.
 - Today save-message timers and recycled-list epoch microtasks are guarded so delayed callbacks do not update unmounted screens.
-- **Calendar month timeline (2026-05)**: **`CalendarScreen`** uses **`fetchMoodCalendarSnapshot`**, memoized **`CalendarTimelineMonth`** rows, coalesced card **`onLayout`**, per-month FlashList **`overrideItemLayout`**, blur-cancelled deferred work, and conditional **`calendarListEpoch`** (today change only).
+- **Calendar month timeline (2026-05)**: **`CalendarScreen`** uses **`fetchMoodCalendarSnapshot`**, memoized **`CalendarTimelineMonth`** rows, coalesced card **`onLayout`**, per-month height math for scroll targets, blur-cancelled deferred work, and conditional **`calendarListEpoch`** (today change only).
 - **Mood/journal storage (2026-05)**: warm **`upsertEntry`** / **`deleteEntry`** avoid full-record clones; Journal focus uses **`getJournalEntriesSortedDescSnapshot()`** for stable sorted-array identity on cache hits.
 
 ## Scale Targets For Manual Profiling

@@ -32,7 +32,7 @@ npm run validate          # typecheck + lint + 280 tests — PASS
 | Area | Change |
 |------|--------|
 | **`moodStorage`** | Warm-path cache for upsert/delete; **`getJournalEntriesSortedDescSnapshot()`** for Journal; month index without extra clone when cache warm. |
-| **`CalendarScreen`** | **`fetchMoodCalendarSnapshot`**, memoized month rows, layout coalescing (rAF), FlashList **`overrideItemLayout`**, deferred work cancelled on blur, conditional list epoch on today change. Timeline scroll/window logic moved to **`useCalendarMonthTimelineScroll`** (~620 LOC screen). |
+| **`CalendarScreen`** | **`fetchMoodCalendarSnapshot`**, memoized month rows, layout coalescing (rAF), per-month height math for scroll targets, deferred work cancelled on blur, conditional list epoch on today change. Timeline scroll/window logic moved to **`useCalendarMonthTimelineScroll`** (~620 LOC screen). |
 | **Journal** | **`src/lib/journal/`** — O(n) section bucketing; **`getJournalEntriesSortedDescSnapshot`** on focus reload. |
 
 ### Deployment & store metadata (prior)

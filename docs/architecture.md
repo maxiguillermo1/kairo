@@ -141,7 +141,7 @@ const key = toLocalDayKey(new Date());
 - Uses a **large mostly‑static month window** (about 100 years) to avoid periodic “window shift” freezes.
 - **`fetchMoodCalendarSnapshot`** on focus (deferred via **`afterCurrentWork`**) loads **indexed entries + settings** in one parallel, coalesced read (`getCalendarEntriesByMonthIndexSnapshot` + settings).
 - Month rows render via memoized **`CalendarTimelineMonth`**; **`selectedDateRef`** stabilizes **`renderMonthItem`** across day taps.
-- Card-width **`onLayout`** is coalesced (rAF, scroll guard, flush on scroll end); FlashList **`overrideItemLayout`** uses per-month height math (`computeMonthTimelineRowHeights`).
+- Card-width **`onLayout`** is coalesced (rAF, scroll guard, flush on scroll end); Per-month height math (`computeMonthTimelineRowHeights`) gives the offset that centers a month card; FlashList 2 measures the rows itself (audit row 18).
 - **`calendarListEpoch`** bumps only when local today changes (blur/midnight), not every focus.
 - Deferred window extend / recenter work is **cancelled on blur** (`isFocusedRef` + task cancel).
 - Avoid state updates during scroll; use refs + deferred work for non‑urgent operations. Details: [`perf-calendar.md`](./perf-calendar.md).
