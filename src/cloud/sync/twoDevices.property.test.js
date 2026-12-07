@@ -912,6 +912,52 @@ describe('two phones, one account: first sign-in', () => {
         expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: [], B: [] });
     });
 
+    it.failing('row 48: signing in does not bring back a reminder the other phone deleted and has not uploaded yet', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const day = '2026-03-01';
+        tick();
+        const [item] = await phones.A.reminders.addTaskForDate(day, 'Call the bank'); // A adds it and syncs
+        await settle();
+        await sync(phones.A);
+        tick();
+        // B holds something of its own, so its sign-in uploads (one that holds nothing uploads nothing).
+        await phones.B.goals.upsertGoal({ id: 'B-goal', type: 'habit', title: 'Read', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        tick();
+        await phones.A.reminders.deleteTaskForDate(day, item.id); // A deletes it, not uploaded yet
+        await settle();
+        tick();
+        await phones.B.signIn();
+        await settle();
+        await syncUntilQuiet(phones);
+        expect({ A: await reminderView(phones.A), B: await reminderView(phones.B) }).toEqual({ A: {}, B: {} });
+    });
+
+    // Row 49, open: a phone remembers when it changed each check-off, even while signed out, and the
+    // pull treats those times like changes it will upload. A change made while signed out never
+    // uploads, so after signing in the phone keeps its own state over the other phone's check-off for
+    // good. Found by the sign-in property at run 132 of 3,000.
+    it.failing('row 49: a check-off cleared while signed out does not hold back the other phone\'s', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        const day = '2026-03-02';
+        tick();
+        await phones.B.habits.toggleHabitForDate(day, habitId); // B checks it while signed out
+        await settle();
+        tick();
+        await phones.A.habits.toggleHabitForDate(day, habitId); // A checks it, not uploaded yet
+        await settle();
+        tick();
+        await phones.B.habits.toggleHabitForDate(day, habitId); // B clears its own
+        await settle();
+        tick();
+        await phones.B.signIn();
+        await settle();
+        await syncUntilQuiet(phones);
+        const checked = [checkOff(day, habitId)];
+        expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: checked, B: checked });
+    });
+
     it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {
         await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 12 }), async (commands) => {
             clock = START;
