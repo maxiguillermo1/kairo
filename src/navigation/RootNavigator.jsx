@@ -29,7 +29,7 @@ function MainTabs() {
                 freezeOnBlur: false,
             }, initialRouteName: "Today", children: [_jsx(Tab.Screen, { name: "Calendar", getComponent: () => require('./CalendarStack').CalendarStack }), _jsx(Tab.Screen, { name: "Today", component: TodayScreen }), _jsx(Tab.Screen, { name: "Journal", getComponent: () => require('@features/journal/screens/JournalScreen').default })] }) }));
 }
-/** Root stack with settings modal */
+/** Root stack. Settings is a sheet with its own stack, so Account opens inside it (audit row 42). */
 export function MainStackNavigator() {
     const { groupedCanvas, a11y } = useAppTheme();
     const modalAnimation = a11y.reduceMotion ? 'none' : 'slide_from_bottom';
@@ -37,7 +37,7 @@ export function MainStackNavigator() {
     return (_jsxs(Stack.Navigator, { screenOptions: {
             headerShown: false,
             contentStyle: { backgroundColor: groupedCanvas },
-        }, children: [_jsx(Stack.Screen, { name: "Main", component: MainTabs }), _jsx(Stack.Screen, { name: "Settings", getComponent: () => require('@features/settings/screens/SettingsScreen').default, options: {
+        }, children: [_jsx(Stack.Screen, { name: "Main", component: MainTabs }), _jsx(Stack.Screen, { name: "Settings", getComponent: () => require('./SettingsStack').SettingsStack, options: {
                     presentation: 'modal',
                     animation: modalAnimation,
                 } }), _jsx(Stack.Screen, { name: "Account", getComponent: () => require('@features/account/screens/AccountScreen').default, options: {

@@ -39,7 +39,7 @@ beforeEach(async () => {
 });
 
 describe('Account', () => {
-    it.failing('opens inside the Settings sheet when opened from Settings', async () => {
+    it('opens inside the Settings sheet when opened from Settings', async () => {
         await act(async () => navigation.navigate('Settings'));
         fireEvent.press(await screen.findByText('Open Account'));
         await screen.findByText('Account screen');
@@ -47,7 +47,7 @@ describe('Account', () => {
         expect(topRoute().state.routes.map((r) => r.name)).toEqual(['SettingsHome', 'Account']);
     });
 
-    it.failing('goes back to Settings, still inside the sheet', async () => {
+    it('goes back to Settings, still inside the sheet', async () => {
         await act(async () => navigation.navigate('Settings'));
         fireEvent.press(await screen.findByText('Open Account'));
         await screen.findByText('Account screen');

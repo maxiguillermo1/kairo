@@ -84,7 +84,7 @@ Do **not** hardcode hex grays in new UI unless there is a documented exception (
 
 - **Floating tab bar**: `FloatingTabBar.jsx` — centered capsule, `LiquidGlass`, safe-area **bottom** inset via `useSafeAreaInsets()`, icon + dot indicator.
 - **Tabs**: `Calendar` (stack with month + year), `Today`, `Journal`. Initial tab: **Today** (`RootNavigator.jsx`).
-- **Settings**: presented as a **modal** stack screen (`presentation: 'modal'`) from `ScreenHeader` gear; not a fourth tab.
+- **Settings**: presented as a **modal** sheet (`presentation: 'modal'`) from `ScreenHeader` gear; not a fourth tab. The sheet has its own stack (`src/navigation/SettingsStack.jsx`), so Account, opened from Settings, slides in inside the sheet instead of opening under it (audit row 42).
 
 ## Today extensions (Habits, Goals, Reminders)
 

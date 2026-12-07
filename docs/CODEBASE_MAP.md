@@ -18,7 +18,7 @@ Kairo uses **layer-first** folders for shared code (`components/`, `hooks/`, `da
 | **Goals** | Goals stack | `src/features/goals/screens/GoalsScreen.jsx` | `goalsRepository`, `goalsStorage`, `src/lib/goals/goalMath.js` |
 | **Reminders** | Todo route | `src/features/reminders/screens/TodoScreen.jsx` | `tasksRepository`, `tasksStorage`, `useDayTodos` |
 | **Habits** | Habits screen | `src/features/habits/screens/HabitsScreen.jsx` | `extensionsRepository`, `habitSelectionsStorage`, `habitTrackingStorage` |
-| **Settings** | Settings modal | `src/features/settings/screens/SettingsScreen.jsx` | `settingsRepository`, `settingsStorage` |
+| **Settings** | Settings sheet, with Account pushed inside it (`src/navigation/SettingsStack.jsx`) | `src/features/settings/screens/SettingsScreen.jsx` | `settingsRepository`, `settingsStorage` |
 | **Day extensions** | Shared host | `src/extensions/*` | `DayScopeContext`, `dayExtensionRegistry`, `dayExtensionSlots.jsx` |
 | **Narrative (life timeline)** | Repository + pure engine | `src/data/repositories/narrativeRepository.js`, `src/lib/narrative/*` | **`getDayActivityRange`** bounded window; see `docs/NARRATIVE.md` |
 | **Insights (foundation)** | Repository + pure engine | `src/data/repositories/insightsRepository.js`, `src/lib/insights/*`, `insightsReflectionStateStorage.js` | **`getDayActivityRange`** + goals; timing key `kairo.insights.reflectionTiming`; see `docs/INSIGHTS.md` |
