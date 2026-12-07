@@ -7,11 +7,16 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReorderableList from 'react-native-reorderable-list';
 import { isWorkletFunction } from 'react-native-worklets';
+import { haptics } from '@/system/haptics';
 import TodoScreen from './TodoScreen';
 
 const mockTodos = { current: null };
 jest.mock('@/hooks/useDayTodos', () => ({ useDayTodos: () => mockTodos.current }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+jest.mock('@/system/haptics', () => {
+    const { haptics: actual } = jest.requireActual('@/system/haptics');
+    return { haptics: Object.fromEntries(Object.keys(actual).map((kind) => [kind, jest.fn()])) };
+});
 jest.mock('@react-navigation/native', () => ({
     ...jest.requireActual('@react-navigation/native'),
     useNavigation: () => ({ goBack: jest.fn(), navigate: jest.fn() }),
@@ -88,5 +93,18 @@ describe('TodoScreen', () => {
         });
         const dragging = screen.UNSAFE_getAllByProps({ isDragging: true });
         expect(dragging.map((row) => row.props.item.id)).toEqual(['b']);
+    });
+
+    // The handle's long press and the list's drag start each asked for one; the haptics cooldown
+    // hid the second only when the drag started within 120 ms.
+    it('gives one haptic when a drag starts', async () => {
+        const screen = renderScreen();
+        haptics.sheet.mockClear();
+        await act(async () => {
+            fireEvent(screen.getAllByLabelText('Reorder task')[0], 'longPress');
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+        expect(screen.UNSAFE_getAllByProps({ isDragging: true }).map((row) => row.props.item.id)).toEqual(['a']);
+        expect(haptics.sheet).toHaveBeenCalledTimes(1);
     });
 });

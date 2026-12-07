@@ -4,7 +4,13 @@ import { jsx as _jsx } from "react/jsx-runtime";
  */
 import { fireEvent, render } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { haptics } from '../../system/haptics';
 import { TodoTaskRow } from './TodoTaskRow';
+
+jest.mock('../../system/haptics', () => {
+    const { haptics: actual } = jest.requireActual('../../system/haptics');
+    return { haptics: Object.fromEntries(Object.keys(actual).map((kind) => [kind, jest.fn()])) };
+});
 
 jest.mock('../../theme', () => ({
     ...jest.requireActual('../../theme'),
@@ -57,5 +63,13 @@ describe('TodoTaskRow', () => {
         const { getByLabelText, drag } = renderRow();
         fireEvent(getByLabelText('Reorder task'), 'longPress');
         expect(drag).toHaveBeenCalledTimes(1);
+    });
+
+    // The list's drag start gives the one haptic, with the lift (TodoScreen.test.jsx).
+    it('leaves the drag haptic to the list', () => {
+        haptics.sheet.mockClear();
+        const { getByLabelText } = renderRow();
+        fireEvent(getByLabelText('Reorder task'), 'longPress');
+        expect(haptics.sheet).not.toHaveBeenCalled();
     });
 });
