@@ -124,6 +124,20 @@ The first sign-in restores the account before it uploads, and pull replaces habi
 - The union then uploads. Snapshots carry no removals, so the upload adds and deletes nothing (§7). A device that made nothing before signing in uploads nothing.
 - Mood entries need none of this, because pull merges them by date.
 
+### 9. Two phones syncing at once: row 43
+
+The two-phone property test (`src/cloud/sync/twoDevices.property.test.js`) found a race that a one-phone test can't reach. Pull decides whether a queued mood change is stale (`supersededPendingDates`), and push uploads it a round trip later. If the other phone's later change reaches the cloud in between, the older change replaces it. Neither phone has anything queued after that, so one phone and the cloud keep the older change and the other phone keeps the later one.
+
+Only the server can order two writes atomically. The options:
+
+| Option | Change | Trade-off |
+|---|---|---|
+| A trigger on `mood_entries` that keeps whichever row has the larger `updated_at_ms` (recommended) | One migration, no client change. The upsert still succeeds, and the next pull brings the newer row back. | A Supabase deploy, so Maxi decides. It covers deletes too, since a tombstone carries its own time. |
+| A database function that writes only when newer, called through `rpc` | A migration and a change to `cloudPush.js` | The same deploy, and more code. |
+| Client only: update where older, insert if missing, then update again | Two or three requests per change, no deploy | Not atomic across the requests. It triples the requests of a first sign-in (gate 8). |
+
+Goals and the single-row tables also upload without checking the cloud's copy, so for them the last phone to upload wins (inferred from `cloudPush.js`). The property test covers moods so far.
+
 ## Order of work after the decisions
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.

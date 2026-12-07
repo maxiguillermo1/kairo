@@ -134,8 +134,12 @@ export function createFakePostgrest() {
     const heldReads = {};
     const readHooks = {};
     const rows = (table) => (tables[table] ??= []);
+    /** When set, every request waits on `gate({ op, table, from })` first, so a test can order them. */
+    let gate = null;
 
-    async function read(table, compute) {
+    async function read(table, compute, from) {
+        if (gate)
+            await gate({ op: 'select', table, from });
         const hold = heldReads[table]?.shift();
         if (hold)
             await hold;
@@ -147,7 +151,7 @@ export function createFakePostgrest() {
         return result;
     }
 
-    function select(table, columns, { count } = {}) {
+    function select(table, columns, { count } = {}, from = null) {
         const filters = [];
         const orders = [];
         let offset = 0;
@@ -170,7 +174,7 @@ export function createFakePostgrest() {
                 count: count === 'exact' ? matched.length : null,
                 error: null,
             };
-        });
+        }, from);
         const query = {
             in: (column, values) => (filters.push(membership(column, values)), query),
             or: (text) => (filters.push(parseLogicTree(text)), query),
@@ -188,7 +192,7 @@ export function createFakePostgrest() {
         return query;
     }
 
-    function remove(table) {
+    function remove(table, from = null) {
         const filters = [];
         let returning = null;
         const run = () => {
@@ -201,7 +205,8 @@ export function createFakePostgrest() {
             in: (column, values) => (filters.push(membership(column, values)), query),
             // Like `Prefer: return=representation`: the response lists the deleted rows.
             select: (columns = '*') => ((returning = columns), query),
-            then: (onFulfilled, onRejected) => Promise.resolve(run()).then(onFulfilled, onRejected),
+            then: (onFulfilled, onRejected) => (gate ? Promise.resolve(gate({ op: 'delete', table, from })).then(run) : Promise.resolve(run()))
+                .then(onFulfilled, onRejected),
         };
         for (const operator of Object.keys(OPERATORS))
             query[operator] = (column, value) => (filters.push(condition(column, operator, value)), query);
@@ -210,10 +215,13 @@ export function createFakePostgrest() {
 
     const failed = (table) => failWriteOnce.delete(table) && { error: new Error(`write to ${table} failed`) };
 
-    const client = {
+    /** A client whose requests name `from` (a device) to the gate. Every client shares the tables. */
+    const clientFor = (from = null) => ({
         from: (table) => ({
-            select: (columns, options) => select(table, columns, options),
+            select: (columns, options) => select(table, columns, options, from),
             upsert: async (input, { onConflict }) => {
+                if (gate)
+                    await gate({ op: 'upsert', table, from });
                 const failure = failed(table);
                 if (failure)
                     return failure;
@@ -229,18 +237,25 @@ export function createFakePostgrest() {
                 return { error: null };
             },
             insert: async (newRows) => {
+                if (gate)
+                    await gate({ op: 'insert', table, from });
                 const failure = failed(table);
                 if (failure)
                     return failure;
                 rows(table).push(...newRows.map((r) => ({ ...r })));
                 return { error: null };
             },
-            delete: () => remove(table),
+            delete: () => remove(table, from),
         }),
-    };
+    });
 
     return {
-        client,
+        client: clientFor(),
+        clientFor,
+        /** Every request then awaits `fn({ op, table, from })` before it runs; `null` turns it off. */
+        setRequestGate(fn) {
+            gate = fn;
+        },
         tables,
         limits,
         failWriteOnce,
@@ -264,6 +279,7 @@ export function createFakePostgrest() {
             }
             failWriteOnce.clear();
             failReadOnce.clear();
+            gate = null;
             limits.maxRows = SUPABASE_DEFAULT_MAX_ROWS;
         },
     };

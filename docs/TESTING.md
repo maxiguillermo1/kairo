@@ -64,9 +64,13 @@ npm run export:ios-check
 
 Outputs land in **`.tmp-expo-export/`** (gitignored). For a **sequenced web roadmap** (export, hosting, PWA), see **`docs/WEB_DEPLOYMENT_CHUNKS.md`**.
 
+### Two-phone property test (sync)
+
+`src/cloud/sync/twoDevices.property.test.js` runs two phones on one account against an in-memory Supabase. Each phone loads its own copy of the storage and sync modules (`jest.isolateModules`), so its storage, caches and outbox are its own. fast-check generates what the person does (saves, deletes, syncs, and saves during a sync) and its scheduler orders the cloud requests. After the phones sync until quiet, every day must match its last change on both phones and in the cloud, and with note sync off no note may reach the cloud. A failure prints the seed, the path and the shortest command list it found; pass `{ seed, path }` to `fc.assert` to replay it. Ship bar gate 1 asks that every fixed sync bug is a property here (`docs/engineering/SHIP_BAR.md`).
+
 ### Continuous integration
 
-On **GitHub**, pushes and pull requests to **`main`** run **`npm run validate:release`** (see `.github/workflows/ci.yml`). CI sets **`TZ=America/Los_Angeles`** for Jest and uses a **20-minute** job timeout to cover Metro export.
+On **GitHub**, pushes and pull requests to **`main`** run **`npm run validate:ci`** and the local Supabase job (see `.github/workflows/ci.yml`). CI sets **`TZ=America/Los_Angeles`** for Jest and uses a **20-minute** job timeout to cover Metro export.
 
 ## Configuration
 

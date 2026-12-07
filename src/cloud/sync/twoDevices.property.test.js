@@ -1,0 +1,309 @@
+/**
+ * @fileoverview Ship bar gate 1: two phones on one account. Each device loads its own copy of the
+ * storage and sync modules (`jest.isolateModules`), so its AsyncStorage, SQLite database, caches,
+ * outbox and sync link are its own. Both talk to one in-memory Supabase. fast-check generates the
+ * command sequences and shrinks any failure to the shortest one it can find.
+ *
+ * Timers are fake, so the bridge's debounced sync and the engine's retries never run on their own:
+ * a device syncs only when a command says so. The clock moves 1 s before every command, so no two
+ * writes share a time.
+ */
+const fc = require('fast-check');
+
+/** The phone whose modules are loading, so each phone's client names it in the request log. */
+let mockLoadingPhone = null;
+jest.mock('../supabase/client', () => {
+    const phone = mockLoadingPhone;
+    return { isSupabaseConfigured: () => true, getSupabaseClient: () => mockCloud.clientFor(phone) };
+});
+jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
+jest.mock('../supabase/sessionStorage', () => ({
+    hasPersistedAuthSession: async () => true,
+    readPersistedAuthUserId: async () => 'user-1',
+}));
+
+const mockCloud = require('./testing/fakePostgrest').createFakePostgrest();
+
+const USER = { id: 'user-1' };
+const SESSION = { user: USER, access_token: 't' };
+const DATES = ['2026-03-01', '2026-03-02', '2026-03-03'];
+const GRADES = ['A', 'B', 'C', 'D', 'F'];
+const NOTES = ['', 'slept well', 'long day'];
+const START = new Date(2026, 2, 4, 9, 0, 0).getTime();
+
+let clock = START;
+function tick() {
+    clock += 1000;
+    jest.setSystemTime(clock);
+    return clock;
+}
+
+/** The bridge's enqueue chain is promises only, so one macrotask turn lets it finish. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** One phone: its own module registry, database and storage, signed in to the shared account. */
+function createDevice(name, { notesOn }) {
+    let device;
+    mockLoadingPhone = name;
+    jest.isolateModules(() => {
+        const database = require('../../data/persistence/sqlite/database');
+        const { createInMemoryKairoDatabase } = require('../../data/persistence/sqlite/testInMemoryDatabase');
+        database.__setKairoSqliteDatabaseForTests(createInMemoryKairoDatabase());
+        const engine = require('./syncEngine');
+        const { kairoCloudPullApplier } = require('../../data/sync/cloudPullApplier');
+        engine.registerCloudPullApplier({ ...kairoCloudPullApplier, journalNotesEnabled: async () => notesOn });
+        require('../auth/authSessionCache').setCachedAuthSession(SESSION);
+        device = {
+            name,
+            mood: require('../../data/storage/moodStorage'),
+            outbox: require('./syncOutbox'),
+            bridge: require('../../data/sync/syncBridge'),
+            engine,
+        };
+    });
+    mockLoadingPhone = null;
+    return device;
+}
+
+function createPhones({ notesOn = true } = {}) {
+    return { A: createDevice('A', { notesOn }), B: createDevice('B', { notesOn }) };
+}
+
+async function sync(device) {
+    tick();
+    await device.engine.runSyncCycle(SESSION);
+    await settle();
+}
+
+/** Enough rounds for every write to reach the other phone if sync is correct. */
+async function syncUntilQuiet(phones) {
+    for (const name of ['A', 'B', 'A', 'B'])
+        await sync(phones[name]);
+}
+
+async function save(device, date, mood, note) {
+    const at = tick();
+    await device.mood.upsertEntry({ date, mood, note });
+    await settle();
+    return at;
+}
+
+/** Grade and note by day, as a person would see them on that phone. */
+async function phoneView(device) {
+    const view = {};
+    for (const [date, entry] of Object.entries(await device.mood.getAllEntries()))
+        view[date] = { mood: entry.mood, note: entry.note ?? '' };
+    return view;
+}
+
+function cloudView() {
+    const view = {};
+    for (const row of mockCloud.tables.mood_entries ?? []) {
+        if (row.user_id === USER.id && !row.deleted_at)
+            view[row.date] = { mood: row.mood, note: row.note ?? '' };
+    }
+    return view;
+}
+
+const gradesOnly = (view) => Object.fromEntries(Object.entries(view).map(([date, e]) => [date, e.mood]));
+
+function teardown(phones) {
+    for (const device of Object.values(phones)) {
+        device.bridge.resetSyncBridgeForTests();
+        device.engine.resetSyncEngineForTests();
+    }
+    jest.clearAllTimers();
+    mockCloud.reset();
+}
+
+let phones;
+
+beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    clock = START;
+    jest.setSystemTime(clock);
+    mockCloud.reset();
+});
+
+afterEach(() => {
+    if (phones)
+        teardown(phones);
+    phones = null;
+    jest.useRealTimers();
+});
+
+describe('two phones, one account', () => {
+    it('each phone keeps its own storage, and a saved day reaches the other phone through the cloud', async () => {
+        phones = createPhones();
+        await save(phones.A, '2026-03-01', 'B', 'slept well');
+        expect(await phones.B.mood.getEntry('2026-03-01')).toBeNull();
+        expect(await phones.A.outbox.peekOutbox()).toHaveLength(1);
+        expect(await phones.B.outbox.peekOutbox()).toHaveLength(0);
+
+        await syncUntilQuiet(phones);
+        expect(await phoneView(phones.B)).toEqual({ '2026-03-01': { mood: 'B', note: 'slept well' } });
+        expect(cloudView()).toEqual(await phoneView(phones.A));
+    });
+
+    it('two phones that change the same day offline end up agreeing on the later change', async () => {
+        phones = createPhones();
+        await save(phones.A, '2026-03-01', 'C', 'long day');
+        await save(phones.B, '2026-03-01', 'A', 'slept well');
+        await sync(phones.B);
+        await sync(phones.A);
+        await syncUntilQuiet(phones);
+
+        const later = { '2026-03-01': { mood: 'A', note: 'slept well' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: later, B: later, cloud: later });
+    });
+
+    // Row 43, open: A pulled before B's later change reached the cloud, so A's upload of its older
+    // change goes through and replaces it. Neither phone has anything queued after that, so A and
+    // the cloud keep the older change and B keeps the later one for good. Push decides staleness at
+    // pull time; only the server can decide it atomically at write time.
+    it.failing('row 43: an upload that lands after the other phone synced a later change of the same day leaves both with the later one', async () => {
+        phones = createPhones();
+        await save(phones.A, '2026-03-01', 'C', 'long day');
+        await save(phones.B, '2026-03-01', 'A', 'slept well');
+        let releaseA;
+        const bSynced = new Promise((resolve) => (releaseA = resolve));
+        // A has pulled, and its upload of the older change waits until B's sync is done.
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'mood_entries')
+                await bSynced;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await sync(phones.B);
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await syncUntilQuiet(phones);
+
+        const later = { '2026-03-01': { mood: 'A', note: 'slept well' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: later, B: later, cloud: later });
+    });
+});
+
+const device = fc.constantFrom('A', 'B');
+const date = fc.constantFrom(...DATES);
+const mood = fc.constantFrom(...GRADES);
+const note = fc.constantFrom(...NOTES);
+/**
+ * What a person does: save a day, delete a day they can see, bring a phone online, or save on a
+ * phone while it syncs. That last one runs under fast-check's scheduler, which picks where the save
+ * lands among the sync's cloud requests.
+ */
+const command = fc.oneof(
+    fc.record({ type: fc.constant('save'), device, date, mood, note }),
+    fc.record({ type: fc.constant('delete'), device, date }),
+    fc.record({ type: fc.constant('sync'), device }),
+    fc.record({ type: fc.constant('saveWhileSyncing'), device, date, mood, note }),
+);
+
+/** Runs `work` with every cloud request handed to the scheduler, which decides their order. */
+async function scheduled(s, work) {
+    mockCloud.setRequestGate((r) => s.schedule(Promise.resolve(r), `${r.from} ${r.op} ${r.table}`));
+    try {
+        return await s.waitFor(work());
+    }
+    finally {
+        mockCloud.setRequestGate(null);
+    }
+}
+
+/** Runs the commands in order and returns the writes that happened, each with its time. */
+async function runCommands(commands, s) {
+    const writes = [];
+    for (const c of commands) {
+        const phone = phones[c.device];
+        if (c.type === 'sync') {
+            await sync(phone);
+        }
+        else if (c.type === 'saveWhileSyncing') {
+            const at = tick();
+            await scheduled(s, () => Promise.all([
+                phone.engine.runSyncCycle(SESSION),
+                s.schedule(Promise.resolve(), `${c.device} saves ${c.date}`)
+                    .then(() => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note })),
+            ]));
+            await settle();
+            writes.push({ ...c, type: 'save', at });
+            // Rows 8 and 39: the save is the newest write anywhere, so the phone must still show it.
+            expect(await phone.mood.getEntry(c.date)).toMatchObject({ mood: c.mood, note: c.note });
+        }
+        else if (c.type === 'save') {
+            writes.push({ ...c, at: await save(phone, c.date, c.mood, c.note) });
+        }
+        else if (await phone.mood.getEntry(c.date)) {
+            const at = tick();
+            await phone.mood.deleteEntry(c.date);
+            await settle();
+            writes.push({ ...c, at });
+        }
+    }
+    return writes;
+}
+
+/** Each day as its last write left it: a saved grade and note, or nothing after a delete. */
+function lastWriteWins(writes) {
+    const last = {};
+    for (const w of writes)
+        last[w.date] = w;
+    const view = {};
+    for (const [day, w] of Object.entries(last)) {
+        if (w.type === 'save')
+            view[day] = { mood: w.mood, note: w.note };
+    }
+    return view;
+}
+
+/** One fresh pair of phones and an empty cloud per generated run. */
+function property(notesOn, check) {
+    return fc.asyncProperty(fc.array(command, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+        clock = START;
+        jest.setSystemTime(clock);
+        phones = createPhones({ notesOn });
+        try {
+            const writes = await runCommands(commands, s);
+            await syncUntilQuiet(phones);
+            await check(lastWriteWins(writes));
+            expect(await phones.A.outbox.peekOutbox()).toEqual([]);
+            expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+        }
+        finally {
+            teardown(phones);
+            phones = null;
+        }
+    });
+}
+
+describe('two phones, one account: properties', () => {
+    beforeAll(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => { });
+    });
+    afterAll(() => {
+        console.log.mockRestore();
+    });
+
+    it('with notes syncing, every day ends as its last change left it, on both phones and in the cloud', async () => {
+        await fc.assert(property(true, async (expected) => {
+            expect(await phoneView(phones.A)).toEqual(expected);
+            expect(await phoneView(phones.B)).toEqual(expected);
+            expect(cloudView()).toEqual(expected);
+        }), { numRuns: 150 });
+    });
+
+    it('with notes not syncing, grades still converge and no note reaches the cloud', async () => {
+        await fc.assert(property(false, async (expected) => {
+            const grades = gradesOnly(expected);
+            expect(gradesOnly(await phoneView(phones.A))).toEqual(grades);
+            expect(gradesOnly(await phoneView(phones.B))).toEqual(grades);
+            expect(gradesOnly(cloudView())).toEqual(grades);
+            expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note)).toEqual([]);
+        }), { numRuns: 150 });
+    });
+});
