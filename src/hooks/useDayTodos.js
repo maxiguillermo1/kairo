@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { createSerialEnqueue, afterCurrentWork } from '../utils';
+import { useReloadAfterPull } from './useReloadAfterPull';
 import { addDayTodo, clearCompletedDayTodos, deleteDayTodo, getDayTodosForDate, getTasksCacheGeneration, peekDayTodosFromSessionCache, reorderOpenDayTodos, setDayTodoDone, setDayTodoReminder, } from '../storage';
 function dayTodosSame(a, b) {
     if (a.length !== b.length)
@@ -80,6 +81,8 @@ export function useDayTodos(date) {
             }
         });
     }, []);
+    // Row 67: a pull that lands while the list is open shows without leaving it.
+    useReloadAfterPull(reload);
     useEffect(() => {
         if (!isFocused)
             return;

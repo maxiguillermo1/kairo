@@ -10,6 +10,7 @@ import { catalogHabitsForTodayStrip, shouldRenderTodayHabitStrip, afterCurrentWo
 import { useAppTheme } from '../theme';
 import { haptics } from '../system/haptics';
 import { logger } from '../security';
+import { useReloadAfterPull } from './useReloadAfterPull';
 function habitIdSetsEqual(a, b) {
     if (a.size !== b.size)
         return false;
@@ -111,6 +112,11 @@ export function useTodayHabitStripModel(date) {
             logger.warn('today.habits.load.failed', { date, error: e });
         }
     }, [date]);
+    // Row 67: a pull that lands while Today is open shows without leaving it.
+    useReloadAfterPull(useCallback(() => {
+        void loadTracked();
+        return reloadSelections();
+    }, [loadTracked, reloadSelections]));
     useEffect(() => {
         if (!isFocused)
             return;

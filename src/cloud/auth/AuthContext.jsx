@@ -4,6 +4,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
  * @module cloud/auth/AuthContext
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { logger } from '../../lib/security/logger';
 import { isSupabaseConfigured } from '../supabase/client';
 import { deleteCloudAccount, onAuthStateChange, signInWithApple, signInWithEmail, signInWithGoogle, signOut, signUpWithEmail, } from './authService';
@@ -114,6 +115,27 @@ export function AuthProvider({ children }) {
         localOnlyModeRef.current = localOnlyMode;
     }, [localOnlyMode]);
     useEffect(() => subscribeSyncLink(setSyncLinkState), []);
+    // Row 67: the other phone's changes arrive when the person comes back to Kairo, not only at launch
+    // or after a change here. iOS also passes through `inactive` for Control Center and the app
+    // switcher, so only a return from the background counts. runSyncCycle checks the link.
+    useEffect(() => {
+        if (!cloudEnabled)
+            return undefined;
+        let wasInBackground = false;
+        const subscription = AppState.addEventListener('change', (next) => {
+            if (next === 'background') {
+                wasInBackground = true;
+                return;
+            }
+            if (next !== 'active' || !wasInBackground)
+                return;
+            wasInBackground = false;
+            const session = sessionRef.current;
+            if (session && !localOnlyModeRef.current)
+                void runSyncCycle(session);
+        });
+        return () => subscription.remove();
+    }, [cloudEnabled]);
     useEffect(() => {
         if (!cloudEnabled)
             return;

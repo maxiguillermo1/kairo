@@ -13,6 +13,7 @@ import { clearOutbox } from './syncOutbox';
 import { setSyncStatus } from './syncStatusStore';
 import { peekSyncLink } from './syncLink';
 import { registerJournalNotePolicy } from './notePolicy';
+import { notifyPullApplied } from './pullApplied';
 let syncInFlight = null;
 let retryTimer = null;
 let applier = null;
@@ -51,6 +52,7 @@ export async function runSyncCycle(session) {
         try {
             await requeueLocalMoodsOnce(applier);
             await pullCloudDataToLocal(session.user, applier);
+            notifyPullApplied();
             const { remaining } = await pushOutboxToCloud(session.user);
             if (remaining > 0) {
                 setSyncStatus('offline', 'Some changes will sync when connection improves.');
@@ -84,6 +86,7 @@ export async function runInitialCloudRestore(user) {
     setSyncStatus('syncing');
     try {
         await pullCloudDataToLocal(user, applier);
+        notifyPullApplied();
         await pushOutboxToCloud(user);
     }
     catch (e) {

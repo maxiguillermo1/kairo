@@ -6,6 +6,7 @@ import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { getHabitSelectionsForDate, getTrackedHabitIds, setHabitChecked, setHabitsEnabled, setTrackedHabitIdsForSync } from '@/storage';
 import { AppThemeProvider } from '@/theme';
+import { notifyPullApplied } from '../../../cloud/sync/pullApplied';
 import HabitsScreen from './HabitsScreen';
 
 const DAY = '2026-12-07';
@@ -43,6 +44,17 @@ describe('HabitsScreen', () => {
         expect(await getHabitSelectionsForDate(DAY)).toContain('workout');
     });
 
+    // Row 67: the screen loads on focus. A pull that lands while it is open must show too.
+    it('shows a check-off a pull brought while the screen is open', async () => {
+        const screen = renderScreen();
+        const row = () => screen.getByLabelText(/^Workout done today/);
+        await waitFor(() => expect(row().props.accessibilityState.checked).toBe(false));
+        await setHabitChecked(DAY, 'workout', true);
+        await act(async () => {
+            notifyPullApplied();
+        });
+        await waitFor(() => expect(row().props.accessibilityState.checked).toBe(true));
+    });
     it('a switch turns one habit off and keeps a habit a sync turned on after the screen loaded', async () => {
         const screen = renderScreen();
         await waitFor(() => expect(screen.getByLabelText('Show Read Book on Today').props.value).toBe(false));

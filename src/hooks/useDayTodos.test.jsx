@@ -5,6 +5,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resetDayTodosStorageSessionStateForTests } from '../storage';
+import { notifyPullApplied } from '../cloud/sync/pullApplied';
 import { useDayTodos } from './useDayTodos';
 const mockUseIsFocused = jest.fn(() => true);
 jest.mock('@react-navigation/native', () => ({
@@ -21,6 +22,17 @@ describe('useDayTodos', () => {
         const { result } = renderHook(() => useDayTodos(day));
         await waitFor(() => expect(result.current.loaded).toBe(true));
         expect(result.current.items).toEqual([]);
+    });
+    // Row 67: the list loads on focus. A pull that lands while it is open must show too.
+    it('shows a reminder a pull brought while the list is open', async () => {
+        const { result } = renderHook(() => useDayTodos(day));
+        await waitFor(() => expect(result.current.loaded).toBe(true));
+        const { addTaskForDate } = require('../data/storage/tasksStorage');
+        await addTaskForDate(day, 'From the other phone');
+        await act(async () => {
+            notifyPullApplied();
+        });
+        await waitFor(() => expect(result.current.items.map((t) => t.title)).toEqual(['From the other phone']));
     });
     it('serializes parallel adds so both tasks persist', async () => {
         const { result } = renderHook(() => useDayTodos(day));

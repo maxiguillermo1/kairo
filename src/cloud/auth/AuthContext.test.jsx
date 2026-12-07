@@ -4,7 +4,7 @@
  * Storage, outbox and link are real; auth, network sync and the sign-in restore are stubbed.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import { AuthProvider, useAuth } from './AuthContext';
 import * as mood from '../../data/storage/moodStorage';
@@ -104,6 +104,51 @@ describe('first launch after the link shipped', () => {
         await emit('INITIAL_SESSION', null);
         expect(link.peekSyncLink()).toEqual({ state: 'linked', userId: 'user-a' });
         expect(ctx.syncLink.state).toBe('linked');
+    });
+});
+
+// Row 67: a sync ran only at launch, after a change here, or from Account's Sync button, so the
+// other phone's changes waited while Kairo sat in the background.
+describe('row 67: back from the background', () => {
+    // React Native's Jest setup makes addEventListener a mock, so a spy would share it and its restore
+    // would wipe it for later tests. Swap the function and put the original back.
+    let appStateListeners = [];
+    const original = AppState.addEventListener;
+    beforeEach(() => {
+        appStateListeners = [];
+        AppState.addEventListener = (type, listener) => {
+            if (type === 'change')
+                appStateListeners.push(listener);
+            return { remove: () => { appStateListeners = appStateListeners.filter((l) => l !== listener); } };
+        };
+    });
+    afterEach(() => {
+        AppState.addEventListener = original;
+    });
+    const appStates = async (...states) => {
+        for (const state of states)
+            await act(async () => { appStateListeners.forEach((listener) => listener(state)); });
+        await settle();
+    };
+
+    it('syncs when the app returns from the background, and not on a pass through inactive', async () => {
+        await mount();
+        await emit('INITIAL_SESSION', A);
+        engine.runSyncCycle.mockClear();
+        await appStates('inactive', 'active');
+        expect(engine.runSyncCycle).not.toHaveBeenCalled();
+        await appStates('background', 'active');
+        expect(engine.runSyncCycle.mock.calls).toEqual([[A]]);
+        await appStates('background', 'inactive', 'active');
+        expect(engine.runSyncCycle).toHaveBeenCalledTimes(2);
+    });
+
+    it('does nothing while signed out', async () => {
+        await mount();
+        await emit('INITIAL_SESSION', null);
+        engine.runSyncCycle.mockClear();
+        await appStates('background', 'active');
+        expect(engine.runSyncCycle).not.toHaveBeenCalled();
     });
 });
 

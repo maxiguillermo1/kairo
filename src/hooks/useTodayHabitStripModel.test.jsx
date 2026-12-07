@@ -11,6 +11,7 @@ import * as settingsStorage from '../data/storage/settingsStorage';
 import * as storage from '../storage';
 import { AppThemeProvider } from '../theme';
 import { resetPersistenceBootstrapForTests } from '../data/persistence/bootstrap';
+import { notifyPullApplied } from '../cloud/sync/pullApplied';
 import { useTodayHabitStripModel } from './useTodayHabitStripModel';
 const mockUseIsFocused = jest.fn(() => true);
 jest.mock('@react-navigation/native', () => ({
@@ -51,6 +52,18 @@ describe('useTodayHabitStripModel', () => {
         });
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
+    });
+    // Row 67: the strip loads on focus. A pull that lands while Today is open must show too.
+    it('shows a check-off a pull brought while Today is open', async () => {
+        const { result } = renderHook(() => useTodayHabitStripModel(day), { wrapper: TestWrapper });
+        await act(async () => {
+            await waitFor(() => expect(result.current.trackedReady).toBe(true));
+        });
+        await habitSelections.setHabitChecked(day, 'workout', true);
+        await act(async () => {
+            notifyPullApplied();
+        });
+        await waitFor(() => expect(result.current.selected.has('workout')).toBe(true));
     });
     // Row 66: the strip doesn't hear about a pull. A tap must do what the person saw, not flip what
     // the phone holds, or another phone's check-off is undone and the tap seems to bounce back.

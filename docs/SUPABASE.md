@@ -99,7 +99,7 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 
 ### Read path / recovery
 
-1. App launch or sign-in → `pullCloudDataToLocal` reads every row of each table and merges cloud into local cache. Reads go through `src/cloud/sync/cloudRead.js`, which pages past the project's API row cap (Max rows, 1,000 by default), so that setting can stay at its default.
+1. App launch, sign-in, a return from the background, a change on this phone, or Account's Sync button → `pullCloudDataToLocal` reads the rows changed since the last pull and merges cloud into local cache. Open screens then reload what they show (`useReloadAfterPull`, audit row 67). Reads go through `src/cloud/sync/cloudRead.js`, which pages past the project's API row cap (Max rows, 1,000 by default), so that setting can stay at its default.
 2. **Conflict policy:** per mood row, higher `updated_at_ms` wins. Deletes count: a delete still queued on this device keeps an older cloud row from coming back, and a cloud tombstone (`deleted_at`) newer than the local entry removes it.
 3. Reinstall / new device → sign in → full cloud restore.
 4. First sign-in on device with existing local data → full local snapshot enqueued, then merge + push.

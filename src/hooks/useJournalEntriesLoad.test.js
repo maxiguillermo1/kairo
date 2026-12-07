@@ -1,7 +1,8 @@
 /**
  * @module hooks/useJournalEntriesLoad.test
  */
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { notifyPullApplied } from '../cloud/sync/pullApplied';
 import { useJournalEntriesLoad } from './useJournalEntriesLoad';
 const mockSnapshot = jest.fn();
 const mockPeek = jest.fn();
@@ -44,6 +45,18 @@ describe('useJournalEntriesLoad', () => {
         mockSnapshot.mockClear();
         await result.current.reload();
         expect(mockSnapshot).not.toHaveBeenCalled();
+    });
+    // Row 67: Journal loads on focus. A pull that lands while it is open must show too.
+    it('shows what a pull brought while Journal is open', async () => {
+        const { result } = renderHook(() => useJournalEntriesLoad());
+        await waitFor(() => expect(result.current.journalLoadCompleted).toBe(true));
+        const pulled = [{ date: '2026-07-24', mood: 'A', note: '', createdAt: 1, updatedAt: 2 }];
+        mockStorageState.entriesEpoch = 2;
+        mockSnapshot.mockResolvedValue(pulled);
+        await act(async () => {
+            notifyPullApplied();
+        });
+        await waitFor(() => expect(result.current.entriesDesc).toEqual(pulled));
     });
     it('hydrates synchronously from session peek on focus (no spinner wait)', async () => {
         const peeked = [{ date: '2026-07-24', mood: 'A', note: '', createdAt: 1, updatedAt: 1 }];

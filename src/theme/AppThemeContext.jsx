@@ -4,6 +4,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
  * @module theme/AppThemeContext
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useReloadAfterPull } from '../hooks/useReloadAfterPull';
 import { AccessibilityInfo, Appearance, Platform, useColorScheme, useWindowDimensions, } from 'react-native';
 import { installAccessibilityObservers, getReduceMotionEnabled } from '../system/accessibility';
 import { glassDark, glassLight, systemDark, systemLight } from './systemPalettes';
@@ -45,23 +46,29 @@ export function AppThemeProvider({ children }) {
         'todo',
     ]);
     const settingsMutationEpochRef = useRef(0);
-    useEffect(() => {
-        let cancelled = false;
+    const mountedRef = useRef(true);
+    /** Reads the stored settings, unless a change made here since would be overwritten by an older read. */
+    const loadSettings = useCallback(async () => {
         const epochAtStart = settingsMutationEpochRef.current;
-        void getSettings().then((st) => {
-            if (cancelled || settingsMutationEpochRef.current !== epochAtStart)
-                return;
-            setAppearancePreferenceState(st.appearance);
-            setMoodGradeColorStyleState(st.moodGradeColorStyle);
-            setHabitsEnabledState(st.habitsEnabled);
-            setTodayGoalsEnabledState(st.todayGoalsEnabled);
-            setTodayTodoEnabledState(st.todayTodoEnabled);
-            setTodayExtensionsOrderState(st.todayExtensionsOrder);
-        });
-        return () => {
-            cancelled = true;
-        };
+        const st = await getSettings();
+        if (!mountedRef.current || settingsMutationEpochRef.current !== epochAtStart)
+            return;
+        setAppearancePreferenceState(st.appearance);
+        setMoodGradeColorStyleState(st.moodGradeColorStyle);
+        setHabitsEnabledState(st.habitsEnabled);
+        setTodayGoalsEnabledState(st.todayGoalsEnabled);
+        setTodayTodoEnabledState(st.todayTodoEnabled);
+        setTodayExtensionsOrderState(st.todayExtensionsOrder);
     }, []);
+    useEffect(() => {
+        mountedRef.current = true;
+        void loadSettings();
+        return () => {
+            mountedRef.current = false;
+        };
+    }, [loadSettings]);
+    // Row 67: a shared setting changed on the other phone applies when the pull lands, not at the next launch.
+    useReloadAfterPull(loadSettings);
     const bumpSettingsMutationEpoch = useCallback(() => {
         settingsMutationEpochRef.current += 1;
         return settingsMutationEpochRef.current;

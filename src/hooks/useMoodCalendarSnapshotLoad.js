@@ -8,6 +8,7 @@ import { fetchMoodCalendarSnapshot, getMoodCalendarSnapshotEpoch, peekMoodCalend
 import { applyMoodCalendarSnapshot, didLocalTodayChangeAcrossBlur, isLatestRequest, nextRequestId, afterCurrentWork } from '../utils';
 import { logger } from '../security';
 import { perfProbe } from '../perf';
+import { useReloadAfterPull } from './useReloadAfterPull';
 function hydrateFromSessionPeek(setEntriesByMonthKey, setCalendarMoodStyle, entriesRevisionRef, onMutated) {
     const peeked = peekMoodCalendarSnapshotFromWarmCache();
     if (!peeked)
@@ -89,6 +90,8 @@ export function useMoodCalendarSnapshotLoad({ screen, loadPerfEvent, loadPerfSou
             perfProbe.setCulpritPhase(null);
         lastSnapshotEpochRef.current = getMoodCalendarSnapshotEpoch();
     }, [isFocusedRef, loadPerfEvent, loadPerfSource, screen]);
+    // Row 67: a pull that lands while the calendar is open shows without leaving it.
+    useReloadAfterPull(useCallback(() => (isFocusedRef.current ? reload() : undefined), [isFocusedRef, reload]));
     useFocusEffect(useCallback(() => {
         if (perfProbe.enabled)
             perfProbe.setCulpritPhase(`${screen}.focus`);

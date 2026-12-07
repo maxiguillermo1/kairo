@@ -9,6 +9,21 @@ describe('tasksStorage foundation', () => {
         const mod = require('@react-native-async-storage/async-storage');
         await (mod?.default ?? mod).clear();
     });
+    // Row 67: screens compare this generation to decide whether to reload a day's reminders. A day's
+    // reminders live in their own record, so a change there, from this phone or a sync, must move it.
+    it("a day's reminders changed here or by a sync move the generation screens compare", async () => {
+        const tasks = require('./tasksStorage');
+        const at = () => tasks.getTasksCacheGeneration();
+        let generation = at();
+        const [added] = await tasks.addTaskForDate('2026-09-02', 'Call the bank');
+        expect(at()).toBeGreaterThan(generation);
+        generation = at();
+        await tasks.mergeTaskDayForSync('2026-09-02', async (current) => [...current, { ...added, id: 'from-the-other-phone', title: 'Water the plants', sortIndex: 1 }]);
+        expect(at()).toBeGreaterThan(generation);
+        generation = at();
+        await tasks.replaceTaskDayShardForSync('2026-09-03', [{ ...added, id: 'restored', title: 'Pack for the trip' }]);
+        expect(at()).toBeGreaterThan(generation);
+    });
     it('migrates legacy day todos once and preserves day API behavior', async () => {
         const mod = require('@react-native-async-storage/async-storage');
         const AsyncStorage = mod?.default ?? mod;

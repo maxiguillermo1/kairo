@@ -131,6 +131,8 @@ async function persistDayShardData(date, items) {
     const safeItems = sortDayItems(items).slice(0, DAY_TODO_MAX_ITEMS_PER_DAY).map(cloneDayItem);
     await storage.setItem(`${DAY_SHARD_PREFIX}${date}`, JSON.stringify(safeItems));
     dayShardCache.set(date, safeItems);
+    // A day's reminders changed, here or by a sync: screens that compare the generation reload (row 67).
+    cacheGeneration += 1;
 }
 /** The reminders a write added, changed or deleted, each `{ itemId, date, item, deleted, at }`. */
 function reminderChanges(date, before, after, at) {

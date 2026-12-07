@@ -11,6 +11,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScreenHeader, HabitListRow, HabitListRowSeparator } from '@/components';
 import { HABIT_CATALOG, HABIT_IDS, afterCurrentWork } from '@/utils';
 import { useTodayKey } from '@/hooks/useTodayKey';
+import { useReloadAfterPull } from '@/hooks/useReloadAfterPull';
 import { getHabitSelectionsForDate, getHabitMarkedDayCounts, getHabitSelectionsCacheGeneration, setHabitChecked, getTrackedHabitIds, getHabitTrackingCacheGeneration, setHabitTracked, } from '@/storage';
 import { borderRadius, spacing, typography, useAppTheme } from '@/theme';
 import { Touchable } from '@/ui/Touchable';
@@ -94,6 +95,13 @@ export default function HabitsScreen() {
             logger.warn('habits.screen.tracked.load.failed', { error: e });
         }
     }, []);
+    // Row 67: a pull that lands while the screen is open shows without leaving it.
+    useReloadAfterPull(useCallback(() => {
+        if (!focusedRef.current)
+            return undefined;
+        void reloadTracked();
+        return reloadSelections();
+    }, [reloadSelections, reloadTracked]));
     useFocusEffect(useCallback(() => {
         focusedRef.current = true;
         const task = afterCurrentWork(() => {

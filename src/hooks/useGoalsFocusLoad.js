@@ -8,6 +8,7 @@ import { getGoals, getGoalsCacheGeneration, peekGoalsFromSessionCache } from '..
 import { goalsDisplaySame, sortGoalsForDisplay, afterCurrentWork } from '../utils';
 import { logger } from '../security';
 import { perfProbe } from '../perf';
+import { useReloadAfterPull } from './useReloadAfterPull';
 export function useGoalsFocusLoad(screen = 'GoalsScreen') {
     const [goals, setGoals] = useState(() => {
         const peeked = peekGoalsFromSessionCache();
@@ -31,6 +32,8 @@ export function useGoalsFocusLoad(screen = 'GoalsScreen') {
             logger.warn('goals.screen.load.failed', { error });
         }
     }, []);
+    // Row 67: a pull that lands while the list is open shows without leaving it.
+    useReloadAfterPull(reload);
     useFocusEffect(useCallback(() => {
         if (perfProbe.enabled)
             didFlushPerfReportRef.current = false;

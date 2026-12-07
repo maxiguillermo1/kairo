@@ -6,6 +6,7 @@ import { getSyncStatus } from './syncStatusStore';
 import { restoreAuthSession } from '../auth/authService';
 import { pullCloudDataToLocal } from './cloudPull';
 import { pushOutboxToCloud } from './cloudPush';
+import { subscribePullApplied } from './pullApplied';
 jest.mock('../supabase/client', () => ({
     isSupabaseConfigured: () => true,
 }));
@@ -42,6 +43,21 @@ describe('syncEngine', () => {
         jest.runOnlyPendingTimers();
         jest.useRealTimers();
         jest.useFakeTimers();
+    });
+    // Row 67: an open screen reloads when told a pull landed, so it shows the other phone's changes.
+    it('tells open screens once its pull has landed, before the upload, and not after a failed pull', async () => {
+        const order = [];
+        const unsubscribe = subscribePullApplied(() => order.push('screens'));
+        pullCloudDataToLocal.mockImplementationOnce(async () => { order.push('pull'); });
+        pushOutboxToCloud.mockImplementationOnce(async () => { order.push('push'); return { remaining: 0 }; });
+        await runSyncCycle({ user: { id: 'user-1' } });
+        expect(order).toEqual(['pull', 'screens', 'push']);
+        pullCloudDataToLocal.mockRejectedValueOnce(new Error('offline'));
+        await runSyncCycle({ user: { id: 'user-1' } });
+        expect(order).toEqual(['pull', 'screens', 'push']);
+        await runInitialCloudRestore({ id: 'user-1' });
+        expect(order).toEqual(['pull', 'screens', 'push', 'screens']);
+        unsubscribe();
     });
     it('schedules retry with restored session after partial push', async () => {
         await runSyncCycle({ user: { id: 'user-1' } });

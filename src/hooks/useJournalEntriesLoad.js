@@ -8,6 +8,7 @@ import { getJournalEntriesSortedDescSnapshot, getEntriesSessionEpoch, peekJourna
 import { entriesSameForJournal, isLatestRequest, nextRequestId, afterCurrentWork } from '../utils';
 import { logger } from '../security';
 import { perfProbe } from '../perf';
+import { useReloadAfterPull } from './useReloadAfterPull';
 function hydrateFromSessionPeek(setEntriesDesc, setJournalLoadCompleted) {
     const peeked = peekJournalEntriesSortedDescFromSessionCache();
     if (peeked === undefined)
@@ -60,6 +61,8 @@ export function useJournalEntriesLoad(screen = 'JournalScreen') {
             }
         }
     }, []);
+    // Row 67: a pull that lands while Journal is open shows without leaving it.
+    useReloadAfterPull(useCallback(() => (focusedRef.current ? reload() : undefined), [reload]));
     useFocusEffect(useCallback(() => {
         focusedRef.current = true;
         if (perfProbe.enabled)

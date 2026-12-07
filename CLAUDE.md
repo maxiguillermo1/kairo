@@ -86,6 +86,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - Changes to date math, persistence, recurrence or calendar navigation ship with tests.
 - Deferred loads run through `afterCurrentWork` (`src/utils`): the next `setImmediate`, which does not wait for animations or touches, as `InteractionManager` didn't on React Native 0.81. Don't rely on it to protect transitions. To run work after layout, use `afterNextFrame`. Add no synchronous work to calendar or journal scroll handlers.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
+- A screen that loads on focus also reloads when a sync pull lands, with `useReloadAfterPull` (row 67). Its reload compares a cache generation first, a heavy one checks focus, and an editor reloads only while the person hasn't touched it.
 - The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.
 - No new network calls without a privacy review. No raw journal upload without explicit opt-in (`docs/AGENTS.md`). Mood entry notes upload only while the user has turned on Account → Sync journal notes (`syncJournalNotes`, off by default, one choice for the account; turning it off removes notes from the cloud; `src/cloud/sync/notePolicy.js`, `docs/DECISIONS.md` § 20). Goal progress notes and reminder titles still sync. Don't widen what sync uploads without a product decision.
 

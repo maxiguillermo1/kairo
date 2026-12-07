@@ -1,7 +1,8 @@
 /**
  * @module hooks/useMoodCalendarSnapshotLoad.test
  */
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { notifyPullApplied } from '../cloud/sync/pullApplied';
 import { useMoodCalendarSnapshotLoad } from './useMoodCalendarSnapshotLoad';
 const mockFetch = jest.fn();
 const mockPeek = jest.fn();
@@ -54,6 +55,21 @@ describe('useMoodCalendarSnapshotLoad', () => {
             expect(result.current.entriesByMonthKey).toEqual({ '2026-05': {} });
         });
         expect(result.current.calendarMoodStyle).toBe('fill');
+    });
+    // Row 67: the calendar loads on focus. A pull that lands while it is open must show too.
+    it('shows what a pull brought while the calendar is open', async () => {
+        const { result } = renderHook(() => useMoodCalendarSnapshotLoad({
+            screen: 'TestCalendar',
+            loadPerfEvent: 'calendar.loadData',
+            todayKey: '2026-05-19',
+        }));
+        await waitFor(() => expect(result.current.entriesByMonthKey).toEqual({ '2026-05': {} }));
+        mockEpoch.mockReturnValue({ entries: 2, settings: 1 });
+        mockFetch.mockResolvedValue({ byMonthKey: { '2026-05': { '2026-05-18': { mood: 'A' } } }, calendarMoodStyle: 'fill' });
+        await act(async () => {
+            notifyPullApplied();
+        });
+        await waitFor(() => expect(result.current.entriesByMonthKey).toEqual({ '2026-05': { '2026-05-18': { mood: 'A' } } }));
     });
     it('hydrates synchronously from session peek on focus', async () => {
         mockPeek.mockReturnValue({
