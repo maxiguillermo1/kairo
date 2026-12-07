@@ -9,6 +9,10 @@ jest.mock('expo-sqlite', () => require('./src/data/persistence/sqlite/__mocks__/
 // Worklets 0.7 throws on import without its native part. Its Jest mock is the documented setup
 // (docs.swmansion.com/react-native-worklets/docs/guides/testing).
 jest.mock('react-native-worklets', () => require('react-native-worklets/lib/module/mock'));
+// SDK 56 makes expo/fetch the global fetch behind a lazy getter. Jest's module reset reads every
+// global after each file's tests finish, and the getter's first read then logs from a torn-down
+// environment, which fails the run. Reading it here, while the environment is live, resolves it.
+void globalThis.fetch;
 jest.mock('react-native-draggable-flatlist', () => {
     const React = require('react');
     const { ScrollView } = require('react-native');

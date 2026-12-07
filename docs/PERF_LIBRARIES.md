@@ -3,8 +3,8 @@
 This file is intentionally strict: **only** libraries with clear benefit, low risk, and **confirmed Expo Go compatibility** are considered for adoption.
 
 ### Current baseline assumptions
-- Expo SDK: **55** (`expo` ~55)
-- RN: **0.83**
+- Expo SDK: **56** (`expo` ~56)
+- RN: **0.85**
 - React: **19.2**
 - Navigation: **React Navigation v7**, `native-stack` already in use
 - List perf:

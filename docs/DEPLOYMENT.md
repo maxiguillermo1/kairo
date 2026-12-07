@@ -9,7 +9,7 @@ Deploy Kairo as a **standalone** iOS / Android app via **EAS Build**. Core journ
 | Requirement | Notes |
 |-------------|--------|
 | [Node.js](https://nodejs.org/) 22 | The version in `.nvmrc`, which CI uses |
-| Xcode 26 on a Mac | Builds Kairo Dev with `npm run run:ios`. Kairo doesn't run in Expo Go (`docs/DECISIONS.md` § 16) |
+| Xcode 26.4 or later on a Mac | Builds Kairo Dev with `npm run run:ios`. Kairo doesn't run in Expo Go (`docs/DECISIONS.md` § 16) |
 | [Expo account](https://expo.dev) | For EAS |
 | [EAS CLI](https://docs.expo.dev/build/setup/) | `npm install -g eas-cli` |
 | Apple Developer Program | For App Store / TestFlight (`com.maxiguillermo.kairo`) |
