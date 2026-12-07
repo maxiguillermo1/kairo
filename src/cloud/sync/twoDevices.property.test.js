@@ -57,6 +57,7 @@ function createDevice(name, { notesOn }) {
             name,
             mood: require('../../data/storage/moodStorage'),
             habits: require('../../data/storage/habitSelectionsStorage'),
+            goals: require('../../data/storage/goalsStorage'),
             outbox: require('./syncOutbox'),
             bridge: require('../../data/sync/syncBridge'),
             engine,
@@ -439,6 +440,152 @@ describe('two phones, one account: habit check-offs', () => {
                 expect(await phoneCheckOffs(phones.A)).toEqual(expected);
                 expect(await phoneCheckOffs(phones.B)).toEqual(expected);
                 expect(cloudCheckOffs()).toEqual(expected);
+                expect(await phones.A.outbox.peekOutbox()).toEqual([]);
+                expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+            }
+            finally {
+                teardown(phones);
+                phones = null;
+            }
+        }), { numRuns: 300 });
+    }, 120_000);
+});
+
+const GOAL_IDS = ['goal-run', 'goal-read'];
+const goalId = fc.constantFrom(...GOAL_IDS);
+/**
+ * Naming a goal, logging a day, deleting, and syncs. The first name of an id creates the goal; the app
+ * gives every new goal a fresh id, so an id is never created twice.
+ */
+const goalCommand = fc.oneof(
+    fc.record({ type: fc.constant('name'), device, goalId, title: fc.constantFrom('Run', 'Run 5k', 'Read') }),
+    fc.record({ type: fc.constant('log'), device, goalId, date, value: fc.constantFrom(1, 2, 3) }),
+    fc.record({ type: fc.constant('deleteGoal'), device, goalId }),
+    fc.record({ type: fc.constant('sync'), device }),
+    fc.record({ type: fc.constant('logWhileSyncing'), device, goalId, date, value: fc.constantFrom(1, 2, 3) }),
+    fc.record({ type: fc.constant('syncBoth') }),
+);
+
+async function nameGoal(phone, id, title, created) {
+    const existing = await phone.goals.getGoalById(id);
+    if (!existing && created.has(id))
+        return false;
+    created.add(id);
+    await phone.goals.upsertGoal(existing
+        ? { ...existing, title }
+        : { id, type: 'habit', title, progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+    return true;
+}
+
+/** What a phone shows: each goal's title and its logged value by day. */
+async function phoneGoals(phone) {
+    const out = {};
+    for (const goal of await phone.goals.getGoals())
+        out[goal.id] = { title: goal.title, days: Object.fromEntries(goal.history.map((h) => [h.date, h.value])) };
+    return out;
+}
+
+/**
+ * Each goal as its last change left it: any change after a delete brings it back, the title is the
+ * one the phone making the last change showed, and each day keeps its last logged value. A goal that
+ * was ever deleted is checked for its title only: which days come back with it depends on which ones
+ * reached the cloud before the delete.
+ */
+function expectedGoals(events) {
+    const out = {};
+    const last = {};
+    const days = {};
+    const deleted = new Set();
+    for (const e of events) {
+        last[e.goalId] = e;
+        if (e.type === 'log')
+            (days[e.goalId] ??= {})[e.date] = e.value;
+        if (e.type === 'deleteGoal')
+            deleted.add(e.goalId);
+    }
+    for (const [id, e] of Object.entries(last)) {
+        if (e.type !== 'deleteGoal')
+            out[id] = { title: e.title, days: deleted.has(id) ? expect.any(Object) : days[id] ?? {} };
+    }
+    return out;
+}
+
+async function runGoalCommands(commands, s) {
+    const events = [];
+    const created = new Set();
+    for (const c of commands) {
+        const phone = phones[c.device];
+        if (c.type === 'sync') {
+            await sync(phone);
+            continue;
+        }
+        if (c.type === 'syncBoth') {
+            tick();
+            await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
+            await settle();
+            continue;
+        }
+        const at = tick();
+        if (c.type === 'name') {
+            if (await nameGoal(phone, c.goalId, c.title, created))
+                events.push({ ...c, at });
+        }
+        else if (c.type === 'deleteGoal') {
+            if (!(await phone.goals.getGoalById(c.goalId)))
+                continue;
+            await phone.goals.deleteGoal(c.goalId);
+            events.push({ ...c, at });
+        }
+        else if (c.type === 'log') {
+            const goal = await phone.goals.getGoalById(c.goalId);
+            if (!goal)
+                continue;
+            await phone.goals.addGoalProgress(c.goalId, c.date, c.value);
+            events.push({ ...c, title: goal.title, at });
+        }
+        else {
+            let logged = null;
+            await scheduled(s, () => Promise.all([
+                phone.engine.runSyncCycle(SESSION),
+                s.schedule(Promise.resolve(), `${c.device} logs ${c.goalId} on ${c.date}`).then(async () => {
+                    const goal = await phone.goals.getGoalById(c.goalId);
+                    if (goal && (await phone.goals.addGoalProgress(c.goalId, c.date, c.value)))
+                        logged = goal.title;
+                }),
+            ]));
+            if (logged !== null) {
+                events.push({ ...c, type: 'log', title: logged, at });
+                // Row 39 for goals: the log is the newest change anywhere, so the phone must still show it.
+                expect((await phone.goals.getGoalById(c.goalId))?.history.find((h) => h.date === c.date)?.value).toBe(c.value);
+            }
+        }
+        await settle();
+    }
+    return events;
+}
+
+describe('two phones, one account: goals', () => {
+    beforeAll(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => { });
+    });
+    afterAll(() => {
+        console.log.mockRestore();
+    });
+
+    // Row 45, open: push uploads every goal and progress day with its time, and the phone that syncs
+    // last overwrites a later change made on the other phone. A deleted goal is hard-deleted, so a
+    // phone with an older copy uploads it back.
+    it.failing('row 45: every goal ends as its last change left it, on both phones', async () => {
+        await fc.assert(fc.asyncProperty(fc.array(goalCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+            clock = START;
+            jest.setSystemTime(clock);
+            phones = createPhones();
+            try {
+                const events = await runGoalCommands(commands, s);
+                await syncUntilQuiet(phones);
+                const expected = expectedGoals(events);
+                expect(await phoneGoals(phones.A)).toEqual(expected);
+                expect(await phoneGoals(phones.B)).toEqual(expected);
                 expect(await phones.A.outbox.peekOutbox()).toEqual([]);
                 expect(await phones.B.outbox.peekOutbox()).toEqual([]);
             }
