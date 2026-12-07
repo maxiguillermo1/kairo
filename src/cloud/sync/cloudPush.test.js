@@ -207,6 +207,15 @@ describe('pushOutboxToCloud', () => {
             expect((await peekOutbox()).map((op) => op.entry?.date ?? op.date).sort()).toEqual(failed.map((row) => row.date).sort());
         });
     });
+    // Row 11, one op at a time: the snapshots upload alone, and one that fails stays queued (plant F1).
+    it('retains a failed snapshot op in the outbox', async () => {
+        mockUpsert.mockResolvedValueOnce({ error: { message: 'network down' } });
+        await enqueueSyncOperationsBatch([{ kind: 'tracked_habits_snapshot', habitIds: ['water'] }]);
+        const result = await pushOutboxToCloud({ id: 'user-1' });
+        expect(result.pushed).toBe(0);
+        expect(result.remaining).toBe(1);
+        expect(await peekOutbox()).toEqual([expect.objectContaining({ kind: 'tracked_habits_snapshot' })]);
+    });
     it('retains failed ops in outbox', async () => {
         mockUpsert.mockResolvedValueOnce({ error: { message: 'network down' } });
         await enqueueSyncOperationsBatch([

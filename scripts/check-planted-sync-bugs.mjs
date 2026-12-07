@@ -98,7 +98,8 @@ const PLANTS = [
       file: "src/cloud/sync/cloudPush.js",
       from: "logger.warn('cloud.sync.push.op_failed', { kind: op.kind, error: e });",
       to: "pushedIds.add(op.id);",
-      tests: [PROPERTIES], match: "every" },
+      // The properties catch it only when a fault meets a snapshot upload, so a run can miss it.
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "every|retains a failed snapshot" },
     { id: "F2", row: "11", what: "a failed batch drops its changes",
       file: "src/cloud/sync/cloudPush.js",
       from: "            if (error) {\n                logger.warn('cloud.sync.push.op_failed', { table, error });\n                continue;\n            }",

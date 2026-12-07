@@ -4,6 +4,8 @@
 # upstream patch release shows up as a red scheduled run instead of blocking unrelated changes.
 # `supabase-local` starts a local Supabase with the repo's migrations and runs sync's reads and
 # row-level security against it (audit row 37; gates 1 and 4 in docs/engineering/SHIP_BAR.md).
+# `planted-bugs` puts each fixed sync bug back and checks a test fails (gate 1). It takes about 25
+# minutes, so it runs on the weekly schedule and on demand, with expo-drift.
 name: CI
 
 on:
@@ -119,3 +121,24 @@ jobs:
 
       - name: Compare against Expo's live SDK data
         run: npm run doctor
+
+  planted-bugs:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Each fixed sync bug, planted back, fails a test (gate 1)
+        run: npm run check:planted-bugs
