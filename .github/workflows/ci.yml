@@ -80,6 +80,12 @@ jobs:
           eval "$(supabase status -o env)"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" npm run test:supabase-local
 
+      - name: Row-level security against planted policies (gate 4)
+        run: |
+          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          eval "$(supabase status -o env)"
+          DATABASE_URL="$DB_URL" npm run check:rls
+
   expo-drift:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

@@ -176,6 +176,8 @@ async function main() {
     const anon = createClient(url, anonKey, options);
     const { data: anonRows } = await anon.from('mood_entries').select('date').limit(5);
     check(Array.isArray(anonRows) && anonRows.length === 0, 'a signed-out client reads no entries', `${anonRows?.length} rows`);
+    const anonDeletion = await anon.rpc('delete_own_account');
+    check(anonDeletion.error?.code === '42501', 'a signed-out client is refused delete_own_account by its grant, not only by its own check', anonDeletion.error?.code ?? 'no error');
     const { error: insertError } = await b.client.from('mood_entries').insert({
       user_id: a.id, date: '2030-01-01', mood: 'A', note: 'planted', created_at_ms: 1, updated_at_ms: 1,
     });
