@@ -15,22 +15,19 @@ Deploy Kairo as a **standalone** iOS / Android app via **EAS Build**. Core journ
 | Apple Developer Program | For App Store / TestFlight (`com.maxiguillermo.kairo`) |
 | Google Play Console | For Play Store (`com.maxiguillermo.kairo`) |
 
-### Expo Go (local dev)
+### Local development (development build)
 
-Kairo uses **classic** `App.js` entry (`expo/AppEntry.js`), **not** Expo Router. Bootstrap lives in **`src/bootstrap/`** (do not create an `app` folder under `src` — Expo CLI will treat it as Expo Router and Expo Go will fail to open the project).
+Kairo runs as its own development build (`expo-dev-client`), not in Expo Go (`docs/DECISIONS.md` § 16). The entry is `App.js` → `src/App.jsx` → `src/bootstrap/RootApp.jsx`, not Expo Router, so don't create an `app` folder under `src`: Expo CLI would treat it as Expo Router.
 
 ```bash
-npm start
-# or open iOS simulator directly:
-npm run start:ios
+npm run run:ios   # builds and installs Kairo Dev in the iOS Simulator; rerun after any native change
+npm start         # serves JavaScript to the installed build; press i to open it
 ```
 
-- **Project path must not contain spaces** (e.g. avoid `Desktop/mobile applications/kairo`). Expo Go on a phone hangs or errors otherwise. Fix: `npm run fix:dev-path` (moves to `~/Desktop/kairo`) then `npm run start:clear`.
-- Prefer **LAN** (same Wi‑Fi as your Mac). Avoid **Tunnel** unless LAN fails.
-- After **moving or renaming** the project folder, clear Metro’s transform cache: `npm run start:clear` (or `npm run start:ios:clear`). `metro.config.js` also keys `cacheVersion` to the project path to reduce stale-bundle issues.
-- If the iOS simulator fails with *Invalid device or device pair*, pick a device in **Simulator → File → Open Simulator** or reset `CurrentDeviceUDID` in Simulator preferences.
-- If Expo Go shows *“There was a problem running the requested app”*: update **Expo Go** to the latest version, restart Metro, and confirm the terminal does **not** say “Using src/app as the root directory for Expo Router”.
-
+- **Project path must not contain spaces.** `scripts/lib/dev-environment.mjs` refuses to start. Fix: `npm run fix:dev-path` (moves to `~/Desktop/kairo`), then `npm run start:clear`.
+- After **moving or renaming** the project folder, clear Metro's transform cache with `npm run start:clear`. `metro.config.js` also keys `cacheVersion` to the project path.
+- If the iOS Simulator fails with *Invalid device or device pair*, pick a device in **Simulator → File → Open Simulator** or reset `CurrentDeviceUDID` in Simulator preferences.
+- After an Expo SDK upgrade, run `npm run run:ios` again: the installed Kairo Dev carries the old native code.
 ---
 
 ## Configuration source of truth
