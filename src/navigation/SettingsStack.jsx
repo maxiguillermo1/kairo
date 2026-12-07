@@ -22,5 +22,5 @@ export function SettingsStack() {
                 ios: { fullScreenGestureEnabled: true },
                 default: {},
             }),
-        }, children: [_jsx(Stack.Screen, { name: "SettingsHome", getComponent: () => require('@features/settings/screens/SettingsScreen').default }), _jsx(Stack.Screen, { name: "Account", getComponent: () => require('@features/account/screens/AccountScreen').default })] }));
+        }, children: [_jsx(Stack.Screen, { name: "SettingsHome", getComponent: () => require('@features/settings/screens/SettingsScreen').default }), _jsx(Stack.Screen, { name: "Account", getComponent: () => require('@features/account/screens/AccountScreen').default }), _jsx(Stack.Screen, { name: "Acknowledgements", getComponent: () => require('@features/settings/screens/AcknowledgementsScreen').default })] }));
 }

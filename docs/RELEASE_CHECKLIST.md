@@ -32,6 +32,8 @@ Latest run, 2026-12-07 on Expo SDK 58 (`6473ef3`). `validate:ios-release` hasn't
 | `npm run export:ios-check` | Passed |
 | `npm run audit:prod` | Passed on 2026-12-07 with 2 reviewed exceptions (`scripts/audit-exceptions.json`). It fails on any other moderate or worse advisory in production dependencies, on an exception past its review date, and on one the audit no longer needs. |
 
+Both gates end with `npm run check:notices`: every open source package in the bundles must have its notice in Settings → Acknowledgements (`docs/DECISIONS.md` § 23). After a dependency change, run `npm run notices` and commit the file it writes.
+
 `npm run validate:release` includes the focused storage-stress suite; run `npm run test:storage-stress`
 by itself only when iterating on persistence changes.
 

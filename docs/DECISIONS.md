@@ -195,6 +195,13 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: each run plants a function with a mutable search_path, a `SECURITY DEFINER` function, a table without row-level security and, where pg_graphql is available, a table GraphQL shows, in a transaction it rolls back, and fails if splinter misses any. In CI a skipped plant fails too. `scripts/lib/advisorFindings.test.js` covers the exceptions rules.
 - **Failure mode**: an exception outlives its reason. Each has a review date, and an exception the advisors no longer need fails the build until it is removed.
 
+### 23) The app carries the notices of the open source packages it ships
+
+- **Decision** (2026-12-07, under Maxi's standing go-ahead): Settings → Privacy & support → Acknowledgements lists every open source package in the iOS and Android bundles, each with its license and notice. `npm run notices` exports both bundles with source maps and writes `assets/legal/third-party-notices.json` from them, so the list is what ships, not what is installed. CI fails when a shipped package lacks its notice, a notice no longer matches the package's license, or a package's license is outside the set the app can carry as written (`npm run check:notices`).
+- **Why**: the MIT and ISC licenses ask that their copyright and permission notice go with every copy of the software, and the app's JavaScript bundle is a copy. On 2026-12-07 the bundles held 81 packages, 78 under MIT, 2 under ISC and 1 under 0BSD (measured), and the app carried none of their notices (audit row 70).
+- **Verify**: `scripts/lib/thirdPartyNotices.test.js` covers nested packages, packages that take their license from their repository's main package, Apache NOTICE files, a copyleft license and drift. Plants Z5 to Z9 each fail a test.
+- **Failure mode**: native code a pod brings without a JavaScript part is not in the source maps. Kairo has none today besides React Native and Expo modules, which ship JavaScript too; a new native-only dependency needs its notice added by hand and a line here.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.
