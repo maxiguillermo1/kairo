@@ -58,6 +58,7 @@ function createDevice(name, { notesOn }) {
             mood: require('../../data/storage/moodStorage'),
             habits: require('../../data/storage/habitSelectionsStorage'),
             goals: require('../../data/storage/goalsStorage'),
+            reminders: require('../../data/storage/tasksStorage'),
             outbox: require('./syncOutbox'),
             bridge: require('../../data/sync/syncBridge'),
             engine,
@@ -585,6 +586,124 @@ describe('two phones, one account: goals', () => {
                 const expected = expectedGoals(events);
                 expect(await phoneGoals(phones.A)).toEqual(expected);
                 expect(await phoneGoals(phones.B)).toEqual(expected);
+                expect(await phones.A.outbox.peekOutbox()).toEqual([]);
+                expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+            }
+            finally {
+                teardown(phones);
+                phones = null;
+            }
+        }), { numRuns: 300 });
+    }, 120_000);
+});
+
+/** Adding a reminder, marking the k-th one done or not, deleting it, adding during a sync, and syncs. */
+const reminderCommand = fc.oneof(
+    fc.record({ type: fc.constant('add'), device, date }),
+    fc.record({ type: fc.constant('toggleDone'), device, date, k: fc.nat(3) }),
+    fc.record({ type: fc.constant('deleteReminder'), device, date, k: fc.nat(3) }),
+    fc.record({ type: fc.constant('sync'), device }),
+    fc.record({ type: fc.constant('addWhileSyncing'), device, date }),
+    fc.record({ type: fc.constant('syncBoth') }),
+);
+
+const reminderView = async (phone) => {
+    const out = {};
+    for (const day of DATES) {
+        const items = (await phone.reminders.getTasksForDate(day)).map((item) => `${item.id} ${item.done ? 'done' : 'open'}`).sort();
+        if (items.length > 0)
+            out[day] = items;
+    }
+    return out;
+};
+
+/** Each reminder as its last change left it: present unless deleted last, done as last marked. */
+function expectedReminders(events) {
+    const last = new Map();
+    for (const e of events)
+        last.set(e.id, e);
+    const out = {};
+    for (const e of last.values()) {
+        if (e.type !== 'deleteReminder')
+            (out[e.date] ??= []).push(`${e.id} ${e.done ? 'done' : 'open'}`);
+    }
+    for (const items of Object.values(out))
+        items.sort();
+    return out;
+}
+
+async function runReminderCommands(commands, s) {
+    const events = [];
+    let n = 0;
+    for (const c of commands) {
+        const phone = phones[c.device];
+        if (c.type === 'sync') {
+            await sync(phone);
+            continue;
+        }
+        if (c.type === 'syncBoth') {
+            tick();
+            await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
+            await settle();
+            continue;
+        }
+        const at = tick();
+        if (c.type === 'add' || c.type === 'addWhileSyncing') {
+            const title = `Reminder ${(n += 1)}`;
+            let items;
+            const add = async () => (items = await phone.reminders.addTaskForDate(c.date, title));
+            if (c.type === 'add')
+                await add();
+            else
+                await scheduled(s, () => Promise.all([phone.engine.runSyncCycle(SESSION), s.schedule(Promise.resolve(), `${c.device} adds on ${c.date}`).then(add)]));
+            const item = items.find((i) => i.title === title);
+            events.push({ type: 'add', id: item.id, date: c.date, done: false, at });
+            if (c.type === 'addWhileSyncing') {
+                await settle();
+                // The add is the newest change anywhere, so the phone must still show it.
+                expect((await phone.reminders.getTasksForDate(c.date)).some((i) => i.id === item.id)).toBe(true);
+            }
+        }
+        else {
+            const items = await phone.reminders.getTasksForDate(c.date);
+            if (items.length === 0)
+                continue;
+            const item = items[c.k % items.length];
+            if (c.type === 'toggleDone') {
+                await phone.reminders.setTaskDoneForDate(c.date, item.id, !item.done);
+                events.push({ type: 'toggleDone', id: item.id, date: c.date, done: !item.done, at });
+            }
+            else {
+                await phone.reminders.deleteTaskForDate(c.date, item.id);
+                events.push({ type: 'deleteReminder', id: item.id, date: c.date, at });
+            }
+        }
+        await settle();
+    }
+    return events;
+}
+
+describe('two phones, one account: reminders', () => {
+    beforeAll(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => { });
+    });
+    afterAll(() => {
+        console.log.mockRestore();
+    });
+
+    // Row 46, open: a reminder day uploads as one snapshot stamped with the upload time, so the phone
+    // that syncs last replaces the other phone's reminders for that day.
+    it.failing('row 46: every reminder ends as its last change left it, on both phones', async () => {
+        await fc.assert(fc.asyncProperty(fc.array(reminderCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+            clock = START;
+            jest.setSystemTime(clock);
+            phones = createPhones();
+            try {
+                const events = await runReminderCommands(commands, s);
+                await syncUntilQuiet(phones);
+                const expected = expectedReminders(events);
+                expect(await reminderView(phones.A)).toEqual(expected);
+                expect(await reminderView(phones.B)).toEqual(expected);
                 expect(await phones.A.outbox.peekOutbox()).toEqual([]);
                 expect(await phones.B.outbox.peekOutbox()).toEqual([]);
             }
