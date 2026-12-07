@@ -449,6 +449,44 @@ describe('two phones, one account: switches that belong to one phone', () => {
     // Row 47: settings synced as one blob, and the phone that uploaded last won. B's older copy still
     // had Sync journal notes on, so A turned it back on and uploaded a note A's person kept private.
     // The consent switches now belong to each phone and never sync (DECISIONS.md § 19).
+    // Row 52, open: a phone with Sync journal notes off uploads its mood changes with an empty note,
+    // which replaces the note the other phone shared for that day, in the cloud and on that phone.
+    it.failing('row 52: a phone with note sync off does not erase a note the other phone shared', async () => {
+        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
+        const day = '2026-03-01';
+        tick();
+        await phones.A.journalNotes.setSyncJournalNotes(true);
+        await settle();
+        await save(phones.A, day, 'B', 'from A');
+        await syncUntilQuiet(phones);
+        // B, with note sync off, changes the grade; its screen still shows A's note.
+        await save(phones.B, day, 'C', (await phones.B.mood.getEntry(day)).note);
+        await syncUntilQuiet(phones);
+        const cloudNote = mockCloud.tables.mood_entries.find((row) => row.date === day)?.note;
+        expect({ A: await phoneView(phones.A), cloud: cloudNote }).toEqual({ A: { [day]: { mood: 'C', note: 'from A' } }, cloud: 'from A' });
+    });
+
+    // Row 51, open: with note sync off, a phone keeps its own note when it takes the other phone's
+    // newer change of a day, but stamps it with that change's time. Turning note sync on then uploads
+    // the older note as if it were as new, and it replaces the newer note on both phones.
+    it.failing("row 51: turning note sync on does not put an older note over the other phone's newer one", async () => {
+        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
+        const day = '2026-03-01';
+        tick();
+        await phones.A.journalNotes.setSyncJournalNotes(true);
+        await settle();
+        await save(phones.B, day, 'C', 'mine');
+        await syncUntilQuiet(phones);
+        await save(phones.A, day, 'B', 'from A');
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.B.journalNotes.setSyncJournalNotes(true);
+        await settle();
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'B', note: 'from A' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B) }).toEqual({ A: latest, B: latest });
+    });
+
     it('row 47: the other phone\'s older settings do not turn note sync back on', async () => {
         phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
         const switchNotes = async (phone, on) => {
