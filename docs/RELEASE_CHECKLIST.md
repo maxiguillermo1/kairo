@@ -21,15 +21,14 @@ For a quick iOS submission candidate, `validate:ios-release` must pass without l
 Jest, focused storage-stress, Expo Doctor, iOS export, or production audit errors (`npm run audit:prod`). Run
 `validate:release` when you want the broader all-platform release gate.
 
-Latest foundation-hardening run:
+Latest run, 2026-12-07 on Expo SDK 58 (`6473ef3`). `validate:ios-release` hasn't run whole in one place: the cloud session can't reach Expo's API for `npm run doctor`, so CI's `expo-drift` job ran that part.
 
 | Gate | Result |
 |------|--------|
-| `npm run validate:ios-release` | Passed |
-| `npm run lint` | Passed |
-| `npm test` | Run in CI; see Jest summary (includes a11y-focused component tests). |
-| `npm run test:storage-stress` | Passed (`5` suites, `39` tests) |
-| `npm run doctor` | Passed (`17/17 checks`) |
+| `npm run lint` | Passed, 0 errors, 6 warnings (hook dependency warnings) |
+| `npm test` | Passed (`116` suites, `641` tests) |
+| `npm run test:storage-stress` | Passed (`9` suites, `76` tests) |
+| `npm run doctor` | Passed (`20/20 checks`, CI run 47817981859) |
 | `npm run export:ios-check` | Passed |
 | `npm run audit:prod` | Passed on 2026-12-07 with 2 reviewed exceptions (`scripts/audit-exceptions.json`). It fails on any other moderate or worse advisory in production dependencies, on an exception past its review date, and on one the audit no longer needs. |
 
