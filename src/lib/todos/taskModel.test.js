@@ -23,6 +23,26 @@ describe('nextRecurrenceDate', () => {
         const r = monthly(1, '2024-01-31', null);
         expect(nextRecurrenceDate(r, '2024-01-31')).toBe('2024-02-29');
     });
+    // Audit row 27: each step clamps the start's day, not the previous occurrence's.
+    it('keeps the start day after a short month, step after step', () => {
+        const r = monthly(1, '2026-01-31', null);
+        const steps = [];
+        for (let from = '2026-01-31'; steps.length < 4; from = steps[steps.length - 1])
+            steps.push(nextRecurrenceDate(r, from));
+        expect(steps).toEqual(['2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31']);
+    });
+    it('keeps the start day with an interval, across a year and a leap February', () => {
+        const r = monthly(3, '2027-11-30', null);
+        const steps = [];
+        for (let from = '2027-11-30'; steps.length < 3; from = steps[steps.length - 1])
+            steps.push(nextRecurrenceDate(r, from));
+        expect(steps).toEqual(['2028-02-29', '2028-05-30', '2028-08-30']);
+    });
+    it('keeps a start day every month has, whatever the cursor', () => {
+        const r = monthly(1, '2026-01-15', null);
+        expect(nextRecurrenceDate(r, '2026-01-15')).toBe('2026-02-15');
+        expect(nextRecurrenceDate(r, '2026-12-15')).toBe('2027-01-15');
+    });
     it('returns null when next occurrence is past endDate', () => {
         const r = monthly(1, '2025-01-10', '2025-01-15');
         expect(nextRecurrenceDate(r, '2025-01-15')).toBeNull();

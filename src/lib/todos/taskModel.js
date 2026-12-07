@@ -92,7 +92,9 @@ export function nextRecurrenceDate(recurrence, fromDate) {
         const base = toDate(fromDate);
         const targetMonth = base.getMonth() + interval;
         const target = new Date(base.getFullYear(), targetMonth, 1);
-        const clampedDay = Math.min(base.getDate(), lastDayOfMonth(target.getFullYear(), target.getMonth()));
+        // The start's day, clamped to the month, so Feb 28 doesn't pull later months to the 28th (audit row 27).
+        const anchorDay = isValidISODateKey(recurrence.startDate) ? toDate(recurrence.startDate).getDate() : base.getDate();
+        const clampedDay = Math.min(anchorDay, lastDayOfMonth(target.getFullYear(), target.getMonth()));
         target.setDate(clampedDay);
         const out = toLocalDayKey(target);
         if (recurrence.endDate && out > recurrence.endDate)
