@@ -247,6 +247,26 @@ describe('moodStorage reliability edge cases', () => {
             jest.restoreAllMocks();
         }
     });
+    // Row 54: an editor passes the text it opened with. If the person didn't change it, the note the
+    // phone holds now stays, even when a sync brought a newer one while the editor was open.
+    it('a save that keeps the text its editor opened with keeps the note the phone holds now', async () => {
+        const { upsertEntry, mergeAllEntriesForSync } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            await upsertEntry({ date: '2026-02-02', mood: 'B', note: 'first' });
+            // A pull brings the other phone's newer note while an editor still shows "first".
+            await mergeAllEntriesForSync((local) => ({ ...local, '2026-02-02': { ...local['2026-02-02'], note: 'second', noteAt: 1500, updatedAt: 1500 } }));
+            at(2000);
+            expect(await upsertEntry({ date: '2026-02-02', mood: 'C', note: 'first', baseNote: 'first' })).toMatchObject({ mood: 'C', note: 'second', noteAt: 1500, updatedAt: 2000 });
+            at(3000);
+            expect(await upsertEntry({ date: '2026-02-02', mood: 'C', note: 'third', baseNote: 'first' })).toMatchObject({ note: 'third', noteAt: 3000 });
+            expect(await upsertEntry({ date: '2026-02-02', mood: 'C', note: 'third', baseNote: 'third' })).not.toHaveProperty('baseNote');
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
     it('upsertEntry throws on impossible calendar day (no partial write)', async () => {
         const { upsertEntry, getAllEntries } = require('./moodStorage');
         const mod = require('@react-native-async-storage/async-storage');

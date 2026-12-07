@@ -170,15 +170,19 @@ async function syncUntilQuiet(phones) {
         await sync(phones[name]);
 }
 
-/** Whether a save changed the day's note: only then does the note take the save's time (decision 20). */
-const changedNote = (saved) => saved.noteAt === saved.updatedAt;
+/** The note a day's editor opens with on `device`: the note the phone holds. */
+const editorNote = async (device, date) => (await device.mood.getEntry(date))?.note ?? '';
 
-/** A save on `device`, with its time and whether it changed the note the phone held. */
+/**
+ * A save on `device`, as an editor makes it: with the text it opened with (rows 53, 54). Returns its
+ * time and whether the person changed the note; only then does the note take the save's time.
+ */
 async function save(device, date, mood, note) {
+    const baseNote = await editorNote(device, date);
     const at = tick();
-    const saved = await device.mood.upsertEntry({ date, mood, note });
+    await device.mood.upsertEntry({ date, mood, note, baseNote });
     await settle();
-    return { at, noteChanged: changedNote(saved) };
+    return { at, noteChanged: note !== baseNote };
 }
 
 /** Grade and note by day, as a person would see them on that phone. */
@@ -573,10 +577,10 @@ describe('two phones, one account: journal notes', () => {
         expect({ A: await phoneView(phones.A), B: await phoneView(phones.B) }).toEqual({ A: latest, B: latest });
     });
 
-    // Row 54, open: a save compares its note with the note the phone holds, not with the text its editor
-    // opened with. When a pull brings the other phone's newer note while the editor is open, saving
-    // only the grade writes the editor's older text over the newer note, everywhere.
-    it.failing("row 54: a grade saved from an editor opened before the other phone's newer note arrived keeps that note", async () => {
+    // Row 54: a save compared its note with the note the phone holds, not with the text its editor
+    // opened with, so when a pull brought the other phone's newer note while the editor was open,
+    // saving only the grade wrote the editor's older text over it. Saves now pass that text.
+    it("row 54: a grade saved from an editor opened before the other phone's newer note arrived keeps that note", async () => {
         phones = twoPhones();
         await switchNotes(phones.A, true);
         await save(phones.A, day, 'B', 'first');
@@ -803,15 +807,17 @@ async function runCommands(commands, s) {
             await settle();
         }
         else if (c.type === 'saveWhileSyncing') {
+            // The editor opens before the sync starts, and the save lands wherever the scheduler puts it,
+            // so the sync can bring the other phone's newer note while it is open (row 54).
+            const baseNote = await editorNote(phone, c.date);
             const at = tick();
-            let saved;
             await scheduled(s, () => Promise.all([
                 phone.engine.runSyncCycle(SESSION),
                 s.schedule(Promise.resolve(), `${c.device} saves ${c.date}`)
-                    .then(async () => (saved = await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note }))),
+                    .then(() => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseNote })),
             ]));
             await settle();
-            const noteChanged = changedNote(saved);
+            const noteChanged = c.note !== baseNote;
             writes.push({ ...c, type: 'save', at, noteChanged });
             // Rows 8 and 39: the save is the newest write anywhere, so the phone must still show it,
             // and its note if it changed the note.
@@ -821,8 +827,10 @@ async function runCommands(commands, s) {
             writes.push({ ...c, ...(await save(phone, c.date, c.mood, c.note)) });
         }
         else if (c.type === 'saveTwice') {
-            const [first, second] = await quickTwice(phone, s, () => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note }), () => phone.mood.upsertEntry({ date: c.date, mood: c.mood2, note: c.note2 }));
-            writes.push({ type: 'save', device: c.device, date: c.date, mood: c.mood, note: c.note, at: first.at, noteChanged: changedNote(first.result) }, { type: 'save', device: c.device, date: c.date, mood: c.mood2, note: c.note2, at: second.at, noteChanged: changedNote(second.result) });
+            // One editor saves twice: the second save starts from the first one's text.
+            const baseNote = await editorNote(phone, c.date);
+            const [first, second] = await quickTwice(phone, s, () => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseNote }), () => phone.mood.upsertEntry({ date: c.date, mood: c.mood2, note: c.note2, baseNote: c.note }));
+            writes.push({ type: 'save', device: c.device, date: c.date, mood: c.mood, note: c.note, at: first.at, noteChanged: c.note !== baseNote }, { type: 'save', device: c.device, date: c.date, mood: c.mood2, note: c.note2, at: second.at, noteChanged: c.note2 !== c.note });
         }
         else if (await phone.mood.getEntry(c.date)) {
             const at = tick();

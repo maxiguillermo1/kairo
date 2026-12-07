@@ -9,7 +9,8 @@ import { logger } from '../security';
 import { perfProbe } from '../perf';
 import { announceForAccessibility } from '../system/accessibility';
 import { haptics } from '../system/haptics';
-export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEditMood, setEditNote, setIsEditOpen, }) {
+/** `baseNoteRef`, when given, keeps the note the sheet opened with, which its save compares against (row 54). */
+export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEditMood, setEditNote, setIsEditOpen, baseNoteRef, }) {
     return useCallback(async (isoDate) => {
         if (!isValidLocalCalendarDayKey(isoDate)) {
             logger.warn('calendar.dayTap.invalidDateKey', { dateKey: isoDate });
@@ -30,6 +31,8 @@ export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEdit
                 return;
             setEditMood(existing?.mood ?? null);
             setEditNote(existing?.note ?? '');
+            if (baseNoteRef)
+                baseNoteRef.current = existing?.note ?? '';
         }
         catch {
             logger.warn('calendar.getEntry.failed', { dateKey: isoDate });
@@ -37,6 +40,8 @@ export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEdit
                 return;
             setEditMood(null);
             setEditNote('');
+            if (baseNoteRef)
+                baseNoteRef.current = '';
         }
         if (!isLatestRequest(getEntryReqIdRef, reqId))
             return;
@@ -45,5 +50,5 @@ export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEdit
             perfProbe.measureSince('calendar.dayTapToModalOpen', tapStartMs, { phase: 'warm', source: 'ui' });
             perfProbe.setCulpritPhase(null);
         }
-    }, [getEntryReqIdRef, setEditMood, setEditNote, setIsEditOpen, setSelectedDate]);
+    }, [baseNoteRef, getEntryReqIdRef, setEditMood, setEditNote, setIsEditOpen, setSelectedDate]);
 }

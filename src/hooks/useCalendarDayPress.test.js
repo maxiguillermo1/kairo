@@ -54,4 +54,25 @@ describe('useCalendarDayPress', () => {
         });
         await waitFor(() => expect(setIsEditOpen).toHaveBeenCalledWith(true));
     });
+    // Row 54: the sheet keeps the note it opened with, for its save to compare against.
+    it('keeps the note the sheet opened with, and an empty one when the load failed', async () => {
+        mockGetEntry.mockResolvedValueOnce({ date: '2026-06-15', mood: 'B', note: 'opened with' }).mockRejectedValueOnce(new Error('io'));
+        const baseNoteRef = { current: 'before' };
+        const { result } = renderHook(() => useCalendarDayPress({
+            getEntryReqIdRef: { current: 0 },
+            setSelectedDate: jest.fn(),
+            setEditMood: jest.fn(),
+            setEditNote: jest.fn(),
+            setIsEditOpen: jest.fn(),
+            baseNoteRef,
+        }));
+        await act(async () => {
+            await result.current('2026-06-15');
+        });
+        expect(baseNoteRef.current).toBe('opened with');
+        await act(async () => {
+            await result.current('2026-06-16');
+        });
+        expect(baseNoteRef.current).toBe('');
+    });
 });

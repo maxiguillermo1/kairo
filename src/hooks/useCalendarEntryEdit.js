@@ -20,6 +20,8 @@ export function useCalendarEntryEdit({ initialSelectedDate, mountedRef, entriesR
     const [isSaving, setIsSaving] = useState(false);
     const isSavingRef = useRef(false);
     const getEntryReqIdRef = useRef(0);
+    /** The note the sheet opened with: its save changes the note only if the text differs (row 54). */
+    const editBaseNoteRef = useRef('');
     const closeEdit = useCallback(() => setIsEditOpen(false), []);
     useEffect(() => {
         const sub = AppState.addEventListener('change', (next) => {
@@ -38,6 +40,7 @@ export function useCalendarEntryEdit({ initialSelectedDate, mountedRef, entriesR
         setEditMood,
         setEditNote,
         setIsEditOpen,
+        baseNoteRef: editBaseNoteRef,
     });
     const handleSave = useCallback(async () => {
         const saveStartMs = perfProbe.enabled ? perfProbe.nowMs() : 0;
@@ -71,7 +74,7 @@ export function useCalendarEntryEdit({ initialSelectedDate, mountedRef, entriesR
             perfProbe.measureSince('calendar.modalSave.success', saveStartMs, { phase: 'warm', source: 'ui' });
             perfProbe.setCulpritPhase(null);
         }
-        void upsertEntry(next)
+        void upsertEntry({ ...next, baseNote: editBaseNoteRef.current })
             .catch(() => {
             if (!reduceMotion)
                 haptics.error();

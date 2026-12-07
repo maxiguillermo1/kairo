@@ -522,10 +522,13 @@ export async function getEntry(date) {
 }
 /**
  * Create or update an entry (upsert). Preserves createdAt on updates and always updates updatedAt.
- * The note's own time (`noteAt`, decision 20) moves only when the note's text changes, so a grade
- * saved over a note this phone never received doesn't replace it. Resolves to the saved entry.
+ * The note's own time (`noteAt`, decision 20) moves only when the person changed the note: its text
+ * differs from `entry.baseNote`, the text the editor opened with (row 54), or, without one, from the
+ * note the phone holds. Otherwise the note the phone holds now stays, text and time, so a grade
+ * saved over a note this phone never received, or received while the editor was open, doesn't
+ * replace it (rows 53, 54). Resolves to the saved entry.
  */
-export async function upsertEntry(entry) {
+export async function upsertEntry({ baseNote, ...entry }) {
     return withEntriesWriteLock(async () => {
         try {
             await ensureLocalPersistenceReady();
@@ -544,10 +547,11 @@ export async function upsertEntry(entry) {
             const createdAt = existing?.createdAt ?? now;
             // Never allow updatedAt < createdAt (clock skew, imports, or legacy rows); keeps saves working.
             const updatedAt = Math.max(now, createdAt);
-            const noteChanged = safeNote !== (existing?.note ?? '');
+            const heldNote = existing?.note ?? '';
+            const noteChanged = safeNote !== (typeof baseNote === 'string' ? normalizeNote(baseNote) : heldNote);
             const next = {
                 ...entry,
-                note: safeNote,
+                note: noteChanged ? safeNote : heldNote,
                 createdAt,
                 updatedAt,
                 noteAt: noteChanged ? updatedAt : existing ? noteTimeOf(existing) : 0,

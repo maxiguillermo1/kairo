@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScreenHeader, screenHeaderPrimaryTabPaddingX } from '@/components';
 import { upsertEntry, deleteEntry } from '@/storage';
+import { journalEditSave } from '../journalEditSave';
 import { formatDateForDisplay, isValidLocalCalendarDayKey, monthNameLongEn, buildMonthSections, buildWeekdaySections, buildMoodSections, applySoloMonthFilter, applySoloWeekdayFilter, applySoloMoodFilter, a11yAnnouncementForViewMode, scanJournalEntryPresence, EMPTY_JOURNAL_ENTRY_PRESENCE, nextMoodSoloFromHeaderTap, nextWeekdaySoloFromHeaderTap, nextMonthSoloFromHeaderTap, JOURNAL_WEEKDAY_SECTION_NAMES, } from '@/utils';
 import { logger } from '@/security';
 import { PerfProfiler, usePerfScreen } from '@/perf';
@@ -389,12 +390,7 @@ export default function JournalScreen() {
             return;
         }
         try {
-            await upsertEntry({
-                ...editingEntry,
-                mood: editMood,
-                note: editNote.trim(),
-                updatedAt: Date.now(),
-            });
+            await upsertEntry(journalEditSave(editingEntry, editMood, editNote));
             if (!mountedRef.current || !focusedRef.current)
                 return;
             haptics.success();
