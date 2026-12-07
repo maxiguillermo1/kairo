@@ -46,7 +46,7 @@ Kairo runs as its own development build (`expo-dev-client`), not in Expo Go. See
 - `npm run run:ios` builds Kairo Dev and installs it in the iOS Simulator. Run it the first time, and again after any native change: a new native package, `app.config.js`, or an SDK upgrade.
 - `npm start` serves JavaScript to the installed build. Press `i` to open it in the simulator. Use `npm run start:clear` after moving the folder.
 - If an iOS build fails with `cannot find 'exsqlite3_open' in scope`, a build ran while expo-sqlite's copied sources were missing and Xcode cached a broken module. Run `npm ci` (its postinstall restores the sources), delete `~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex/*/ExpoSQLite-*.pcm` once, and rebuild.
-A Linux or cloud session cannot build or run iOS. There, the strongest evidence is `npm run validate:ci`, plus the iOS build workflow (`.github/workflows/ios-build.yml`), which compiles a Release Simulator build on GitHub's macOS runner when native inputs change. Say that, and leave launching the app to a Mac session.
+A Linux or cloud session cannot build or run iOS. There, the strongest evidence is `npm run validate:ci`, plus the iOS build workflow (`.github/workflows/ios-build.yml`). When native inputs change, it compiles a Release Simulator build on GitHub's macOS runner and launches it to Today three times with the release harness. Say that, and leave the rest of the app to a Mac session.
 
 ## Where things live
 

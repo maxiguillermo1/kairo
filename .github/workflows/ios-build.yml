@@ -1,7 +1,8 @@
 # Gate 7 (docs/engineering/SHIP_BAR.md): the iOS app still compiles. Expo generates the native
 # project (prebuild), CocoaPods installs the native modules, and Xcode builds Release for the
 # Simulator, unsigned. Then it checks the built app ships the privacy manifest app.config.js
-# declares, no more and no less (gate 4). Runs on
+# declares, no more and no less (gate 4), and launches it to Today three times in an iPhone 17 Pro
+# Simulator with the release harness (gate 3 on CI hardware, and proof the build starts). Runs on
 # pushes that can change native code, and on demand. The Mac session's `npm run run:ios` remains
 # the check that the app launches.
 name: iOS build
@@ -18,6 +19,7 @@ on:
       - scripts/restore-expo-sqlite-sources.mjs
       - scripts/check-privacy-manifest.mjs
       - scripts/lib/privacyManifest.js
+      - scripts/release-measure/**
       - .github/workflows/ios-build.yml
   workflow_dispatch:
 
@@ -68,3 +70,35 @@ jobs:
           echo "Privacy manifests in the app bundle:"
           find "$app" -name PrivacyInfo.xcprivacy | sed "s|$app/||"
           node scripts/check-privacy-manifest.mjs "$RUNNER_TEMP/declared.xcprivacy" "$app/PrivacyInfo.xcprivacy"
+
+      - name: The app launches to Today
+        run: |
+          udid=$(xcrun simctl list devices available -j | node -e '
+            let s = "";
+            process.stdin.on("data", (d) => (s += d)).on("end", () => {
+              const phones = Object.entries(JSON.parse(s).devices)
+                .filter(([runtime]) => runtime.includes("iOS"))
+                .flatMap(([runtime, list]) => list.map((d) => ({ ...d, runtime })))
+                .filter((d) => d.name === "iPhone 17 Pro")
+                .sort((a, b) => a.runtime.localeCompare(b.runtime, undefined, { numeric: true }));
+              if (!phones.length) { console.error("no iPhone 17 Pro Simulator on this runner"); process.exit(1); }
+              const phone = phones[phones.length - 1];
+              console.error(`${phone.name}, ${phone.runtime}`);
+              console.log(phone.udid);
+            });')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" build/Build/Products/Release-iphonesimulator/Kairo.app
+          npm run measure:launch -- --runs 3
+
+      - name: Keep the launch frames
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: launch-to-today
+          path: |
+            .tmp-release-measure/**/frame.png
+            .tmp-release-measure/**/results.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
