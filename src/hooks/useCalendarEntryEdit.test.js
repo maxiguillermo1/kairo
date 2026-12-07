@@ -1,5 +1,5 @@
 /**
- * @fileoverview The calendar sheet's save carries the note the sheet opened with (audit row 54).
+ * @fileoverview The calendar sheet's save carries the grade and note the sheet opened with (audit rows 54, 64).
  * @module hooks/useCalendarEntryEdit.test
  */
 import { act, renderHook } from '@testing-library/react-native';
@@ -16,7 +16,7 @@ jest.mock('../perf', () => ({
     perfProbe: { enabled: false, nowMs: () => 0, setCulpritPhase: jest.fn(), measureSince: jest.fn(), breadcrumb: jest.fn() },
 }));
 describe('useCalendarEntryEdit', () => {
-    it("saves with the note the sheet opened with, whatever the person typed since", async () => {
+    it("saves with the grade and note the sheet opened with, whatever the person chose since", async () => {
         mockGetEntry.mockResolvedValue({ date: '2026-06-15', mood: 'A', note: 'opened with', createdAt: 1, updatedAt: 2 });
         mockUpsertEntry.mockResolvedValue(undefined);
         const { result } = renderHook(() => useCalendarEntryEdit({
@@ -37,6 +37,6 @@ describe('useCalendarEntryEdit', () => {
         await act(async () => {
             await result.current.handleSave();
         });
-        expect(mockUpsertEntry).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-06-15', mood: 'C', note: 'typed', baseNote: 'opened with' }));
+        expect(mockUpsertEntry).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-06-15', mood: 'C', note: 'typed', baseMood: 'A', baseNote: 'opened with' }));
     });
 });

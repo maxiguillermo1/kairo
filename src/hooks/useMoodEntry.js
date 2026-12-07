@@ -7,11 +7,11 @@ import { getEntry, peekEntryFromSessionCache, upsertEntry, createEntry } from '.
 import { primeAppStorage } from '../storage/prime';
 import { getToday, isLatestRequest, nextRequestId } from '../utils';
 import { logger } from '../security';
-function applyEntrySnapshot(entry, setMood, setNote, setIsExisting, baseNoteRef) {
+function applyEntrySnapshot(entry, setMood, setNote, setIsExisting, baseRef) {
     const nextMood = entry?.mood ?? null;
     const nextNote = entry?.note ?? '';
     const nextExisting = !!entry;
-    baseNoteRef.current = nextNote;
+    baseRef.current = { mood: nextMood, note: nextNote };
     setMood((prev) => (prev === nextMood ? prev : nextMood));
     setNote((prev) => (prev === nextNote ? prev : nextNote));
     setIsExisting((prev) => (prev === nextExisting ? prev : nextExisting));
@@ -32,8 +32,8 @@ export function useMoodEntry(options = {}) {
     const [mood, setMood] = useState(null);
     const [note, setNote] = useState('');
     const [isExisting, setIsExisting] = useState(false);
-    /** The note text this editor last loaded or saved: a save changes the note only if it differs (row 54). */
-    const baseNoteRef = useRef('');
+    /** The grade and note this editor last loaded or saved: a save changes each only if it differs (rows 54, 64). */
+    const baseRef = useRef({ mood: null, note: '' });
     useEffect(() => {
         mountedRef.current = true;
         return () => {
@@ -51,7 +51,7 @@ export function useMoodEntry(options = {}) {
             const entry = peeked !== undefined ? peeked : await getEntry(date);
             if (!mountedRef.current || !isLatestRequest(loadReqIdRef, reqId))
                 return;
-            applyEntrySnapshot(entry, setMood, setNote, setIsExisting, baseNoteRef);
+            applyEntrySnapshot(entry, setMood, setNote, setIsExisting, baseRef);
         }
         catch {
             logger.warn('today.loadEntry.failed', { dateKey: date });
@@ -61,7 +61,7 @@ export function useMoodEntry(options = {}) {
         nextRequestId(loadReqIdRef);
         const peeked = peekEntryFromSessionCache(date);
         if (peeked !== undefined) {
-            applyEntrySnapshot(peeked, setMood, setNote, setIsExisting, baseNoteRef);
+            applyEntrySnapshot(peeked, setMood, setNote, setIsExisting, baseRef);
             return;
         }
         void load();
@@ -71,12 +71,12 @@ export function useMoodEntry(options = {}) {
             return false;
         const reqId = nextRequestId(saveReqIdRef);
         const entry = createEntry(date, mood, note);
-        const baseNote = baseNoteRef.current;
-        baseNoteRef.current = note;
+        const { mood: baseMood, note: baseNote } = baseRef.current;
+        baseRef.current = { mood, note };
         // Optimistic UI: haptics + “Saved” immediately; disk write continues async.
         setIsExisting(true);
         onSaveSuccessRef.current?.();
-        void upsertEntry({ ...entry, baseNote })
+        void upsertEntry({ ...entry, baseMood, baseNote })
             .then(() => {
             if (!mountedRef.current || !isLatestRequest(saveReqIdRef, reqId))
                 return;
@@ -89,7 +89,7 @@ export function useMoodEntry(options = {}) {
         return true;
     }, [date, mood, note]);
     const reset = useCallback(() => {
-        baseNoteRef.current = '';
+        baseRef.current = { mood: null, note: '' };
         setMood(null);
         setNote('');
         setIsExisting(false);

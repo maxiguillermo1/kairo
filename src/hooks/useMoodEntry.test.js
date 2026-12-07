@@ -47,9 +47,9 @@ describe('useMoodEntry', () => {
             expect(result.current.isExisting).toBe(true);
         });
     });
-    // Row 54: the save says which text the editor started from, so text the person didn't touch
-    // doesn't count as a change.
-    it('save passes the note it loaded as the base, and the saved note after a save', async () => {
+    // Rows 54 and 64: the save says which grade and text the editor started from, so what the person
+    // didn't touch doesn't count as a change.
+    it('save passes the grade and note it loaded as the base, and the saved ones after a save', async () => {
         mockGetEntry.mockResolvedValue({ date: day, mood: 'A', note: 'hello', createdAt: 1, updatedAt: 2 });
         const { result } = renderHook(() => useMoodEntry({ date: day }));
         await waitFor(() => expect(result.current.note).toBe('hello'));
@@ -57,16 +57,16 @@ describe('useMoodEntry', () => {
         await act(async () => {
             await result.current.save();
         });
-        expect(mockUpsertEntry).toHaveBeenLastCalledWith(expect.objectContaining({ mood: 'B', note: 'hello', baseNote: 'hello' }));
+        expect(mockUpsertEntry).toHaveBeenLastCalledWith(expect.objectContaining({ mood: 'B', note: 'hello', baseMood: 'A', baseNote: 'hello' }));
         act(() => result.current.setNote('hello again'));
         await act(async () => {
             await result.current.save();
         });
-        expect(mockUpsertEntry).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'hello again', baseNote: 'hello' }));
+        expect(mockUpsertEntry).toHaveBeenLastCalledWith(expect.objectContaining({ mood: 'B', note: 'hello again', baseMood: 'B', baseNote: 'hello' }));
         await act(async () => {
             await result.current.save();
         });
-        expect(mockUpsertEntry).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'hello again', baseNote: 'hello again' }));
+        expect(mockUpsertEntry).toHaveBeenLastCalledWith(expect.objectContaining({ mood: 'B', note: 'hello again', baseMood: 'B', baseNote: 'hello again' }));
     });
     it('load swallows storage errors without throwing', async () => {
         mockGetEntry.mockRejectedValueOnce(new Error('io'));

@@ -9,8 +9,8 @@ import { logger } from '../security';
 import { perfProbe } from '../perf';
 import { announceForAccessibility } from '../system/accessibility';
 import { haptics } from '../system/haptics';
-/** `baseNoteRef`, when given, keeps the note the sheet opened with, which its save compares against (row 54). */
-export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEditMood, setEditNote, setIsEditOpen, baseNoteRef, }) {
+/** `baseRef`, when given, keeps the grade and note the sheet opened with, which its save compares against (rows 54, 64). */
+export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEditMood, setEditNote, setIsEditOpen, baseRef, }) {
     return useCallback(async (isoDate) => {
         if (!isValidLocalCalendarDayKey(isoDate)) {
             logger.warn('calendar.dayTap.invalidDateKey', { dateKey: isoDate });
@@ -31,8 +31,8 @@ export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEdit
                 return;
             setEditMood(existing?.mood ?? null);
             setEditNote(existing?.note ?? '');
-            if (baseNoteRef)
-                baseNoteRef.current = existing?.note ?? '';
+            if (baseRef)
+                baseRef.current = { mood: existing?.mood ?? null, note: existing?.note ?? '' };
         }
         catch {
             logger.warn('calendar.getEntry.failed', { dateKey: isoDate });
@@ -40,8 +40,8 @@ export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEdit
                 return;
             setEditMood(null);
             setEditNote('');
-            if (baseNoteRef)
-                baseNoteRef.current = '';
+            if (baseRef)
+                baseRef.current = { mood: null, note: '' };
         }
         if (!isLatestRequest(getEntryReqIdRef, reqId))
             return;
@@ -50,5 +50,5 @@ export function useCalendarDayPress({ getEntryReqIdRef, setSelectedDate, setEdit
             perfProbe.measureSince('calendar.dayTapToModalOpen', tapStartMs, { phase: 'warm', source: 'ui' });
             perfProbe.setCulpritPhase(null);
         }
-    }, [baseNoteRef, getEntryReqIdRef, setEditMood, setEditNote, setIsEditOpen, setSelectedDate]);
+    }, [baseRef, getEntryReqIdRef, setEditMood, setEditNote, setIsEditOpen, setSelectedDate]);
 }

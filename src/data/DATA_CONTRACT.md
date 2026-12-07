@@ -115,7 +115,7 @@ interface MoodEntry {
 - `mood` must be one of the valid grades
 - `note` is treated as **sensitive** data; do not log it
 - `createdAt <= updatedAt`
-- `0 <= noteAt <= updatedAt`. A save moves `noteAt` only when the person changed the note: Today, the calendar sheet and Journal pass `baseNote`, the text they opened with, which is compared and never stored (audit row 54). Reads go through `noteTimeOf` (`src/data/model/entry.js`): an entry without a valid `noteAt` (written before it existed, or an export from before) counts its note as written at `updatedAt`, and an empty note as never written. Loads from disk, validated records and pull merges always carry it.
+- `0 <= noteAt <= updatedAt`. A save moves `noteAt` only when the person changed the note: Today, the calendar sheet and Journal pass `baseNote`, the text they opened with, which is compared and never stored (audit row 54). They also pass `baseMood`, the grade they opened with: an untouched grade keeps the one the phone holds, and a save that changes neither the grade nor the note writes nothing and keeps `updatedAt` (audit row 64). Reads go through `noteTimeOf` (`src/data/model/entry.js`): an entry without a valid `noteAt` (written before it existed, or an export from before) counts its note as written at `updatedAt`, and an empty note as never written. Loads from disk, validated records and pull merges always carry it.
 
 ### `AppSettings`
 

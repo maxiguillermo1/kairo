@@ -3,8 +3,8 @@
  * @module features/journal/journalEditSave
  */
 /**
- * The day as edited, with the text the editor opened with: the note changes only if the person
- * changed it, so a newer note a sync brought while the sheet was open stays (audit row 54).
+ * The day as edited, with the grade and text the editor opened with: each changes only if the person
+ * changed it, so a newer grade or note a sync brought while the sheet was open stays (audit rows 54, 64).
  */
 export function journalEditSave(editingEntry, mood, note) {
     return {
@@ -12,6 +12,7 @@ export function journalEditSave(editingEntry, mood, note) {
         mood,
         note: note.trim(),
         updatedAt: Date.now(),
+        baseMood: editingEntry.mood,
         baseNote: editingEntry.note,
     };
 }

@@ -171,18 +171,25 @@ async function syncUntilQuiet(phones) {
 }
 
 /** The note a day's editor opens with on `device`: the note the phone holds. */
-const editorNote = async (device, date) => (await device.mood.getEntry(date))?.note ?? '';
+/** What an editor opened on that phone shows for the day: its grade, or null, and its note. */
+async function editorOpens(device, date) {
+    const held = await device.mood.getEntry(date);
+    return { mood: held?.mood ?? null, note: held?.note ?? '' };
+}
 
 /**
  * A save on `device`, as an editor makes it: with the text it opened with (rows 53, 54). Returns its
  * time and whether the person changed the note; only then does the note take the save's time.
  */
 async function save(device, date, mood, note) {
-    const baseNote = await editorNote(device, date);
+    const opened = await editorOpens(device, date);
     const at = tick();
-    await device.mood.upsertEntry({ date, mood, note, baseNote });
+    await device.mood.upsertEntry({ date, mood, note, baseMood: opened.mood ?? undefined, baseNote: opened.note });
     await settle();
-    return { at, noteChanged: note !== baseNote };
+    // Rows 54 and 64: a part the person left as the editor showed it is no change. The grade the day
+    // is left with is theirs if they changed it, or the one the phone held.
+    const gradeChanged = mood !== opened.mood;
+    return { at, gradeChanged, noteChanged: note !== opened.note, mood: gradeChanged ? mood : opened.mood };
 }
 
 /** Grade and note by day, as a person would see them on that phone. */
@@ -599,6 +606,44 @@ describe('two phones, one account: journal notes', () => {
             .toEqual({ A: latest, B: latest, cloud: [`${day} second`] });
     });
 
+    // Row 64: an editor opened on B before A's newer grade arrived. B's person taps Save with nothing
+    // changed. The save writes nothing, so A's grade stays everywhere.
+    it("row 64: an untouched save from an editor opened before the other phone's newer grade arrived keeps that grade", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        const opened = await phones.B.mood.getEntry(day);
+        await save(phones.A, day, 'D', 'first');
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.B.mood.upsertEntry({ date: day, mood: opened.mood, note: opened.note, baseMood: opened.mood, baseNote: opened.note });
+        await settle();
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'D', note: 'first' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: gradesOnly(cloudView()) })
+            .toEqual({ A: latest, B: latest, cloud: { [day]: 'D' } });
+    });
+
+    // Row 64: the same editor, but the person changes only the note. The note is theirs, and the grade
+    // stays the newer one A sent.
+    it("row 64: a note saved from an editor opened before the other phone's newer grade arrived keeps that grade", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        const opened = await phones.B.mood.getEntry(day);
+        await save(phones.A, day, 'D', 'first');
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.B.mood.upsertEntry({ date: day, mood: opened.mood, note: 'from B', baseMood: opened.mood, baseNote: opened.note });
+        await settle();
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'D', note: 'from B' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: notesInCloud() })
+            .toEqual({ A: latest, B: latest, cloud: [`${day} from B`] });
+    });
+
     // Row 51, in the database: an older note that lands after a newer one leaves the newer one, even
     // once the phone holding the newer one has signed out and can't upload it again.
     it("an older note uploaded after the other phone's newer one leaves the newer one in the cloud", async () => {
@@ -748,6 +793,8 @@ const command = fc.oneof(
     fc.record({ type: fc.constant('saveWhileSyncing'), device, date, mood, note }),
     fc.record({ type: fc.constant('saveTwice'), device, date, mood, note, mood2: mood, note2: note }),
     fc.record({ type: fc.constant('syncBoth') }),
+    fc.record({ type: fc.constant('saveUntouched'), device, date }),
+    fc.record({ type: fc.constant('saveUntouchedWhileSyncing'), device, date }),
 );
 
 /**
@@ -809,28 +856,64 @@ async function runCommands(commands, s) {
         else if (c.type === 'saveWhileSyncing') {
             // The editor opens before the sync starts, and the save lands wherever the scheduler puts it,
             // so the sync can bring the other phone's newer note while it is open (row 54).
-            const baseNote = await editorNote(phone, c.date);
+            const opened = await editorOpens(phone, c.date);
             const at = tick();
             await scheduled(s, () => Promise.all([
                 phone.engine.runSyncCycle(SESSION),
                 s.schedule(Promise.resolve(), `${c.device} saves ${c.date}`)
-                    .then(() => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseNote })),
+                    .then(() => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood ?? undefined, baseNote: opened.note })),
             ]));
             await settle();
-            const noteChanged = c.note !== baseNote;
-            writes.push({ ...c, type: 'save', at, noteChanged });
-            // Rows 8 and 39: the save is the newest write anywhere, so the phone must still show it,
-            // and its note if it changed the note.
-            expect(await phone.mood.getEntry(c.date)).toMatchObject(noteChanged ? { mood: c.mood, note: c.note } : { mood: c.mood });
+            const gradeChanged = c.mood !== opened.mood;
+            const noteChanged = c.note !== opened.note;
+            if (gradeChanged || noteChanged) {
+                // Rows 8, 39 and 64: the save is the newest write anywhere, so the phone must still show
+                // what it changed. A part it left alone shows what the phone held when the save landed,
+                // which a sync may have brought while the editor was open.
+                const shown = await phone.mood.getEntry(c.date);
+                expect(shown).toMatchObject({ ...(gradeChanged ? { mood: c.mood } : {}), ...(noteChanged ? { note: c.note } : {}) });
+                writes.push({ ...c, type: 'save', at, gradeChanged, noteChanged, mood: shown.mood });
+            }
         }
         else if (c.type === 'save') {
-            writes.push({ ...c, ...(await save(phone, c.date, c.mood, c.note)) });
+            const done = await save(phone, c.date, c.mood, c.note);
+            if (done.gradeChanged || done.noteChanged)
+                writes.push({ ...c, ...done });
+        }
+        else if (c.type === 'saveUntouched' || c.type === 'saveUntouchedWhileSyncing') {
+            // Row 64: the editor opens on what this phone holds, and Save is tapped with nothing changed.
+            // That changes nothing, so it is no write, and every day must still end as its changes left it.
+            // In the second kind a sync runs while the editor is open and can bring the other phone's newer
+            // grade or note.
+            const opened = await phone.mood.getEntry(c.date);
+            if (opened) {
+                const untouched = { date: c.date, mood: opened.mood, note: opened.note ?? '', baseMood: opened.mood, baseNote: opened.note ?? '' };
+                tick();
+                if (c.type === 'saveUntouched')
+                    await phone.mood.upsertEntry(untouched);
+                else
+                    await scheduled(s, () => Promise.all([
+                        phone.engine.runSyncCycle(SESSION),
+                        s.schedule(Promise.resolve(), `${c.device} saves ${c.date} untouched`).then(() => phone.mood.upsertEntry(untouched)),
+                    ]));
+                await settle();
+            }
         }
         else if (c.type === 'saveTwice') {
             // One editor saves twice: the second save starts from the first one's text.
-            const baseNote = await editorNote(phone, c.date);
-            const [first, second] = await quickTwice(phone, s, () => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseNote }), () => phone.mood.upsertEntry({ date: c.date, mood: c.mood2, note: c.note2, baseNote: c.note }));
-            writes.push({ type: 'save', device: c.device, date: c.date, mood: c.mood, note: c.note, at: first.at, noteChanged: c.note !== baseNote }, { type: 'save', device: c.device, date: c.date, mood: c.mood2, note: c.note2, at: second.at, noteChanged: c.note2 !== c.note });
+            const opened = await editorOpens(phone, c.date);
+            const [first, second] = await quickTwice(phone, s, () => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood ?? undefined, baseNote: opened.note }), () => phone.mood.upsertEntry({ date: c.date, mood: c.mood2, note: c.note2, baseMood: c.mood, baseNote: c.note }));
+            // Nothing else writes the day between the two, so each leaves the grade it changed, or the held one.
+            let held = opened.mood;
+            for (const change of [
+                { mood: c.mood, note: c.note, at: first.at, gradeChanged: c.mood !== opened.mood, noteChanged: c.note !== opened.note },
+                { mood: c.mood2, note: c.note2, at: second.at, gradeChanged: c.mood2 !== c.mood, noteChanged: c.note2 !== c.note },
+            ]) {
+                if (!change.gradeChanged && !change.noteChanged)
+                    continue;
+                held = change.gradeChanged ? change.mood : held;
+                writes.push({ type: 'save', device: c.device, date: c.date, ...change, mood: held });
+            }
         }
         else if (await phone.mood.getEntry(c.date)) {
             const at = tick();
@@ -910,6 +993,8 @@ describe('two phones, one account: properties', () => {
             fc.record({ type: fc.constant('saveTwice'), device, date, mood, note, mood2: mood, note2: note }),
             fc.record({ type: fc.constant('syncBoth') }),
             fc.record({ type: fc.constant('switchNotes'), device, on: fc.boolean() }),
+            fc.record({ type: fc.constant('saveUntouched'), device, date }),
+            fc.record({ type: fc.constant('saveUntouchedWhileSyncing'), device, date }),
         );
         await fc.assert(fc.asyncProperty(fc.array(notesCommand, { maxLength: 14 }), fc.constantFrom('A', 'B'), fc.scheduler(), async (commands, last, s) => {
             clock = START;

@@ -521,14 +521,18 @@ export async function getEntry(date) {
     return entries[date] ? cloneEntry(entries[date]) : null;
 }
 /**
- * Create or update an entry (upsert). Preserves createdAt on updates and always updates updatedAt.
+ * Create or update an entry (upsert). Preserves createdAt on updates.
  * The note's own time (`noteAt`, decision 20) moves only when the person changed the note: its text
  * differs from `entry.baseNote`, the text the editor opened with (row 54), or, without one, from the
  * note the phone holds. Otherwise the note the phone holds now stays, text and time, so a grade
  * saved over a note this phone never received, or received while the editor was open, doesn't
- * replace it (rows 53, 54). Resolves to the saved entry.
+ * replace it (rows 53, 54). The grade is the person's only when it differs from `entry.baseMood`, the
+ * grade the editor opened with, or, without one, from the grade the phone holds. Otherwise the held
+ * grade stays (row 64). A save that changes neither writes nothing, so an untouched day can't come
+ * out newer than another phone's change. Resolves to the saved entry, or to the stored one when
+ * nothing changed.
  */
-export async function upsertEntry({ baseNote, ...entry }) {
+export async function upsertEntry({ baseNote, baseMood, ...entry }) {
     return withEntriesWriteLock(async () => {
         try {
             await ensureLocalPersistenceReady();
@@ -549,8 +553,12 @@ export async function upsertEntry({ baseNote, ...entry }) {
             const updatedAt = Math.max(now, createdAt);
             const heldNote = existing?.note ?? '';
             const noteChanged = safeNote !== (typeof baseNote === 'string' ? normalizeNote(baseNote) : heldNote);
+            const gradeChanged = !existing || entry.mood !== (typeof baseMood === 'string' ? baseMood : existing.mood);
+            if (!gradeChanged && !noteChanged)
+                return cloneEntry(existing);
             const next = {
                 ...entry,
+                mood: gradeChanged ? entry.mood : existing.mood,
                 note: noteChanged ? safeNote : heldNote,
                 createdAt,
                 updatedAt,

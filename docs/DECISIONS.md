@@ -178,7 +178,8 @@ If you change one of these, update this doc and the relevant module comments.
 - **Why**: rows 51, 52 and 53 in `docs/engineering/AUDIT_2026-11.md`. With one time for the whole day, a phone could not order two notes when the day's last grade change came from another phone, or from a phone that never had the note. And with one switch per phone (§ 19), "off removes the notes from the cloud" could not hold: one phone's removal took the other phone's backup with it, or the other phone put it back. A Kairo account holds one person's timeline, so one choice fits it.
 - **What changes for the person**: turning note sync on or off on one phone turns it on or off on every phone signed in to the account, once they sync. Notes written on any of them while it was off upload when it's turned on. A phone signing in to an account with note sync on uploads the notes it already holds. The Account copy says this.
 - **Verify**: the journal notes tests and the note properties in `src/cloud/sync/twoDevices.property.test.js`; `npm run test:supabase-local` runs the database rule and the removal against real Postgres.
-- **Failure mode**: a new part of a day that can change on its own (a photo, a tag) added under the day's one time instead of its own; a new editor that saves without the text it opened with.
+- **Addendum** (2026-12-07, audit row 64): the grade follows the note's rule. Editors pass the grade they opened with, an untouched grade keeps the one the phone holds, and a save that changes neither part writes nothing (`docs/engineering/SYNC_DESIGN.md` §17). The grade still has no time of its own on the phone: a note-only save moves the day's time.
+- **Failure mode**: a new part of a day that can change on its own (a photo, a tag) added under the day's one time instead of its own; a new editor that saves without the grade and text it opened with.
 
 ### 21) The app's privacy manifest says only what Kairo does
 

@@ -267,6 +267,45 @@ describe('moodStorage reliability edge cases', () => {
             jest.restoreAllMocks();
         }
     });
+    // Row 64: Save tapped with nothing changed writes nothing, so an untouched day can't come out newer
+    // than a change another phone made.
+    it('a save that changes neither the grade nor the note writes nothing', async () => {
+        const { upsertEntry, getEntry } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            await upsertEntry({ date: '2026-02-03', mood: 'B', note: 'kept' });
+            at(2000);
+            expect(await upsertEntry({ date: '2026-02-03', mood: 'B', note: 'kept', baseMood: 'B', baseNote: 'kept' })).toMatchObject({ mood: 'B', note: 'kept', updatedAt: 1000, noteAt: 1000 });
+            expect(await upsertEntry({ date: '2026-02-03', mood: 'B', note: 'kept' })).toMatchObject({ updatedAt: 1000 });
+            expect(await getEntry('2026-02-03')).toMatchObject({ updatedAt: 1000, noteAt: 1000 });
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
+    // Row 64: an editor passes the grade it opened with. If the person didn't change it, the grade the
+    // phone holds now stays, even when a sync brought a newer one while the editor was open.
+    it('a save that keeps the grade its editor opened with keeps the grade the phone holds now', async () => {
+        const { upsertEntry, mergeAllEntriesForSync, getEntry } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            await upsertEntry({ date: '2026-02-04', mood: 'B', note: 'first' });
+            // A pull brings the other phone's newer grade while an editor still shows B.
+            await mergeAllEntriesForSync((local) => ({ ...local, '2026-02-04': { ...local['2026-02-04'], mood: 'D', updatedAt: 1500 } }));
+            at(2000);
+            expect(await upsertEntry({ date: '2026-02-04', mood: 'B', note: 'first', baseMood: 'B', baseNote: 'first' })).toMatchObject({ mood: 'D', note: 'first', updatedAt: 1500 });
+            at(3000);
+            expect(await upsertEntry({ date: '2026-02-04', mood: 'B', note: 'second', baseMood: 'B', baseNote: 'first' })).toMatchObject({ mood: 'D', note: 'second', noteAt: 3000 });
+            at(4000);
+            expect(await upsertEntry({ date: '2026-02-04', mood: 'A', note: 'second', baseMood: 'B', baseNote: 'second' })).toMatchObject({ mood: 'A', note: 'second', updatedAt: 4000, noteAt: 3000 });
+            expect(await getEntry('2026-02-04')).toMatchObject({ mood: 'A', note: 'second' });
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
     it('upsertEntry throws on impossible calendar day (no partial write)', async () => {
         const { upsertEntry, getAllEntries } = require('./moodStorage');
         const mod = require('@react-native-async-storage/async-storage');
