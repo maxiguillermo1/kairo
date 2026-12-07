@@ -17,10 +17,10 @@ describe('goalsStorage foundation', () => {
             seen.push(lastLocalChangeAt >= pullStartedAt);
             return lastLocalChangeAt >= pullStartedAt;
         };
-        expect(await goals.replaceGoalsForSync([], keepLocal)).toBe(false);
+        expect(await goals.patchGoalsForSync(() => ({}), keepLocal)).toBe(false);
         expect(seen).toEqual([true]);
         expect((await goals.getGoals()).map((g) => g.id)).toEqual(['g1']);
-        expect(await goals.replaceGoalsForSync([], async () => false)).toBe(true);
+        expect(await goals.patchGoalsForSync(() => ({}), async () => false)).toBe(true);
         expect(await goals.getGoals()).toEqual([]);
     });
     // Gate 8: the pull patches the goals it read instead of replacing them all.

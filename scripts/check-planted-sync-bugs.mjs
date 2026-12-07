@@ -20,6 +20,7 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const PROPERTIES = 'src/cloud/sync/twoDevices.property.test.js';
+const PROTOTYPE = 'src/cloud/sync/syncDesign.prototype.test.js';
 
 /** `row` is the audit row the fix belongs to (docs/engineering/AUDIT_2026-11.md), or the ship bar gate. */
 const PLANTS = [
@@ -107,7 +108,7 @@ const PLANTS = [
       file: "src/cloud/auth/freshSignInFlow.js",
       from: "    await mergeCapturedIntoLocal(captured);",
       to: "",
-      tests: [PROPERTIES], match: "row 41" },
+      tests: [PROTOTYPE, PROPERTIES], match: "row 41" },
     { id: "S2", row: "41", what: "sign-in never uploads what the phone made",
       file: "src/cloud/auth/freshSignInFlow.js",
       from: "    await enqueueFullLocalSnapshotForCloud(captured);",

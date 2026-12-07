@@ -217,17 +217,13 @@ export async function replaceAllGoalsForDev(goals) {
     return replaceAllGoals(goals, { notify: true });
 }
 /**
- * Cloud pull: replace all goals without queueing them for upload again. `keepLocal(lastLocalChangeAt)`
- * runs under the write lock, after any change that took the lock first, and can keep the phone's
- * goals instead (audit row 45). Resolves whether the goals were replaced.
+ * First sign-in: replace all goals with the merged set without queueing them for upload again.
  */
-export async function replaceGoalsForSync(goals, keepLocal) {
-    return replaceAllGoals(goals, { notify: false }, keepLocal);
+export async function replaceGoalsForSync(goals) {
+    return replaceAllGoals(goals, { notify: false });
 }
-function replaceAllGoals(goals, options, keepLocal) {
+function replaceAllGoals(goals, options) {
     return withWriteLock(async () => {
-        if (keepLocal && (await keepLocal(lastLocalChangeAt)))
-            return false;
         const goalsById = {};
         for (const raw of goals) {
             const goal = normalizeGoal(raw);
