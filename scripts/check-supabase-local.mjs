@@ -7,7 +7,7 @@
  * It creates two users and about 18,000 rows, so it refuses any URL that isn't on this machine.
  */
 import { createClient } from '@supabase/supabase-js';
-import { selectAllRows, selectUserRow } from '../src/cloud/sync/cloudRead.js';
+import { readSyncWatermark, selectAllRows, selectUserRow } from '../src/cloud/sync/cloudRead.js';
 import { MULTI_ROW_TABLES, SINGLE_ROW_TABLES } from '../src/cloud/sync/cloudTables.js';
 
 const url = process.env.SUPABASE_URL?.trim();
@@ -186,6 +186,22 @@ async function main() {
     const goalsAfter = await selectAllRows(a.client, 'goals', { userId: a.id, ...MULTI_ROW_TABLES.goals });
     check(settingsAfter.length === 7 && settingsAfter.every((row) => row.value_json !== 'planted'), "another user can't change A's settings", `${settingsAfter.length} rows`);
     check(goalsAfter.length === 6, "another user can't delete A's goals", `${goalsAfter.length} goals left`);
+
+    console.log('\nGate 8: a pull reads only what changed since its watermark');
+    const moodRow = (date, extra = {}) => ({ user_id: b.id, date, mood: 'B', note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null, ...extra });
+    const since = (watermark) => selectAllRows(b.client, 'mood_entries', { userId: b.id, ...MULTI_ROW_TABLES.mood_entries, since: watermark });
+    const first = await readSyncWatermark(b.client);
+    check(/^\d+$/.test(first ?? ''), 'a signed-in user reads the watermark', first);
+    await b.client.from('mood_entries').upsert(moodRow('2031-03-01'), { onConflict: 'user_id,date' });
+    const changed = await since(first);
+    check(changed.length === 1 && changed[0].date === '2031-03-01', 'only the row changed after the watermark comes back', `${changed.length} rows`);
+    const second = await readSyncWatermark(b.client);
+    const unchanged = await since(second);
+    check(unchanged.length === 0, 'nothing comes back when nothing changed since', `${unchanged.length} rows`);
+    const forged = await b.client.from('mood_entries').upsert(moodRow('2031-03-02', { changed_xid: '1' }), { onConflict: 'user_id,date' });
+    check(!forged.error && (await since(second)).some((row) => row.date === '2031-03-02'), "the server stamps changed_xid, whatever a client sends", forged.error?.message);
+    const anonWatermark = await anon.rpc('sync_watermark');
+    check(Boolean(anonWatermark.error), 'a signed-out client cannot read the watermark');
   } finally {
     for (const user of users) await admin.auth.admin.deleteUser(user.id);
   }

@@ -23,13 +23,15 @@ function noopApplier(overrides = {}) {
     };
 }
 describe('pullCloudDataToLocal', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         jest.clearAllMocks();
         mockCloud.reset();
+        const storage = require('@react-native-async-storage/async-storage');
+        await (storage.default ?? storage).clear();
     });
-    // Gate 8, open: every sync downloads every row again, changed or not. A ten-year history is about
-    // 18,000 rows, read in pages of 1,000 on every sync.
-    it.failing('gate 8: a sync after nothing changed downloads no rows', async () => {
+    // Gate 8: every sync downloaded every row again, changed or not, about 18,000 rows for a ten-year
+    // history. A pull now reads only rows changed since the last pull's watermark.
+    it('gate 8: a sync after nothing changed downloads no rows', async () => {
         mockCloud.tables.mood_entries = owned([{ date: '2026-05-01', mood: 'B', note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null }]);
         mockCloud.tables.habit_selections = owned([{ date: '2026-05-01', habit_id: 'workout', updated_at_ms: 1, deleted_at: null }]);
         mockCloud.tables.reminder_items = owned([{ id: 'r1', date: '2026-05-01', item_json: { id: 'r1', title: 'Call', done: false, sortIndex: 0 }, updated_at_ms: 1, deleted_at: null }]);

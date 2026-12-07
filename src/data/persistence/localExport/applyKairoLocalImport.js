@@ -16,6 +16,9 @@ function isBlockedImportKey(key) {
         return true;
     if (key.startsWith('kairo.migrationBackup.'))
         return true;
+    // Sync state (the outbox, download cursors) belongs to this device, never to a file.
+    if (key.startsWith('kairo.sync.'))
+        return true;
     return false;
 }
 /**

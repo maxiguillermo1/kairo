@@ -58,4 +58,19 @@ describe('userDataExportRepository', () => {
         const loaded = await getAllEntries();
         expect(Object.keys(loaded)).toHaveLength(3);
     });
+    // Gate 8: an import replaces local data without telling sync, so the next pull reads everything,
+    // and a file can't bring this device's sync state with it.
+    it('import makes the next pull read everything, and takes no sync state from the file', async () => {
+        const { loadSyncCursors, saveSyncCursors } = require('../../cloud/sync/syncCursors');
+        await saveSyncCursors('user-1', { mood_entries: '42' }, (await loadSyncCursors('user-1')).generation);
+        const record = generateSyntheticMoodEntries(1);
+        await getAsyncStorage().setItem('kairo.entries', JSON.stringify(record));
+        const { exportUserDataJson, importUserDataFromJson } = require('./userDataExportRepository');
+        const exported = JSON.parse(await exportUserDataJson());
+        exported.kv['kairo.sync.outbox'] = JSON.stringify([{ kind: 'mood_delete', date: '2026-05-01', id: 'planted' }]);
+        exported.kv['kairo.sync.cursors.v1'] = JSON.stringify({ userId: 'user-1', tables: { mood_entries: '9999' } });
+        await importUserDataFromJson(JSON.stringify(exported));
+        expect((await loadSyncCursors('user-1')).cursors).toEqual({});
+        expect(await getAsyncStorage().getItem('kairo.sync.outbox')).toBeNull();
+    });
 });

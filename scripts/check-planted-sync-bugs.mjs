@@ -21,7 +21,7 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const PROPERTIES = 'src/cloud/sync/twoDevices.property.test.js';
 
-/** `row` is the audit row the fix belongs to (docs/engineering/AUDIT_2026-11.md). */
+/** `row` is the audit row the fix belongs to (docs/engineering/AUDIT_2026-11.md), or the ship bar gate. */
 const PLANTS = [
     { id: "M1", row: "35", what: "cloud tombstones never remove a local entry (row 35 class)",
       file: "src/cloud/sync/moodMerge.js",
@@ -273,6 +273,51 @@ const PLANTS = [
       from: "        for (const key of SHARED_SETTINGS) {\n            if (key in values)",
       to: "        for (const key of Object.keys(values)) {\n            if (key in values)",
       tests: ["src/data/storage/settingsStorage.test.js"], match: "switches" },
+    { id: "C1", row: "gate 8", what: "a wipe keeps the download cursors",
+      file: "src/data/sync/localUserDataReset.js",
+      from: "    await clearSyncCursors();\n",
+      to: "",
+      tests: [PROPERTIES], match: "signs out and back in|every" },
+    { id: "C2", row: "gate 8", what: "turning note sync on keeps the mood cursor",
+      file: "src/data/sync/journalNoteSync.js",
+      from: "    await clearSyncCursors(['mood_entries']);\n",
+      to: "",
+      tests: [PROPERTIES], match: "turning note sync on" },
+    { id: "C3", row: "gate 8", what: "an import keeps the download cursors",
+      file: "src/data/repositories/userDataExportRepository.js",
+      from: "    await clearSyncCursors();\n",
+      to: "",
+      tests: ["src/data/repositories/userDataExportRepository.test.js"], match: "import makes the next pull" },
+    { id: "C4", row: "gate 8", what: "an import takes sync state from the file",
+      file: "src/data/persistence/localExport/applyKairoLocalImport.js",
+      from: "    if (key.startsWith('kairo.sync.'))\n        return true;\n",
+      to: "",
+      tests: ["src/data/repositories/userDataExportRepository.test.js"], match: "import makes the next pull" },
+    { id: "C5", row: "gate 8", what: "a pull saves cursors over a later clear",
+      file: "src/cloud/sync/syncCursors.js",
+      from: "    if (sinceGeneration !== generation)\n        return false;\n",
+      to: "",
+      tests: ["src/cloud/sync/syncCursors.test.js"], match: "does not save over" },
+    { id: "C6", row: "gate 8", what: "reads skip rows stamped exactly at the watermark",
+      file: "src/cloud/sync/cloudRead.js",
+      from: "query = query.gte('changed_xid', since);",
+      to: "query = query.gt('changed_xid', since);",
+      tests: [PROPERTIES, "src/cloud/sync/cloudRead.test.js"], match: "gate 8|incremental reads" },
+    { id: "C7", row: "gate 8", what: "the watermark ignores writes still in progress",
+      file: "src/cloud/sync/testing/fakePostgrest.js",
+      from: "String(inProgress.size > 0 ? Math.min(...inProgress) : nextXid)",
+      to: "String(nextXid)",
+      tests: [PROPERTIES, "src/cloud/sync/cloudRead.test.js"], match: "gate 8|incremental reads" },
+    { id: "C8", row: "gate 8", what: "cursors advance before the pull has merged anything",
+      file: "src/cloud/sync/cloudPull.js",
+      from: "    const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };\n",
+      to: "    const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };\n    if (watermark)\n        await saveSyncCursors(userId, Object.fromEntries(INCREMENTAL_TABLES.map((table) => [table, watermark])), generation);\n",
+      tests: [PROPERTIES], match: "every" },
+    { id: "C9", row: "gate 8", what: "the watermark is read after the rows",
+      file: "src/cloud/sync/cloudPull.js",
+      from: "    const watermark = await readSyncWatermark(client);\n    const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };\n    const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table], since: cursors[table] });\n    const one = (table) => selectUserRow(client, table, { userId, columns: SINGLE_ROW_TABLES[table] });\n    const [moodRows, habitRows, goalRows, progressRows, reminderRows, settingRows, trackedRow, tasksRow, insightsRow] = await Promise.all([\n        all('mood_entries'),\n        all('habit_selections'),\n        all('goals'),\n        all('goal_progress'),\n        all('reminder_items'),\n        all('setting_items'),\n        one('tracked_habits'),\n        one('tasks_records'),\n        one('insights_reflection_timing'),\n    ]);\n",
+      to: "    const { cursors, generation } = await loadSyncCursors(userId);\n    const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table], since: cursors[table] });\n    const one = (table) => selectUserRow(client, table, { userId, columns: SINGLE_ROW_TABLES[table] });\n    const [moodRows, habitRows, goalRows, progressRows, reminderRows, settingRows, trackedRow, tasksRow, insightsRow] = await Promise.all([\n        all('mood_entries'),\n        all('habit_selections'),\n        all('goals'),\n        all('goal_progress'),\n        all('reminder_items'),\n        all('setting_items'),\n        one('tracked_habits'),\n        one('tasks_records'),\n        one('insights_reflection_timing'),\n    ]);\n    const watermark = await readSyncWatermark(client);\n",
+      tests: [PROPERTIES], match: "every|gate 8" },
 ];
 
 function runPlant(plant) {
@@ -310,10 +355,11 @@ function runPlant(plant) {
         : { ok: false, detail: `not caught by any of ${ran} tests` };
 }
 
+const where = (plant) => (plant.row.startsWith('gate') ? plant.row : `row ${plant.row}`);
 const args = process.argv.slice(2);
 if (args.includes('--list')) {
     for (const plant of PLANTS)
-        console.log(`${plant.id.padEnd(4)} row ${plant.row.padEnd(3)} ${plant.what}`);
+        console.log(`${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}`);
     process.exit(0);
 }
 const unknown = args.filter((id) => !PLANTS.some((plant) => plant.id === id));
@@ -327,7 +373,7 @@ for (const plant of chosen) {
     const { ok, detail } = runPlant(plant);
     if (!ok)
         missed += 1;
-    console.log(`${ok ? 'caught' : 'MISSED'}  ${plant.id.padEnd(4)} row ${plant.row.padEnd(3)} ${plant.what}\n        ${detail}`);
+    console.log(`${ok ? 'caught' : 'MISSED'}  ${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}\n        ${detail}`);
 }
 console.log(`\n${chosen.length - missed} of ${chosen.length} planted bugs caught.`);
 process.exit(missed > 0 ? 1 : 0);

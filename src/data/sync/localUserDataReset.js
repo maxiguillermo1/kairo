@@ -3,6 +3,7 @@
  * @module data/sync/localUserDataReset
  */
 import { clearOutbox } from '../../cloud/sync/syncOutbox';
+import { clearSyncCursors } from '../../cloud/sync/syncCursors';
 import { clearAllUserData, purgeLocalBackupCopies } from '../storage/userDataReset';
 import { invalidateMoodEntriesSessionCache } from '../storage/moodStorage';
 import { invalidateHabitSelectionsSessionCache } from '../storage/habitSelectionsStorage';
@@ -14,6 +15,8 @@ export async function resetLocalUserDataCompletely() {
     await clearAllUserData();
     await insightsReflectionStateStorage.clearAll();
     await clearOutbox();
+    // Gate 8: the next pull reads everything again, since the data the cursors described is gone.
+    await clearSyncCursors();
     await purgeLocalBackupCopies();
     invalidateMoodEntriesSessionCache();
     invalidateHabitSelectionsSessionCache();

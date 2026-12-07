@@ -181,6 +181,18 @@ Settings uploaded as one blob stamped with the upload time, so any settings writ
 - Pull merges under the settings write lock (`src/cloud/sync/settingMerge.js`, `mergeSettingsForSync`): a cloud row at the same time or later than the phone's own change wins, and takes its time. The phone's change times are saved, so they cover a change whose outbox write hasn't landed, and a restart. Only shared settings come back from the merge: each phone's switches stay its own (row 47).
 - A first sign-in uploads each setting the device changed at the time it changed (§8).
 
+### 14. Download only what changed: gate 8
+
+Every sync read every row again, about 18,000 for a ten-year history. A pull now reads only the rows changed since the last pull that finished.
+
+- **The cursor.** Every synced row records the transaction that last wrote it, `changed_xid` (`xid8`), stamped by a trigger on insert and update, never by the client (migration `20261207060000_changed_xid_cursor.sql`). A pull first calls `sync_watermark()`: the oldest transaction still in progress, `pg_snapshot_xmin(pg_current_snapshot())`. Every transaction older than that has committed or rolled back, and `xid8` values increase strictly monotonically and are never reused (PostgreSQL docs §9.28.8, and the `xid8` entry under Object Identifier Types). The pull reads the rows with `changed_xid` at or after its previous watermark, merges them, then keeps the new watermark. A change whose transaction commits after a later one's is read on the next pull instead of skipped. Rows can be read twice; every merge is idempotent.
+- **Why not a timestamp or a sequence.** Both are assigned when a write starts, not when it commits, so a reader that keeps the largest value it saw skips a write that started earlier and committed later. The two-phone test "a change whose upload commits after a later one is still downloaded" is that case.
+- **Which tables.** Moods, check-offs, reminders and settings merge row by row, so they read incrementally. Goals and goal progress still read in full, because their pull replaces the whole goals record (§11). The single-row tables (tracked habits, the reminders record, insights timing) are one row each.
+- **Cursors** live in `kairo.sync.cursors.v1` (`src/cloud/sync/syncCursors.js`), per table, for one account. They are saved only after every merge of a pull has landed, and never over a clear that came after the pull loaded them. Anything that removes or replaces local synced data clears them, so the next pull reads everything: a wipe (sign-out, account deletion, Clear All Data), an import (which also refuses `kairo.sync.*` keys from the file), and turning Sync journal notes on or off (moods only, so notes another phone uploaded arrive). Another account's cursors are ignored.
+- **Fallback.** When the server has no `sync_watermark` (a project without this migration), the pull reads everything and saves no cursor, as before.
+- **Assumption.** The watermark and the reads come from the same primary database. Read replicas behind an API load balancer could serve a read that lags the watermark; Kairo uses none.
+- **Privacy review** (CLAUDE.md: no new network call without one). `sync_watermark()` returns one number: how far the database's transactions have come. It names no user and no row, takes no input, and only signed-in users may call it (`anon` and `public` are revoked). `changed_xid` is a transaction number, readable only through each user's own rows under row-level security.
+
 ## Order of work after the decisions
 
 Each step is one commit with its failing test first. The prototype's `it.failing` tests become plain tests as each lands.

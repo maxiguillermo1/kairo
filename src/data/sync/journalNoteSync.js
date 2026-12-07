@@ -6,6 +6,7 @@
 import { getSettings, setSyncJournalNotesSetting } from '../storage/settingsStorage';
 import { getAllEntries } from '../storage/moodStorage';
 import { notifyMoodEntriesUpserted } from './syncBridge';
+import { clearSyncCursors } from '../../cloud/sync/syncCursors';
 
 /** Read by push and pull through the cloud note policy. Throws if settings can't be read. */
 export async function journalNotesSyncEnabled() {
@@ -21,5 +22,7 @@ export async function setSyncJournalNotes(enabled) {
     await setSyncJournalNotesSetting(enabled);
     if (before === (enabled === true))
         return;
+    // Gate 8: read every mood again, so notes other phones uploaded before this switch arrive.
+    await clearSyncCursors(['mood_entries']);
     notifyMoodEntriesUpserted(Object.values(await getAllEntries()).filter(Boolean));
 }

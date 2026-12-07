@@ -6,6 +6,10 @@
  * - A select returns only the columns it names. An upsert merges into the row it conflicts with.
  * - An upsert older than the row it conflicts with in `KEEP_NEWER_TABLES` leaves that row alone, as
  *   the database's keep-newer trigger does (audit rows 43 to 46, `supabase/migrations/`).
+ * - Each write is one transaction. It takes the next transaction id when its request starts, and
+ *   its rows land, stamped with that id in `changed_xid`, when it ends; until then it is in progress.
+ *   `rpc('sync_watermark')` returns the oldest id still in progress, or the next id when none is,
+ *   like `pg_snapshot_xmin(pg_current_snapshot())` (gate 8).
  * Tests can hold a read open, run code right after each read, fail the next read or write of a
  * table, and order every request through a gate.
  * @module cloud/sync/testing/fakePostgrest
@@ -143,6 +147,8 @@ export function createFakePostgrest() {
     /** When set, every request waits on `gate({ op, table, from })` first, so a test can order them. */
     let gate = null;
     let writeObserver = null;
+    let nextXid = 1;
+    const inProgress = new Set();
 
     async function read(table, compute, from) {
         if (gate)
@@ -225,36 +231,57 @@ export function createFakePostgrest() {
 
     /** A client whose requests name `from` (a device) to the gate. Every client shares the tables. */
     const clientFor = (from = null) => ({
+        rpc: async (name) => {
+            if (gate)
+                await gate({ op: 'rpc', table: name, from });
+            if (name !== 'sync_watermark')
+                return { data: null, error: new Error(`fakePostgrest: no function ${name}`) };
+            return { data: String(inProgress.size > 0 ? Math.min(...inProgress) : nextXid), error: null };
+        },
         from: (table) => ({
             select: (columns, options) => select(table, columns, options, from),
             upsert: async (input, { onConflict }) => {
-                if (gate)
-                    await gate({ op: 'upsert', table, from });
-                const failure = failed(table);
-                if (failure)
-                    return failure;
-                const keys = onConflict.split(',');
-                for (const row of Array.isArray(input) ? input : [input]) {
-                    const list = rows(table);
-                    const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
-                    if (i >= 0 && KEEP_NEWER_TABLES.has(table) && row.updated_at_ms < list[i].updated_at_ms)
-                        continue;
-                    if (i >= 0)
-                        list[i] = { ...list[i], ...row };
-                    else
-                        list.push({ ...row });
+                const xid = nextXid++;
+                inProgress.add(xid);
+                try {
+                    if (gate)
+                        await gate({ op: 'upsert', table, from });
+                    const failure = failed(table);
+                    if (failure)
+                        return failure;
+                    const keys = onConflict.split(',');
+                    for (const row of Array.isArray(input) ? input : [input]) {
+                        const list = rows(table);
+                        const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
+                        if (i >= 0 && KEEP_NEWER_TABLES.has(table) && row.updated_at_ms < list[i].updated_at_ms)
+                            continue;
+                        if (i >= 0)
+                            list[i] = { ...list[i], ...row, changed_xid: xid };
+                        else
+                            list.push({ ...row, changed_xid: xid });
+                    }
+                    writeObserver?.({ table, rows: Array.isArray(input) ? input : [input], from });
+                    return { error: null };
                 }
-                writeObserver?.({ table, rows: Array.isArray(input) ? input : [input], from });
-                return { error: null };
+                finally {
+                    inProgress.delete(xid);
+                }
             },
             insert: async (newRows) => {
-                if (gate)
-                    await gate({ op: 'insert', table, from });
-                const failure = failed(table);
-                if (failure)
-                    return failure;
-                rows(table).push(...newRows.map((r) => ({ ...r })));
-                return { error: null };
+                const xid = nextXid++;
+                inProgress.add(xid);
+                try {
+                    if (gate)
+                        await gate({ op: 'insert', table, from });
+                    const failure = failed(table);
+                    if (failure)
+                        return failure;
+                    rows(table).push(...newRows.map((r) => ({ ...r, changed_xid: xid })));
+                    return { error: null };
+                }
+                finally {
+                    inProgress.delete(xid);
+                }
             },
             delete: () => remove(table, from),
         }),
@@ -297,6 +324,8 @@ export function createFakePostgrest() {
             failReadOnce.clear();
             gate = null;
             writeObserver = null;
+            nextXid = 1;
+            inProgress.clear();
             limits.maxRows = SUPABASE_DEFAULT_MAX_ROWS;
         },
     };

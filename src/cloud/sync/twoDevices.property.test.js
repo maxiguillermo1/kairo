@@ -1359,6 +1359,74 @@ describe('two phones, one account: first sign-in', () => {
             .toEqual({ checkOffs: [checkOff(day, habitId)], reminders: { [day]: [`${item.id} open`] } });
     });
 
+    // Gate 8: a pull reads only rows changed at or after the last pull's watermark, the oldest write
+    // still in progress. So a change whose upload commits after a later change's is read next time.
+    it('gate 8: a change whose upload commits after a later one is still downloaded', async () => {
+        phones = createPhones();
+        await syncUntilQuiet(phones);
+        await save(phones.A, '2026-03-01', 'A', 'from A');
+        let releaseA;
+        const held = new Promise((resolve) => (releaseA = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'mood_entries')
+                await held;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await save(phones.B, '2026-03-02', 'B', 'from B');
+        await sync(phones.B); // B's change commits while A's is still in progress
+        await sync(phones.B); // B reads its own change, which is newer than A's
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await sync(phones.B);
+        expect(await phoneView(phones.B)).toEqual({ '2026-03-01': { mood: 'A', note: 'from A' }, '2026-03-02': { mood: 'B', note: 'from B' } });
+    });
+
+    // Gate 8: the watermark is read before the rows. Read after them, a change committed in between
+    // would sit below the next pull's start and never be downloaded.
+    it('gate 8: a change committed while the other phone is mid-pull is still downloaded', async () => {
+        phones = createPhones();
+        await syncUntilQuiet(phones);
+        let atWatermark;
+        const bReachedWatermark = new Promise((resolve) => (atWatermark = resolve));
+        let releaseB;
+        const held = new Promise((resolve) => (releaseB = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'B' && r.op === 'rpc') {
+                atWatermark();
+                await held;
+            }
+        });
+        tick();
+        const bSyncing = phones.B.engine.runSyncCycle(SESSION);
+        await bReachedWatermark;
+        await save(phones.A, '2026-03-01', 'A', 'from A');
+        await sync(phones.A);
+        releaseB();
+        await bSyncing;
+        mockCloud.setRequestGate(null);
+        await sync(phones.B);
+        expect(await phoneView(phones.B)).toEqual({ '2026-03-01': { mood: 'A', note: 'from A' } });
+    });
+
+    it('gate 8: a sync with nothing new downloads nothing, and turning note sync on downloads every mood again', async () => {
+        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
+        await save(phones.A, '2026-03-01', 'A', '');
+        await syncUntilQuiet(phones);
+        const served = () => mockCloud.rowsServed.mood_entries ?? 0;
+        let before = served();
+        await sync(phones.B);
+        expect(served() - before).toBe(0);
+        tick();
+        await phones.B.journalNotes.setSyncJournalNotes(true);
+        await settle();
+        before = served();
+        await sync(phones.B);
+        expect(served() - before).toBe(1);
+    });
+
     it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {
         await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 12 }), async (commands) => {
             clock = START;

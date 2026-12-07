@@ -11,7 +11,8 @@ import { mergeReminderDay, parseReminderRows, queuedReminderChanges, supersededR
 import { mergeSettings, parseSettingRows } from './settingMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
-import { selectAllRows, selectUserRow } from './cloudRead';
+import { readSyncWatermark, selectAllRows, selectUserRow } from './cloudRead';
+import { loadSyncCursors, saveSyncCursors } from './syncCursors';
 import { MULTI_ROW_TABLES, SINGLE_ROW_TABLES } from './cloudTables';
 /** Live rows by date, plus cloud tombstones (date → updated_at_ms). */
 function parseCloudMoods(rows) {
@@ -82,13 +83,19 @@ function buildGoalsRecord(goalRows, progressRows) {
     }
     return goalsById;
 }
+/** Tables whose pull merges row by row, so it can read only the rows that changed (gate 8). */
+const INCREMENTAL_TABLES = ['mood_entries', 'habit_selections', 'reminder_items', 'setting_items'];
 export async function pullCloudDataToLocal(user, applier) {
     const client = getSupabaseClient();
     if (!client)
         throw new Error('Supabase client unavailable');
     const userId = user.id;
     const pulledAtMs = Date.now();
-    const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table] });
+    // Gate 8: the watermark comes first, then only rows changed since the last pull's. Goals still
+    // read in full, because their pull replaces the whole goals record.
+    const watermark = await readSyncWatermark(client);
+    const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };
+    const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table], since: cursors[table] });
     const one = (table) => selectUserRow(client, table, { userId, columns: SINGLE_ROW_TABLES[table] });
     const [moodRows, habitRows, goalRows, progressRows, reminderRows, settingRows, trackedRow, tasksRow, insightsRow] = await Promise.all([
         all('mood_entries'),
@@ -165,6 +172,9 @@ export async function pullCloudDataToLocal(user, applier) {
     if (insightsRow?.payload_json && typeof insightsRow.payload_json === 'object' && !(await hasQueuedOp('insights_timing_snapshot'))) {
         await applier.applyInsightsTiming(insightsRow.payload_json);
     }
+    // Every merge above has landed, so the next pull may start from this pull's watermark.
+    if (watermark)
+        await saveSyncCursors(userId, Object.fromEntries(INCREMENTAL_TABLES.map((table) => [table, watermark])), generation);
     return {
         pulledAtMs,
         moodCount: Object.keys(cloudMoods).length,

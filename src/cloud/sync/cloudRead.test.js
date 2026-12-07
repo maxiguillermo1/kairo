@@ -1,7 +1,7 @@
 /**
  * @fileoverview selectAllRows and selectUserRow against the shared PostgREST fake (audit row 37).
  */
-import { rowsAfterFilter, selectAllRows, selectUserRow } from './cloudRead';
+import { readSyncWatermark, rowsAfterFilter, selectAllRows, selectUserRow } from './cloudRead';
 import { toLocalDayKey } from '../../lib/utils/date';
 const { createFakePostgrest } = require('./testing/fakePostgrest');
 
@@ -88,6 +88,36 @@ describe('selectAllRows', () => {
     it('refuses a column list without the key, which would lose its place', async () => {
         await expect(selectAllRows(cloud.client, 'habit_selections', { userId: USER_ID, columns: 'habit_id', key: ['date', 'habit_id'] }))
             .rejects.toThrow('columns must include the key (date)');
+    });
+});
+
+// Gate 8: a pull reads only the rows changed at or after the last pull's watermark.
+describe('incremental reads', () => {
+    it('reads only rows a write stamped at or after the watermark, across pages', async () => {
+        cloud.limits.maxRows = 2;
+        await cloud.client.from('mood_entries').upsert(moodRows(3), { onConflict: 'user_id,date' });
+        const watermark = await readSyncWatermark(cloud.client);
+        await cloud.client.from('mood_entries').upsert(moodRows(5).slice(1), { onConflict: 'user_id,date' });
+        const rows = await selectAllRows(cloud.client, 'mood_entries', { userId: USER_ID, columns: 'date,mood', key: ['date'], since: watermark });
+        expect(rows.map((r) => r.date)).toEqual(days(5).slice(1));
+    });
+    it('gives the oldest write still in progress, so a write that commits late is not passed over', async () => {
+        let release;
+        cloud.setRequestGate(async (r) => {
+            if (r.op === 'upsert')
+                await new Promise((resolve) => (release = resolve));
+        });
+        const slow = cloud.client.from('mood_entries').upsert(moodRows(1), { onConflict: 'user_id,date' });
+        await Promise.resolve();
+        cloud.setRequestGate(null);
+        await cloud.client.from('habit_selections').upsert([{ user_id: USER_ID, date: days(1)[0], habit_id: 'workout' }], { onConflict: 'user_id,date,habit_id' });
+        const watermark = await readSyncWatermark(cloud.client);
+        release();
+        await slow;
+        expect(await selectAllRows(cloud.client, 'mood_entries', { userId: USER_ID, columns: 'date,mood', key: ['date'], since: watermark })).toHaveLength(1);
+    });
+    it('has no watermark when the server has no such function, so the pull reads everything', async () => {
+        expect(await readSyncWatermark({ rpc: async () => ({ data: null, error: new Error('Could not find the function') }) })).toBeNull();
     });
 });
 

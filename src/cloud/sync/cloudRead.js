@@ -36,7 +36,18 @@ const sameKey = (key, a, b) => key.every((column) => a[column] === b[column]);
  * complete when the server returns fewer rows than asked, and when another device adds or deletes
  * rows during the read.
  */
-export async function selectAllRows(client, table, { userId, columns, key, pageSize = PAGE_SIZE }) {
+/**
+ * Gate 8: the server's watermark, read before a pull's first page (docs/engineering/SYNC_DESIGN.md
+ * §14). Null when the server has no such function yet; the pull then reads every row, as before.
+ */
+export async function readSyncWatermark(client) {
+    const { data, error } = await client.rpc('sync_watermark');
+    return error || data == null ? null : String(data);
+}
+/**
+ * `since`, when given, keeps only rows changed at or after that watermark (gate 8).
+ */
+export async function selectAllRows(client, table, { userId, columns, key, since, pageSize = PAGE_SIZE }) {
     const selected = new Set(columns.split(',').map((c) => c.trim()));
     const missing = key.filter((column) => !selected.has(column));
     if (missing.length > 0)
@@ -45,6 +56,8 @@ export async function selectAllRows(client, table, { userId, columns, key, pageS
     let last = null;
     for (;;) {
         let query = client.from(table).select(columns, { count: 'exact' }).eq('user_id', userId);
+        if (since != null)
+            query = query.gte('changed_xid', since);
         if (last)
             query = key.length === 1 ? query.gt(key[0], last[key[0]]) : query.or(rowsAfterFilter(key, last));
         for (const column of key)
