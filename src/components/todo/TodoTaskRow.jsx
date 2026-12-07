@@ -5,7 +5,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  */
 import React, { useCallback, useMemo, useRef } from 'react';
 import { View, Text, StyleSheet, Pressable, } from 'react-native';
-import { Swipeable } from 'react-native-gesture-handler';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { spacing, typography, useAppTheme } from '../../theme';
 import { Touchable } from '../../ui/Touchable';
@@ -113,5 +113,5 @@ export const TodoTaskRow = React.memo(function TodoTaskRow({ item, dayKey, showS
                     haptics.select();
                     onEditReminder?.(item.id);
                 }, style: styles.reminderHit, accessibilityRole: "button", accessibilityLabel: item.reminderMinutes != null ? `Change reminder time for ${item.title}` : `Add reminder time for ${item.title}`, children: _jsx(Ionicons, { name: item.reminderMinutes != null ? 'time' : 'time-outline', size: 22, color: item.reminderMinutes != null ? s.blue : s.tertiaryLabel, accessibilityElementsHidden: true, importantForAccessibility: "no" }) })) : null] }));
-    return (_jsx(Swipeable, { ref: swipeRef, friction: 2, enableTrackpadTwoFingerGesture: true, rightThreshold: 40, renderRightActions: renderRightActions, enabled: !isDragging, overshootRight: false, children: rowInner }));
+    return (_jsx(ReanimatedSwipeable, { ref: swipeRef, friction: 2, enableTrackpadTwoFingerGesture: true, rightThreshold: 40, renderRightActions: renderRightActions, enabled: !isDragging, overshootRight: false, children: rowInner }));
 });
