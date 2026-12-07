@@ -122,7 +122,7 @@ export default function CalendarView() {
                 return;
             yearPagerRef.current?.scrollToIndex({ index: idx, animated: false });
         });
-    }, [pagerReady, route.params?.year, yearToIndex, yearsStart]);
+    }, [isFocusedRef, mountedRef, pagerReady, route.params?.year, yearToIndex, yearsStart]);
     const usable = windowHeight - insets.top - HEADER_VISUAL_HEIGHT_ESTIMATE - bottomOverlaySpace;
     const gridPadBase = Math.max(0, Math.floor((usable - MINI_GRID_HEIGHT_ESTIMATE) / 2));
     const gridPadTop = gridPadBase + GRID_SHIFT_DOWN_PX;
@@ -191,6 +191,7 @@ export default function CalendarView() {
         calendarMoodStyle,
         calLimits.miniMonthTitle,
         entriesByMonthKey,
+        entriesRevisionRef,
         gridHorizontalPadStyle,
         gridWrapperPadStyle,
         isDark,
@@ -213,7 +214,7 @@ export default function CalendarView() {
         entriesRevision: entriesRevisionRef.current,
         moodGradeColorStyle,
         isDark,
-    }), [entriesByMonthKey, todayKey, calendarMoodStyle, yearListEpoch, moodGradeColorStyle, isDark]);
+    }), [entriesByMonthKey, entriesRevisionRef, todayKey, calendarMoodStyle, yearListEpoch, moodGradeColorStyle, isDark]);
     const screenStyle = useMemo(() => ({ flex: 1, backgroundColor: sys.background }), [sys.background]);
     return (_jsxs(SafeAreaView, { style: screenStyle, edges: ['top'], children: [_jsx(ScreenHeader, { title: String(yearBase), showSettings: true, onPressSettings: openSettings, contentPaddingHorizontal: screenHeaderPrimaryTabPaddingX }), _jsx(PerfProfiler, { id: "list.calendarYearPager", children: _jsx(FlatList, { ref: yearPagerRef, style: screenStyle, data: years, keyExtractor: keyExtractor, horizontal: true, pagingEnabled: true, accessibilityLabel: "Year calendar pages", accessibilityHint: "Swipe left or right to move between years", showsHorizontalScrollIndicator: false, initialScrollIndex: initialYearIndex, getItemLayout: (_, index) => ({ length: windowWidth, offset: windowWidth * index, index }), onLayout: () => setPagerReady(true), removeClippedSubviews: true, initialNumToRender: 1, windowSize: 2, maxToRenderPerBatch: 1, updateCellsBatchingPeriod: 50, onScrollToIndexFailed: (info) => {
                         if (scrollRetryTimeoutRef.current)

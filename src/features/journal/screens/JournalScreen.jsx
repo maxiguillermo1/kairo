@@ -377,7 +377,7 @@ export default function JournalScreen() {
                 },
             },
         ]);
-    }, [reloadJournalEntries]);
+    }, [focusedRef, mountedRef, reloadJournalEntries]);
     const handleCloseEdit = useCallback(() => {
         setEditingEntry(null);
     }, []);
@@ -405,7 +405,7 @@ export default function JournalScreen() {
             logger.warn('journal.edit.save.failed', { dateKey: editingEntry.date });
             Alert.alert('Error', 'Failed to save. Please try again.');
         }
-    }, [editMood, editNote, editingEntry, reloadJournalEntries]);
+    }, [editMood, editNote, editingEntry, focusedRef, mountedRef, reloadJournalEntries]);
     const keyExtractor = useCallback((item) => item.date, []);
     const journalRowStyles = useMemo(() => ({
         row: styles.row,

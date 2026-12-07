@@ -247,6 +247,7 @@ export default function CalendarScreen() {
         moodGradeColorStyle,
         onCalendarCardInnerLayout,
         rm,
+        selectedDateRef,
         timelineMonthStyles,
         todayKey,
     ]);

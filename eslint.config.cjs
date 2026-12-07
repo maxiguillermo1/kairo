@@ -53,7 +53,9 @@ module.exports = [
     rules: {
       ...(reactHooks.configs?.recommended?.rules ?? {}),
       'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^React$' }],
-      'react-hooks/exhaustive-deps': 'warn',
+      // An error, so a missing dependency can't sit among warnings nobody reads. The last six were
+      // stable refs from custom hooks, now listed (gate 2).
+      'react-hooks/exhaustive-deps': 'error',
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'no-var': 'error',
       'prefer-const': ['error', { destructuring: 'all' }],
