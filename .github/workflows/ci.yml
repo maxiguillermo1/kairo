@@ -86,6 +86,11 @@ jobs:
           eval "$(supabase status -o env)"
           DATABASE_URL="$DB_URL" npm run check:rls
 
+      - name: Supabase's advisors, with planted findings they must catch (gate 4)
+        run: |
+          eval "$(supabase status -o env)"
+          DATABASE_URL="$DB_URL" npm run check:advisors
+
       - name: Put pgbench on the PATH
         run: command -v pgbench || ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1 >> "$GITHUB_PATH"
 

@@ -65,7 +65,7 @@ Supabase recommends wrapping `auth.uid()` in a select so a policy evaluates it o
 | real local Supabase: `auth.uid()` | 360 (358, 364, 360) |
 | real local Supabase: `(select auth.uid())` | 350 (350, 348, 356) |
 
-In the cloud session the runs overlap and the two rounds disagree. On the real stack the runs are tight and the bare call is about 3% faster. Inferred cause: sync always filters on `user_id` (`.eq('user_id', userId)`, `src/cloud/sync/cloudRead.js`), which Supabase's same page also recommends, so an index finds the account's rows first and the policy is checked only on those. Decision: no migration now; the wrapped form bought nothing in three rounds. Revisit if a query ever reads without the user filter, or if Supabase's advisor is added to CI.
+In the cloud session the runs overlap and the two rounds disagree. On the real stack the runs are tight and the bare call is about 3% faster. Inferred cause: sync always filters on `user_id` (`.eq('user_id', userId)`, `src/cloud/sync/cloudRead.js`), which Supabase's same page also recommends, so an index finds the account's rows first and the policy is checked only on those. Decision: no migration now; the wrapped form bought nothing in three rounds. Revisit if a query ever reads without the user filter. Supabase's advisor now runs in CI (`npm run check:advisors`), and its 18 `auth_rls_initplan` findings are a reviewed exception until 2027-06-01 (`scripts/advisor-exceptions.json`).
 
 ## Not measured
 

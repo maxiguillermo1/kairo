@@ -1,0 +1,29 @@
+[
+  {
+    "lint": "auth_rls_initplan",
+    "objects": [
+      "public.app_settings",
+      "public.goal_progress",
+      "public.goals",
+      "public.habit_selections",
+      "public.insights_reflection_timing",
+      "public.mood_entries",
+      "public.profiles",
+      "public.reminder_items",
+      "public.setting_items",
+      "public.task_day_items",
+      "public.tasks_records",
+      "public.tracked_habits"
+    ],
+    "reason": "Every policy calls auth.uid() bare instead of (select auth.uid()). Every sync query also filters on user_id, so an index finds the account's rows first and the policy runs only on those. On a real local Supabase the bare call was about 3% faster, and the wrapped form bought nothing in three rounds (docs/engineering/LOAD_TEST.md, Policies with (select auth.uid())). Revisit if a query reads without the user filter.",
+    "until": "2027-06-01"
+  },
+  {
+    "lint": "authenticated_security_definer_function_executable",
+    "objects": [
+      "public.delete_own_account"
+    ],
+    "reason": "Account → Delete account calls it while signed in. It deletes the caller's auth.users row, which a signed-in role can't, and nothing else. npm run check:rls proves a signed-in user can't delete another account through it, and signed-out callers are refused by grant (audit row 55).",
+    "until": "2027-06-01"
+  }
+]

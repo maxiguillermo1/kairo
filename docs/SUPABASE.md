@@ -116,6 +116,7 @@ The sync link (`kairo.sync.link`, `src/cloud/sync/syncLink.js`) records whether 
 ### Delete account
 
 - RPC `delete_own_account()` removes `auth.users` row (cascade deletes all user tables). Only a signed-in user can call it (`20261207080000`).
+- Supabase's advisors run against every migration in CI (`npm run check:advisors`). `20261207090000` pins `touch_changed_xid()`'s search_path, revokes EXECUTE on the signup trigger function `handle_new_user()` and drops pg_graphql, which Kairo doesn't use, so `/graphql/v1` shows nothing. At WARN or worse, the dashboard's database advisors should then list only the two reviewed exceptions in `scripts/advisor-exceptions.json` (inferred). Auth settings have advisors of their own, which this check doesn't run.
 
 ## Privacy & security
 

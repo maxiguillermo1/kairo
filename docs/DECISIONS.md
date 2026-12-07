@@ -187,6 +187,13 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: the iOS build workflow keeps the manifest prebuild writes and fails when the built app's manifest differs from it (`scripts/check-privacy-manifest.mjs`, tests in `scripts/lib/privacyManifest.test.js`).
 - **Failure mode**: a new native module that uses a category the app doesn't declare. `app.config.test.js` fails on it before App Store Connect would.
 
+### 22) Supabase's advisors run on every migration, with reviewed exceptions
+
+- **Decision** (2026-12-07, under Maxi's standing go-ahead): CI runs splinter, the lints behind the Security and Performance Advisors in Supabase's dashboard, against a local Supabase with every migration (`npm run check:advisors`). Any finding at WARN or ERROR fails the build unless `scripts/advisor-exceptions.json` covers it with a reason and a review date. The copy is splinter `cc529aa`, pinned by hash in `scripts/vendor/splinter/`.
+- **Why**: on a fresh database, splinter found a function with a mutable search_path and a `SECURITY DEFINER` function the API roles could execute (measured, audit row 61). With Supabase's default grants, GraphQL would also show every table's name and columns to the anon key (inferred). Nothing ran these lints before a deploy. Splinter rather than `supabase db advisors`: the CLI 3.5.0 that CI pins embeds an older set of lints, without 0026 to 0029, so a planted `SECURITY DEFINER` function went unreported (measured by running the CLI's `issues` command on one, and by the lint names its binary holds).
+- **Verify**: each run plants a function with a mutable search_path, a `SECURITY DEFINER` function, a table without row-level security and, where pg_graphql is available, a table GraphQL shows, in a transaction it rolls back, and fails if splinter misses any. In CI a skipped plant fails too. `scripts/lib/advisorFindings.test.js` covers the exceptions rules.
+- **Failure mode**: an exception outlives its reason. Each has a review date, and an exception the advisors no longer need fails the build until it is removed.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.
