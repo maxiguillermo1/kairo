@@ -29,6 +29,7 @@
     "configure:oauth": "node scripts/configure-oauth-providers.mjs",
     "check:secrets": "node scripts/check-secrets-not-committed.mjs",
     "check:agent-docs": "node scripts/check-agent-docs.mjs",
+    "check:planted-bugs": "node scripts/check-planted-sync-bugs.mjs",
     "check:deps": "EXPO_OFFLINE=1 npx expo install --check",
     "measure:launch": "node scripts/release-measure/measure-launch.mjs",
     "prebuild:ios": "npx expo prebuild --platform ios --clean",
