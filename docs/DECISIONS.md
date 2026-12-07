@@ -140,22 +140,22 @@ If you change one of these, update this doc and the relevant module comments.
 
 ### 17) The poteto and cinna skills run Kairo work
 
-- **Decision**: engineering work follows the `poteto` skill (edited 2026-12-02). Questions that need sources go to the `cinna` skill (edited 2026-11-30), and nothing below its SOURCE-VERIFIED level is stated as fact. Kairo's decisions stay in this file, not in `~/local-ai/DECISIONS.md`. Where a skill and `CLAUDE.md` disagree, `CLAUDE.md` wins, and Maxi's direct instructions win over both.
+- **Decision**: engineering work follows the `poteto` skill. Questions that need sources go to the `cinna` skill, and nothing below its SOURCE-VERIFIED level is stated as fact. Kairo's decisions stay in this file, not in `~/local-ai/DECISIONS.md`. Where a skill and `CLAUDE.md` disagree, `CLAUDE.md` wins, and Maxi's direct instructions win over both.
 - **Why**: the updated skills add what Kairo's harness lacked. They name problems with the field's term, check a proposed charter against the running system before adopting it, hand Mac-only steps over as one Terminal block with preflight checks and a return list, and rate research claims on a maturity ladder.
 - **Checked against the repo** (2026-12-06, `bd689da`):
   - Already in place: telling the cloud VM apart from the Mac (`.nvmrc`, the case-exact docs check, the Linux limits in `CLAUDE.md`).
-  - Contradicted by evidence: poteto's reproducible launch, drive and capture harness with a feature map. The harness behind the release timings lives outside the repo (`docs/engineering/AUDIT_2026-11.md`, Release measurements), and no feature map exists. Closing that is phase 1 of `docs/engineering/SHIP_BAR.md`.
+  - Contradicted by evidence then, closed since: poteto's reproducible launch, drive and capture harness with a feature map. Both are in the repo as of `ae36c8b` (`npm run measure:launch`, `docs/engineering/FEATURE_MAP.md`).
   - New and adopted: expert terms in goals and audit rows, the charter check, the Mac handoff format, cinna's maturity ladder.
   - Not needed yet: a cinna state doc. It starts with the first research question that spans sessions.
-- **Verify**: a session's synced copies of the two skills hash (SHA-256) to prefixes `a24df55ce5adbfd9` (poteto) and `5b8dfea01b09ffe1` (cinna), and poteto has a Vocabulary section.
-- **Failure mode**: a session working from an older cached skill. Check the hashes before trusting its method.
+- **Verify**: a session's report gives the SHA-256 prefix of each skill copy it loaded and of the newest copy synced to that machine, and they match. The 2026-12-06 Mac session loaded poteto `2efa9a0fa3a7f99d` and cinna `e8fa6adfe328d8dc`, while a newer poteto (`54da1b3ff0d58d59`, which adds a Text audit section) synced mid-session. That section doesn't bear on a measurement run.
+- **Failure mode**: a session working from an older copy than the newest, as that one did. Prefixes pinned in this file can't catch it, because every skill edit breaks them. The two pinned here before went stale the day they were written.
 
 ### 18) iPhone backups include all of Kairo's local data
 
 - **Decision** (Maxi, 2026-12-06): iPhone backups keep everything Kairo stores, not only `kairo.db`. `app.config.js` sets `RCTAsyncStorageExcludeFromBackup` to false, so AsyncStorage (reminders, the tracked-habits list, settings, sync state) is backed up alongside the mood entries.
 - **Why**: AsyncStorage leaves its folder out of backups unless that key is false (`@react-native-async-storage/async-storage` 2.2.0, `RNCAsyncStorage.mm:521-526`). A restored iPhone got its mood timeline back and lost every reminder, the habits list and its settings (audit row 38).
 - **What else comes back**: the sync link and the outbox. A restored device resumes sync if the Keychain login came back with it (`expo-secure-store`), and otherwise moves to "sign in again" and keeps its data (`src/cloud/sync/syncLink.js`). A restored queued change deletes only the removals the user made, and only cloud rows older than them (audit row 40), so it can't erase what other devices added since the backup. Journal notes were already in backups through `kairo.db`, so no new kind of data enters them.
-- **Verify**: `app.config.test.js`; `npx expo config --type introspect` shows the key as false in both variants; on a rebuilt Simulator build, the AsyncStorage folder reports `isExcludedFromBackup` false.
+- **Verify**: `app.config.test.js`; `npx expo config --type introspect` shows the key as false in both variants; in the Simulator, once the build has run (AsyncStorage applies the key at its first read), `xattr -l` shows no `com.apple.metadata:com_apple_backup_excludeItem` on the AsyncStorage folder (`Library/Application Support/<bundle ID>/RCTAsyncLocalStorage_V1`) or on `Documents/SQLite/kairo.db`. That passed on 2026-12-06 for a Release build of `480cf2e`, and the build before it had the flag on the folder. Foundation's `isExcludedFromBackup` read on the Mac is no check, because it reads true for every path in the Simulator folder.
 - **Failure mode**: the key dropped from `app.config.js`, or a build made without prebuild picking it up. The test catches the first; the Simulator check catches the second.
 
 ### Good vs bad extensions
