@@ -15,7 +15,7 @@ function noopApplier(overrides = {}) {
         mergeHabitSelections: async (merge) => merge({}, new Map()),
         applyTrackedHabitIds: async () => undefined,
         applyGoalsRecord: async () => undefined,
-        applySettings: async () => undefined,
+        mergeSettings: async (merge) => merge({ values: {}, times: {} }),
         applyTasksRecord: async () => undefined,
         applyTaskDayItems: async () => undefined,
         applyInsightsTiming: async () => undefined,
@@ -26,6 +26,20 @@ describe('pullCloudDataToLocal', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         mockCloud.reset();
+    });
+    // Row 50: each shared setting is a cloud row with the time it changed.
+    it('merges settings as records: a setting the cloud changed later wins, one this phone changed later stays', async () => {
+        mockCloud.tables.setting_items = owned([
+            { key: 'appearance', value_json: 'dark', updated_at_ms: 200 },
+            { key: 'habitsEnabled', value_json: true, updated_at_ms: 100 },
+        ]);
+        let merged;
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier({
+            mergeSettings: async (merge) => {
+                merged = await merge({ values: { appearance: 'light', habitsEnabled: false }, times: { appearance: 150, habitsEnabled: 300 } });
+            },
+        }));
+        expect(merged).toEqual({ values: { appearance: 'dark', habitsEnabled: false }, times: { appearance: 200, habitsEnabled: 300 } });
     });
     it('merges cloud moods into local ones, newer wins, in one locked step', async () => {
         mockCloud.tables.mood_entries = owned([

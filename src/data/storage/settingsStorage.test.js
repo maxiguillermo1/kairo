@@ -154,7 +154,11 @@ describe('settingsStorage device-only switches', () => {
         const settings = require('./settingsStorage');
         await settings.setSyncJournalNotesSetting(true);
         await settings.setLocalOnlyMode(true);
-        await settings.setSettingsForSync({ ...(await settings.getSettings()), syncJournalNotes: false, localOnlyMode: false, appearance: 'dark' });
+        // Even a merge that returns the switches cannot change them.
+        await settings.mergeSettingsForSync(async ({ values, times }) => ({
+            values: { ...values, appearance: 'dark', syncJournalNotes: false, localOnlyMode: false },
+            times: { ...times, appearance: 5, syncJournalNotes: 5 },
+        }));
         const after = await settings.getSettings();
         expect({ notes: after.syncJournalNotes, localOnly: after.localOnlyMode, appearance: after.appearance })
             .toEqual({ notes: true, localOnly: true, appearance: 'dark' });
@@ -164,5 +168,47 @@ describe('settingsStorage device-only switches', () => {
         const cloud = settingsForCloud({ appearance: 'dark', syncJournalNotes: true, localOnlyMode: true, cloudBackupPromptDismissed: true });
         expect(cloud).toEqual({ appearance: 'dark' });
         expect(DEVICE_ONLY_SETTINGS.every((key) => !(key in cloud))).toBe(true);
+    });
+});
+
+// Row 50: each shared setting keeps the time it last changed, saved with its value.
+describe('settingsStorage change times', () => {
+    let notifySettingChanges;
+    beforeEach(async () => {
+        jest.resetModules();
+        const mod = require('@react-native-async-storage/async-storage');
+        await (mod?.default ?? mod).clear();
+        notifySettingChanges = jest.fn();
+        jest.doMock('../sync/syncBridge', () => ({ notifySettingChanges }));
+        jest.spyOn(Date, 'now').mockReturnValue(1000);
+    });
+    afterEach(() => {
+        jest.dontMock('../sync/syncBridge');
+        jest.restoreAllMocks();
+    });
+    const queued = () => notifySettingChanges.mock.calls.flatMap(([changes]) => changes);
+    it('a change queues each shared setting it changed, with its time, and never a switch', async () => {
+        const settings = require('./settingsStorage');
+        await settings.setAppearancePreference('dark');
+        await settings.setSyncJournalNotesSetting(true);
+        await settings.setHabitsEnabled(true);
+        expect(queued()).toEqual([
+            { key: 'appearance', value: 'dark', at: 1000 },
+            { key: 'habitsEnabled', value: true, at: 1000 },
+            { key: 'todayExtensionsOrder', value: ['goals', 'todo', 'habits'], at: 1000 },
+        ]);
+    });
+    it('keeps the times through a cold start', async () => {
+        const settings = require('./settingsStorage');
+        await settings.setAppearancePreference('dark');
+        settings.invalidateSettingsSessionCache();
+        expect(await settings.getSharedSettingsWithTimes()).toMatchObject({ values: { appearance: 'dark' }, times: { appearance: 1000 } });
+    });
+    it("a pull's write keeps the times it merged and queues nothing", async () => {
+        const settings = require('./settingsStorage');
+        await settings.mergeSettingsForSync(async ({ values, times }) => ({ values: { ...values, appearance: 'light' }, times: { ...times, appearance: 7 } }));
+        expect(queued()).toEqual([]);
+        settings.invalidateSettingsSessionCache();
+        expect(await settings.getSharedSettingsWithTimes()).toMatchObject({ values: { appearance: 'light' }, times: { appearance: 7 } });
     });
 });

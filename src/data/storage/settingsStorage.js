@@ -4,7 +4,7 @@
  */
 import { logger } from '../../lib/security/logger';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
-import { notifySettingsChanged } from '../sync/syncBridge';
+import { notifySettingChanges } from '../sync/syncBridge';
 import { storage } from './asyncStorage';
 const SETTINGS_KEY = 'kairo.settings';
 const CORRUPT_PREFIX = `${SETTINGS_KEY}.corrupt.`;
@@ -49,6 +49,8 @@ function stackOrdersEqual(a, b) {
     return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 let settingsCache = null;
+/** When each shared setting last changed, here or on another phone (ms; absent means never). Audit row 50. */
+let syncTimesCache = {};
 let settingsLoadPromise = null;
 let settingsSessionEpoch = 0;
 /** Bumps when persisted settings are written to the in-memory cache. */
@@ -155,6 +157,7 @@ export async function getSettings() {
                 return storage.getItem(SETTINGS_KEY);
             });
             const next = safeParseSettings(json);
+            syncTimesCache = parseSyncTimes(json);
             // If JSON exists but parsing yields defaults, quarantine to avoid repeated weird states.
             if (typeof json === 'string' && json.length > 0) {
                 try {
@@ -212,6 +215,8 @@ export async function setSettings(next) {
  * journal notes or syncs at all, and the other phone's older copy can't change it.
  */
 export const DEVICE_ONLY_SETTINGS = ['syncJournalNotes', 'localOnlyMode', 'cloudBackupPromptDismissed'];
+/** The settings that sync, each as its own record (audit row 50): every setting but the device-only ones. */
+export const SHARED_SETTINGS = Object.keys(DEFAULT_SETTINGS).filter((key) => !DEVICE_ONLY_SETTINGS.includes(key));
 /** The settings that sync: everything but the device-only ones. */
 export function settingsForCloud(settings) {
     const out = { ...settings };
@@ -219,12 +224,43 @@ export function settingsForCloud(settings) {
         delete out[key];
     return out;
 }
-/** Cloud pull: replace settings without queueing them for upload again, keeping this phone's own switches. */
-export async function setSettingsForSync(next) {
+function parseSyncTimes(json) {
+    try {
+        const raw = JSON.parse(json)?.syncTimes;
+        return Object.fromEntries(SHARED_SETTINGS.filter((key) => Number.isFinite(raw?.[key]) && raw[key] > 0).map((key) => [key, raw[key]]));
+    }
+    catch {
+        return {};
+    }
+}
+/** The shared settings a write changed, each `{ key, value, at }`. */
+function sharedChanges(before, after, at) {
+    return SHARED_SETTINGS.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+        .map((key) => ({ key, value: after[key], at }));
+}
+/** The shared settings and when each last changed, for the first sign-in's upload. */
+export async function getSharedSettingsWithTimes() {
     return withSettingsWriteLock(async () => {
         const current = await getSettings();
-        const own = Object.fromEntries(DEVICE_ONLY_SETTINGS.map((key) => [key, current[key]]));
-        await persistSettingsUnlocked({ ...next, ...own }, { notify: false });
+        return { values: settingsForCloud(current), times: { ...syncTimesCache } };
+    });
+}
+/**
+ * Pull's write, which sync doesn't hear about. `merge({ values, times })` gets the shared settings
+ * and their times under the settings write lock, so a change lands before or after it, never inside
+ * it. Only shared settings come back from it: this phone's switches stay its own (audit row 47).
+ */
+export async function mergeSettingsForSync(merge) {
+    return withSettingsWriteLock(async () => {
+        const current = await getSettings();
+        const { values, times } = await merge({ values: settingsForCloud(current), times: { ...syncTimesCache } });
+        const next = { ...current };
+        for (const key of SHARED_SETTINGS) {
+            if (key in values)
+                next[key] = values[key];
+        }
+        const keptTimes = Object.fromEntries(SHARED_SETTINGS.filter((key) => Number.isFinite(times[key])).map((key) => [key, times[key]]));
+        await persistSettingsUnlocked(safeParseSettings(JSON.stringify(next)), { times: keptTimes });
     });
 }
 function assertValidSettingsForDev(next) {
@@ -258,7 +294,11 @@ function assertValidSettingsForDev(next) {
         throw new Error(`[settingsStorage.setSettings] Invalid todayExtensionsOrder: ${String(ord)}`);
     }
 }
-async function persistSettingsUnlocked(next, { notify = true } = {}) {
+/**
+ * A user's write (`times` omitted) notes the time of each shared setting it changes and queues those
+ * changes for upload. Pull's write passes the times it merged and queues nothing.
+ */
+async function persistSettingsUnlocked(next, { times } = {}) {
     const normalized = { ...next, calendarMoodStyle: 'fill' };
     assertValidSettingsForDev(normalized);
     try {
@@ -266,11 +306,13 @@ async function persistSettingsUnlocked(next, { notify = true } = {}) {
         await ensureLocalPersistenceReady();
         assertLocalPersistenceWritable();
         const safeNext = cloneSettings(normalized);
-        await storage.setItem(SETTINGS_KEY, JSON.stringify(safeNext));
+        const changes = times ? [] : sharedChanges(settingsCache ?? (await getSettings()), safeNext, Date.now());
+        const nextTimes = times ?? { ...syncTimesCache, ...Object.fromEntries(changes.map((c) => [c.key, c.at])) };
+        await storage.setItem(SETTINGS_KEY, JSON.stringify({ ...safeNext, syncTimes: nextTimes }));
         settingsCache = safeNext;
+        syncTimesCache = nextTimes;
         settingsSessionEpoch += 1;
-        if (notify)
-            notifySettingsChanged(settingsForCloud(safeNext));
+        notifySettingChanges(changes);
     }
     catch (error) {
         logger.error('storage.settings.set.failed', { key: SETTINGS_KEY, error });
@@ -348,6 +390,7 @@ export function resetSettingsStorageSessionStateForTests() {
 }
 export function invalidateSettingsSessionCache() {
     settingsCache = null;
+    syncTimesCache = {};
     settingsLoadPromise = null;
     settingsWriteTail = Promise.resolve();
     settingsSessionEpoch = 0;

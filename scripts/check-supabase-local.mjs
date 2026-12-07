@@ -80,10 +80,11 @@ async function seedHistory(userId) {
   }))));
   await seed('reminder_items', days.slice(0, 1200).map((date, i) => ({ user_id: userId, id: `r${i}`, date, item_json: { id: `r${i}`, title: 'Water plants', done: false, sortIndex: 0 }, updated_at_ms: 1 })));
   await seed('tracked_habits', [{ user_id: userId, habit_ids: HABITS, updated_at_ms: 1 }]);
-  await seed('app_settings', [{ user_id: userId, settings_json: { habitsEnabled: true }, updated_at_ms: 1 }]);
+  const settings = { appearance: 'dark', calendarMoodStyle: 'fill', moodGradeColorStyle: 'solid', habitsEnabled: true, todayGoalsEnabled: false, todayTodoEnabled: false, todayExtensionsOrder: ['habits', 'goals', 'todo'] };
+  await seed('setting_items', Object.entries(settings).map(([key, value]) => ({ user_id: userId, key, value_json: value, updated_at_ms: 1 })));
   await seed('tasks_records', [{ user_id: userId, payload_json: { version: 1, tasksById: {} }, updated_at_ms: 1 }]);
   await seed('insights_reflection_timing', [{ user_id: userId, payload_json: {}, updated_at_ms: 1 }]);
-  return { mood_entries: 3650, habit_selections: 10950, goals: 6, goal_progress: 2400, reminder_items: 1200 };
+  return { mood_entries: 3650, habit_selections: 10950, goals: 6, goal_progress: 2400, reminder_items: 1200, setting_items: 7 };
 }
 
 const keyOf = (key) => (row) => key.map((column) => row[column]).join('\u0000');
@@ -158,6 +159,15 @@ async function main() {
     const staleRevive = await b.client.from('goals').upsert(goalRow('Run 5k', 2500, false), { onConflict: 'user_id,id' });
     check(!staleRevive.error && (await goalState())?.deleted_at !== null, "an older phone's copy doesn't bring back a goal deleted later", staleRevive.error?.message);
 
+    console.log('\nRow 50: a setting keeps its newer change');
+    const settingRow = (value, at) => ({ user_id: b.id, key: 'appearance', value_json: value, updated_at_ms: at });
+    const setting = async () => (await b.client.from('setting_items').select('value_json').eq('user_id', b.id).eq('key', 'appearance').maybeSingle()).data?.value_json;
+    await b.client.from('setting_items').upsert(settingRow('dark', 2000), { onConflict: 'user_id,key' });
+    const staleSetting = await b.client.from('setting_items').upsert(settingRow('light', 1000), { onConflict: 'user_id,key' });
+    check(!staleSetting.error && (await setting()) === 'dark', "an older phone's setting doesn't replace a later change", staleSetting.error?.message ?? await setting());
+    const laterSetting = await b.client.from('setting_items').upsert(settingRow('system', 3000), { onConflict: 'user_id,key' });
+    check(!laterSetting.error && (await setting()) === 'system', 'a later change replaces it', laterSetting.error?.message ?? await setting());
+
     console.log('\nGate 4: row-level security');
     const asB = await selectAllRows(b.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries });
     check(asB.length === 0, "another user reads none of A's entries", `${asB.length} rows`);
@@ -170,11 +180,11 @@ async function main() {
       user_id: a.id, date: '2030-01-01', mood: 'A', note: 'planted', created_at_ms: 1, updated_at_ms: 1,
     });
     check(Boolean(insertError), "another user can't add an entry to A's history");
-    await b.client.from('app_settings').update({ settings_json: { planted: true } }).eq('user_id', a.id);
+    await b.client.from('setting_items').update({ value_json: 'planted' }).eq('user_id', a.id);
     await b.client.from('goals').delete().eq('user_id', a.id);
-    const settingsAfter = await selectUserRow(a.client, 'app_settings', { userId: a.id, columns: 'settings_json' });
+    const settingsAfter = await selectAllRows(a.client, 'setting_items', { userId: a.id, ...MULTI_ROW_TABLES.setting_items });
     const goalsAfter = await selectAllRows(a.client, 'goals', { userId: a.id, ...MULTI_ROW_TABLES.goals });
-    check(!settingsAfter?.settings_json?.planted, "another user can't change A's settings");
+    check(settingsAfter.length === 7 && settingsAfter.every((row) => row.value_json !== 'planted'), "another user can't change A's settings", `${settingsAfter.length} rows`);
     check(goalsAfter.length === 6, "another user can't delete A's goals", `${goalsAfter.length} goals left`);
   } finally {
     for (const user of users) await admin.auth.admin.deleteUser(user.id);

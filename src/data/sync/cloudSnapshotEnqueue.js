@@ -6,7 +6,7 @@ import { getAllEntries } from '../storage/moodStorage';
 import { getHabitSelectionsRecordSnapshot } from '../storage/habitSelectionsStorage';
 import { getTrackedHabitIds } from '../storage/habitTrackingStorage';
 import { getGoals } from '../storage/goalsStorage';
-import { getSettings, settingsForCloud } from '../storage/settingsStorage';
+import { getSharedSettingsWithTimes } from '../storage/settingsStorage';
 import { getTasksRecordSnapshot, getTasksForDate } from '../storage/tasksStorage';
 import { insightsReflectionStateStorage } from '../storage/insightsReflectionStateStorage';
 import { enqueueSyncOperationsBatch } from '../../cloud/sync/syncOutbox';
@@ -25,13 +25,15 @@ export async function enqueueFullLocalSnapshotForCloud(deviceMade) {
         getHabitSelectionsRecordSnapshot(),
         getTrackedHabitIds(),
         getGoals(),
-        getSettings(),
+        getSharedSettingsWithTimes(),
         getTasksRecordSnapshot(),
         insightsReflectionStateStorage.getTimingState(),
     ]);
     const goalsById = Object.fromEntries(goals.map((g) => [g.id, g]));
     const ops = [
-        { kind: 'settings_snapshot', settings: settingsForCloud(settings) },
+        // Row 50: each shared setting someone changed uploads at the time it changed, so the newer of
+        // this phone's and the account's wins. One never changed keeps the account's.
+        ...Object.entries(settings.times).map(([key, at]) => ({ kind: 'setting_change', key, value: settings.values[key], at })),
         { kind: 'tracked_habits_snapshot', habitIds: trackedIds },
         { kind: 'goals_snapshot', record: { version: 2, goalsById } },
         { kind: 'tasks_snapshot', record: tasksRecord },

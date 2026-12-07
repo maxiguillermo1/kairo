@@ -8,7 +8,7 @@ import { getAllEntries, mergeAllEntriesForSync } from '../storage/moodStorage';
 import { mergeHabitSelectionsForSync } from '../storage/habitSelectionsStorage';
 import { setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
 import { replaceGoalsForSync } from '../storage/goalsStorage';
-import { setSettingsForSync } from '../storage/settingsStorage';
+import { mergeSettingsForSync } from '../storage/settingsStorage';
 import { mergeTaskDayForSync, replaceTasksRecordForSync } from '../storage/tasksStorage';
 import { replaceInsightsReflectionTimingForSync } from '../storage/insightsReflectionStateStorage';
 import { journalNotesSyncEnabled } from './journalNoteSync';
@@ -19,7 +19,7 @@ export const kairoCloudPullApplier = {
     mergeHabitSelections: mergeHabitSelectionsForSync,
     applyTrackedHabitIds: setTrackedHabitIdsForSync,
     applyGoalsRecord: (record, keepLocal) => replaceGoalsForSync(Object.values(record.goalsById ?? {}), keepLocal),
-    applySettings: setSettingsForSync,
+    mergeSettings: mergeSettingsForSync,
     applyTasksRecord: async (record) => {
         await replaceTasksRecordForSync(record);
     },

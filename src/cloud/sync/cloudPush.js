@@ -47,7 +47,16 @@ async function pushReminderChanges(userId, ops) {
         check(await client.from('reminder_items').upsert(rows.slice(i, i + ROWS_PER_REQUEST), { onConflict: 'user_id,id' }));
 }
 /** Record kinds that push in batches, each with its own uploader. */
-const BATCHED = { habit_change: pushHabitChanges, reminder_change: pushReminderChanges };
+/** Row 50: each queued setting change is a row with the time the setting changed. */
+async function pushSettingChanges(userId, ops) {
+    const client = getSupabaseClient();
+    if (!client)
+        throw new Error('Supabase client unavailable');
+    const rows = ops.map((op) => ({ user_id: userId, key: op.key, value_json: op.value, updated_at_ms: op.at }));
+    for (let i = 0; i < rows.length; i += ROWS_PER_REQUEST)
+        check(await client.from('setting_items').upsert(rows.slice(i, i + ROWS_PER_REQUEST), { onConflict: 'user_id,key' }));
+}
+const BATCHED = { habit_change: pushHabitChanges, reminder_change: pushReminderChanges, setting_change: pushSettingChanges };
 /**
  * Rows 11 and 40, as for habits: upsert goals and progress, then delete only the goals and progress
  * days the user deleted on this device. A goal another device changed after the deletion stays.
@@ -146,12 +155,6 @@ async function pushOperation(userId, op) {
         case 'goals_snapshot':
             await pushGoals(client, userId, Object.values(op.record.goalsById ?? {}), op);
             return;
-        case 'settings_snapshot': {
-            const { error } = await client.from('app_settings').upsert({ user_id: userId, settings_json: op.settings, updated_at_ms: Date.now() }, { onConflict: 'user_id' });
-            if (error)
-                throw error;
-            return;
-        }
         case 'tasks_snapshot': {
             const { error } = await client.from('tasks_records').upsert({ user_id: userId, payload_json: op.record, updated_at_ms: Date.now() }, { onConflict: 'user_id' });
             if (error)

@@ -8,6 +8,7 @@ import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
 import { mergeHabitSelections, parseHabitRows, queuedHabitChanges, supersededHabitChanges } from './habitMerge';
 import { mergeReminderDay, parseReminderRows, queuedReminderChanges, supersededReminderChanges } from './reminderMerge';
+import { mergeSettings, parseSettingRows } from './settingMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 import { selectAllRows, selectUserRow } from './cloudRead';
@@ -89,14 +90,14 @@ export async function pullCloudDataToLocal(user, applier) {
     const pulledAtMs = Date.now();
     const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table] });
     const one = (table) => selectUserRow(client, table, { userId, columns: SINGLE_ROW_TABLES[table] });
-    const [moodRows, habitRows, goalRows, progressRows, reminderRows, trackedRow, settingsRow, tasksRow, insightsRow] = await Promise.all([
+    const [moodRows, habitRows, goalRows, progressRows, reminderRows, settingRows, trackedRow, tasksRow, insightsRow] = await Promise.all([
         all('mood_entries'),
         all('habit_selections'),
         all('goals'),
         all('goal_progress'),
         all('reminder_items'),
+        all('setting_items'),
         one('tracked_habits'),
-        one('app_settings'),
         one('tasks_records'),
         one('insights_reflection_timing'),
     ]);
@@ -142,9 +143,10 @@ export async function pullCloudDataToLocal(user, applier) {
     // phone's goals, even before its outbox write lands, and the next sync brings the rest.
     const goalsById = buildGoalsRecord(goalRows, progressRows);
     await applier.applyGoalsRecord({ version: 2, goalsById }, async (lastLocalChangeAt) => lastLocalChangeAt >= pulledAtMs || (await hasQueuedOp('goals_snapshot')));
-    if (settingsRow?.settings_json && typeof settingsRow.settings_json === 'object' && !(await hasQueuedOp('settings_snapshot'))) {
-        await applier.applySettings(settingsRow.settings_json);
-    }
+    // Row 50: each shared setting merges as a record, under the settings write lock, against the time
+    // it last changed on this phone.
+    const cloudSettings = parseSettingRows(settingRows);
+    await applier.mergeSettings((local) => mergeSettings(local, cloudSettings));
     if (tasksRow?.payload_json && typeof tasksRow.payload_json === 'object' && !(await hasQueuedOp('tasks_snapshot'))) {
         await applier.applyTasksRecord(tasksRow.payload_json);
     }

@@ -12,7 +12,7 @@
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
 /** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. */
-export const KEEP_NEWER_TABLES = new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items']);
+export const KEEP_NEWER_TABLES = new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items', 'setting_items']);
 
 /** PostgREST sends filter values as text, and Postgres compares them as the column's type. */
 function compare(rowValue, value) {

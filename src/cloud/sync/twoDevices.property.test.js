@@ -250,6 +250,36 @@ describe('two phones, one account', () => {
     // Row 43: A pulled before B's later change reached the cloud, so A uploads its older change
     // anyway. Without the server's keep-newer rule, that upload replaced B's change, and A and the
     // cloud kept the older one for good while B kept the later one.
+    // A delete carries the time it was made, so one made before the other phone's save loses to it,
+    // even when it uploads last.
+    it('a delete made offline loses to a later save from the other phone, even when it uploads last', async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        await save(phones.A, day, 'B', '');
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.mood.deleteEntry(day);
+        await settle();
+        await save(phones.B, day, 'A', 'later');
+        // A reads the cloud before B uploads its save, and uploads its delete after.
+        let releaseA;
+        const bSynced = new Promise((resolve) => (releaseA = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'mood_entries')
+                await bSynced;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await sync(phones.B);
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await syncUntilQuiet(phones);
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B) })
+            .toEqual({ A: { [day]: { mood: 'A', note: 'later' } }, B: { [day]: { mood: 'A', note: 'later' } } });
+    });
+
     it('row 43: an upload that lands after the other phone synced a later change of the same day leaves both with the later one', async () => {
         phones = createPhones();
         await save(phones.A, '2026-03-01', 'C', 'long day');
@@ -318,6 +348,66 @@ describe('two phones, one account: a check-off changed on both', () => {
 describe('two phones, one account: a reminder changed on both', () => {
     // Row 46: A's older change to a reminder reaches the cloud after B synced a later one. The
     // keep-newer rule must leave B's row, and A's next pull must bring B's change.
+    // Row 45: the keep-newer rule orders two phones' changes to the same goal.
+    it('a goal rename that lands after the other phone synced a later one leaves both with the later one', async () => {
+        phones = createPhones();
+        tick();
+        await phones.A.goals.upsertGoal({ id: 'goal-run', type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        await syncUntilQuiet(phones);
+        const rename = async (phone, title) => {
+            tick();
+            await phone.goals.upsertGoal({ ...(await phone.goals.getGoalById('goal-run')), title });
+            await settle();
+        };
+        await rename(phones.A, 'Run 5k');
+        await rename(phones.B, 'Run 10k');
+        let releaseA;
+        const bSynced = new Promise((resolve) => (releaseA = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'goals')
+                await bSynced;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await sync(phones.B);
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await syncUntilQuiet(phones);
+        const title = async (phone) => (await phone.goals.getGoalById('goal-run'))?.title;
+        expect({ A: await title(phones.A), B: await title(phones.B) }).toEqual({ A: 'Run 10k', B: 'Run 10k' });
+    });
+
+    // Row 50: the keep-newer rule orders two phones' changes to the same setting.
+    it('a setting change that lands after the other phone synced a later one leaves both with the later one', async () => {
+        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
+        const choose = async (phone, mode) => {
+            tick();
+            await phone.settings.setAppearancePreference(mode);
+            await settle();
+        };
+        await choose(phones.A, 'light');
+        await choose(phones.B, 'dark');
+        let releaseA;
+        const bSynced = new Promise((resolve) => (releaseA = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'setting_items')
+                await bSynced;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await sync(phones.B);
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await syncUntilQuiet(phones);
+        const shown = async (phone) => (await phone.settings.getSettings()).appearance;
+        expect({ A: await shown(phones.A), B: await shown(phones.B) }).toEqual({ A: 'dark', B: 'dark' });
+    });
+
     it('an older change that lands after the other phone synced a later one leaves both with the later one', async () => {
         phones = createPhones();
         const day = '2026-03-01';
@@ -390,7 +480,7 @@ const date = fc.constantFrom(...DATES);
 const fault = fc.record({
     type: fc.constant('fault'),
     kind: fc.constantFrom('read', 'write'),
-    table: fc.constantFrom('mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items', 'app_settings'),
+    table: fc.constantFrom('mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items', 'setting_items'),
 });
 function applyFault(c) {
     if (c.type !== 'fault')
@@ -627,8 +717,10 @@ async function runSettingsCommands(commands, s) {
             switches[c.device] = c.on;
         }
         else if (c.type === 'appearance') {
+            // Choosing the appearance the phone already shows changes nothing, as the app intends.
+            if ((await phone.settings.getSettings()).appearance !== c.mode)
+                appearances.push({ mode: c.mode, at });
             await phone.settings.setAppearancePreference(c.mode);
-            appearances.push({ mode: c.mode, at });
         }
         else {
             await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: `${c.device} note ${(n += 1)}` });
@@ -687,10 +779,10 @@ describe('two phones, one account: settings', () => {
         }), { numRuns: 300 });
     }, 120_000);
 
-    // Row 50, open: settings sync as one blob stamped with the upload time, so any settings write on a
-    // phone that hasn't pulled the other's newer change uploads its older copy over it, a switch that
-    // never syncs included. Found by this property after 14 runs.
-    it.failing('row 50: a shared setting ends as its last change, on both phones', async () => {
+    // Row 50: settings synced as one blob stamped with the upload time, so any settings write on a phone
+    // that hadn't pulled the other's newer change uploaded its older copy over it. Each shared setting
+    // now syncs as a record with the time it changed. Found by this property after 14 runs.
+    it('row 50: a shared setting ends as its last change, on both phones', async () => {
         await fc.assert(settingsProperty(async ({ appearances }) => {
             const last = appearances.at(-1)?.mode ?? 'system';
             expect({ A: (await phones.A.settings.getSettings()).appearance, B: (await phones.B.settings.getSettings()).appearance }).toEqual({ A: last, B: last });

@@ -67,10 +67,19 @@ describe('syncOutbox', () => {
         await enqueueSyncOperationsBatch([
             { kind: 'mood_upsert', entry: { date: '2026-05-01', mood: 'A', note: 'a', createdAt: 1, updatedAt: 1 } },
             { kind: 'mood_upsert', entry: { date: '2026-05-02', mood: 'B', note: 'b', createdAt: 1, updatedAt: 1 } },
-            { kind: 'settings_snapshot', settings: { version: 1 } },
+            { kind: 'setting_change', key: 'appearance', value: 'dark', at: 1 },
         ]);
         const ops = await peekOutbox();
         expect(ops).toHaveLength(3);
         expect(setItemMock.mock.calls.length - callsBefore).toBe(1);
+    });
+    // Row 50: one queued change per setting, the newest.
+    it('keeps the newest queued change of each setting', async () => {
+        await enqueueSyncOperationsBatch([
+            { kind: 'setting_change', key: 'appearance', value: 'dark', at: 20 },
+            { kind: 'setting_change', key: 'appearance', value: 'light', at: 10 },
+            { kind: 'setting_change', key: 'habitsEnabled', value: true, at: 5 },
+        ]);
+        expect((await peekOutbox()).map((op) => `${op.key} ${op.value}`)).toEqual(['appearance dark', 'habitsEnabled true']);
     });
 });

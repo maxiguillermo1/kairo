@@ -22,8 +22,10 @@ jest.mock('../storage/goalsStorage', () => ({
     getGoals: jest.fn(async () => []),
 }));
 jest.mock('../storage/settingsStorage', () => ({
-    getSettings: jest.fn(async () => ({ version: 1, syncJournalNotes: true })),
-    settingsForCloud: jest.requireActual('../storage/settingsStorage').settingsForCloud,
+    getSharedSettingsWithTimes: jest.fn(async () => ({
+        values: { appearance: 'dark', habitsEnabled: false, todayTodoEnabled: false },
+        times: { appearance: 40, todayTodoEnabled: 50 },
+    })),
 }));
 jest.mock('../storage/tasksStorage', () => ({
     getTasksRecordSnapshot: jest.fn(async () => ({ version: 1, tasksById: {} })),
@@ -54,6 +56,12 @@ describe('cloudSnapshotEnqueue', () => {
         const ops = await peekOutbox();
         expect(ops.length).toBeGreaterThan(0);
         expect(setItemMock.mock.calls.length - callsBefore).toBe(1);
+    });
+    // Row 50: a setting someone changed uploads at the time it changed; one never changed stays the account's.
+    it('uploads each changed setting at the time it changed, and no setting never changed', async () => {
+        await enqueueFullLocalSnapshotForCloud({ selections: {}, days: {} });
+        const ops = (await peekOutbox()).filter((op) => op.kind === 'setting_change');
+        expect(ops.map((op) => `${op.key} ${op.value} ${op.at}`).sort()).toEqual(['appearance dark 40', 'todayTodoEnabled false 50']);
     });
     it("uploads only the device's own check-offs and reminders, as it holds them now (row 48)", async () => {
         // Made here before signing in: one check-off still set and one since cleared, and one reminder since done.

@@ -5,7 +5,7 @@
 ## Quick setup
 
 1. Create a [Supabase](https://supabase.com) project.
-2. Apply every file in `supabase/migrations/`, oldest first: `npx supabase db push`, or paste each into the SQL editor. `20260520100000_kairo_cloud_schema.sql` is the schema. `20261207013000_mood_entries_keep_newer.sql` makes the cloud keep the newer of two phones' changes to a day (audit row 43); without it, two phones syncing at once can keep different moods. `20261207020000_habit_selections_as_changes.sql` keeps a cleared habit check-off as a tombstone and applies the same rule to check-offs (row 44). The app needs the column it adds before it can sync habits. `20261207030000_goals_keep_newer.sql` applies the rule to both goal tables and adds `deleted_at` to `goal_progress` (row 45). `20261207040000_reminder_items.sql` adds the `reminder_items` table the app now syncs reminders through, and copies in any reminders in `task_day_items` (row 46).
+2. Apply every file in `supabase/migrations/`, oldest first: `npx supabase db push`, or paste each into the SQL editor. `20260520100000_kairo_cloud_schema.sql` is the schema. `20261207013000_mood_entries_keep_newer.sql` makes the cloud keep the newer of two phones' changes to a day (audit row 43); without it, two phones syncing at once can keep different moods. `20261207020000_habit_selections_as_changes.sql` keeps a cleared habit check-off as a tombstone and applies the same rule to check-offs (row 44). The app needs the column it adds before it can sync habits. `20261207030000_goals_keep_newer.sql` applies the rule to both goal tables and adds `deleted_at` to `goal_progress` (row 45). `20261207040000_reminder_items.sql` adds the `reminder_items` table the app now syncs reminders through, and copies in any reminders in `task_day_items` (row 46). `20261207050000_setting_items.sql` adds the `setting_items` table the app now syncs settings through, one row per setting, and copies in the settings in `app_settings` without the device-only switches (row 50).
 3. Enable Auth providers in Supabase Dashboard → Authentication → Providers:
    - **Email** (password)
    - **Apple** (iOS — configure Services ID + redirect `kairo://auth/callback`)
@@ -64,7 +64,8 @@ See `supabase/migrations/20260520100000_kairo_cloud_schema.sql`.
 | `mood_entries` | One row per local calendar day (mood + note) |
 | `habit_selections` | `(date, habit_id)` marks |
 | `goals` + `goal_progress` | Goal metadata + daily progress |
-| `app_settings` | `AppSettings` JSON |
+| `setting_items` | one row per shared setting: `key`, `value_json`, `updated_at_ms` (row 50) |
+| `app_settings` | `AppSettings` JSON, no longer read or written since row 50 |
 | `tracked_habits` | Habit strip config |
 | `tasks_records` + `task_day_items` | Reminders metadata + day shards |
 | `insights_reflection_timing` | Insight cooldown bookkeeping |

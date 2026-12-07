@@ -85,7 +85,7 @@ Today, over TLS to Supabase Postgres, with row-level security on every table res
 | `goal_progress` | date, value, **progress note text** |
 | `tasks_records`, `task_day_items` | reminder records, including titles |
 | `habit_selections`, `tracked_habits` | habit ids per day |
-| `app_settings` | the settings object |
+| `setting_items` | one row per shared setting (appearance, which Today sections show, calendar style); the switches that belong to one phone never upload (row 47) |
 | `insights_reflection_timing` | reflection timing state |
 
 `docs/AGENTS.md` allows raw journal upload only with explicit opt-in. Whether signing in counts is decision D1.
@@ -120,7 +120,7 @@ Push used to delete every cloud row missing from the device's snapshot. That can
 The first sign-in restores the account before it uploads, and pull replaces habits, goals, reminder days and the reminders record with the account's copy. A device that was never linked has queued nothing to protect them, so they were lost.
 
 - `runFreshSignInFlow` reads the device's data first (`captureLocalBeforeFirstSignIn` in `src/data/sync/firstSignInMerge.js`), runs the restore, then merges it back: check-offs and reminders by day, goals by id (a goal on both sides keeps its newer version and every progress day), and the reminders record by id.
-- Settings, the tracked-habits list and insights timing are preferences, so the account's win. A habit checked off on the device stays tracked.
+- The tracked-habits list and insights timing are preferences, so the account's win. A habit checked off on the device stays tracked. Each shared setting the device changed uploads at the time it changed, so the newer of the device's and the account's change wins; a setting the device never changed takes the account's (§13).
 - The device's data then uploads. Snapshots carry no removals, so the upload deletes nothing (§7). Check-offs and reminders upload as changes made at sign-in, so only the ones the device made go, as it holds them now. The account's, just pulled, would undo a change another phone made earlier and hasn't uploaded yet (row 48). A device that made nothing before signing in uploads nothing.
 - Mood entries need none of this, because pull merges them by date.
 
@@ -171,6 +171,15 @@ A reminder day uploaded as one snapshot stamped with the upload time, so the pho
 - The cloud keeps one `reminder_items` row per reminder, keyed by its id, a deleted one as a tombstone, under the keep-newer rule. The migration copies reminders already in `task_day_items` into it; the app no longer reads or writes that table.
 - Push upserts the queued changes, 500 rows a request. Pull merges one day at a time under the reminders write lock (`src/cloud/sync/reminderMerge.js`), with a reminder change counting as queued from the moment it is made, through the same notes (§10).
 - The reminders record (`tasks_records`, recurrence templates) still uploads as one snapshot with the upload time; no screen creates recurrences yet (audit row 27).
+
+### 13. Settings keep the newer change, per setting: row 50
+
+Settings uploaded as one blob stamped with the upload time, so any settings write on a phone that hadn't pulled the other phone's change uploaded its older copy over it, a switch that never syncs included. Found by the two-phone settings property and fixed 2026-12-06:
+
+- Each shared setting keeps the time it last changed on the phone, saved with its value in `kairo.settings` (`syncTimes`). A write that changes a setting notes the time and queues `{ kind: 'setting_change', key, value, at }`; a newer change to the same setting replaces the queued one. Choosing the value a setting already has changes nothing.
+- The cloud keeps one `setting_items` row per setting with the time it changed, under the keep-newer rule (§9). The migration copies the settings already in `app_settings`, without the device-only switches; the app no longer reads or writes that table.
+- Pull merges under the settings write lock (`src/cloud/sync/settingMerge.js`, `mergeSettingsForSync`): a cloud row at the same time or later than the phone's own change wins, and takes its time. The phone's change times are saved, so they cover a change whose outbox write hasn't landed, and a restart. Only shared settings come back from the merge: each phone's switches stay its own (row 47).
+- A first sign-in uploads each setting the device changed at the time it changed (§8).
 
 ## Order of work after the decisions
 

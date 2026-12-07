@@ -70,6 +70,19 @@ describe('pushOutboxToCloud', () => {
         ], { onConflict: 'user_id,date,habit_id' });
         expect(mockDeletes).toEqual([]);
     });
+    // Row 50: each setting change is a row stamped with the time the setting changed, not the upload.
+    it('setting changes upload as rows with the time each setting changed', async () => {
+        await enqueueSyncOperationsBatch([
+            { kind: 'setting_change', key: 'appearance', value: 'dark', at: 10 },
+            { kind: 'setting_change', key: 'todayExtensionsOrder', value: ['todo', 'habits', 'goals'], at: 20 },
+        ]);
+        const result = await pushOutboxToCloud({ id: 'user-1' });
+        expect(result.remaining).toBe(0);
+        expect(mockUpsert).toHaveBeenCalledWith([
+            { user_id: 'user-1', key: 'appearance', value_json: 'dark', updated_at_ms: 10 },
+            { user_id: 'user-1', key: 'todayExtensionsOrder', value_json: ['todo', 'habits', 'goals'], updated_at_ms: 20 },
+        ], { onConflict: 'user_id,key' });
+    });
     it('a failed habit upload keeps every habit change queued for retry', async () => {
         mockUpsert.mockResolvedValueOnce({ error: { message: 'network down' } });
         await enqueueSyncOperationsBatch([

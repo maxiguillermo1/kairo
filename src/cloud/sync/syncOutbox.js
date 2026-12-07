@@ -113,10 +113,10 @@ function coalesceOps(ops) {
     const moodByDate = new Map();
     const habitByKey = new Map();
     const reminderById = new Map();
+    const settingByKey = new Map();
     const snapshotKinds = new Set([
         'tracked_habits_snapshot',
         'goals_snapshot',
-        'settings_snapshot',
         'tasks_snapshot',
         'insights_timing_snapshot',
     ]);
@@ -138,6 +138,11 @@ function coalesceOps(ops) {
                 reminderById.set(op.itemId, op);
             continue;
         }
+        if (op.kind === 'setting_change') {
+            if (!settingByKey.has(op.key) || settingByKey.get(op.key).at <= op.at)
+                settingByKey.set(op.key, op);
+            continue;
+        }
         if (snapshotKinds.has(op.kind)) {
             const previous = latestSnapshot.get(op.kind);
             latestSnapshot.set(op.kind, previous ? carryRemovals(previous, op) : op);
@@ -150,6 +155,7 @@ function coalesceOps(ops) {
         ...moodByDate.values(),
         ...habitByKey.values(),
         ...reminderById.values(),
+        ...settingByKey.values(),
         ...latestSnapshot.values(),
     ];
 }
