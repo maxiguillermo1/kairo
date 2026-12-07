@@ -9,7 +9,7 @@ site_url = "kairo://"
 additional_redirect_urls = ["kairo://auth/callback"]
 
 [auth.email]
-enable_signup = true
+enabled = true
 enable_confirmations = false
 
 # Apple / Google — enable in Supabase Dashboard after creating OAuth credentials:
@@ -19,7 +19,10 @@ enable_confirmations = false
 
 [auth.external.apple]
 enabled = true
-# Native iOS: bundle IDs in Client IDs (com.maxiguillermo.kairo, host.exp.Exponent for Expo Go)
+# Native iOS sign-in (`signInWithIdToken`) checks the token's audience against these Client IDs: the
+# app's bundle ID, the same for Kairo and Kairo Dev (app.config.js). Supabase CLI 3 refuses to load
+# this file while Apple is enabled without one. Expo Go is no longer used (docs/DECISIONS.md § 16).
+client_id = "com.maxiguillermo.kairo"
 # OAuth (Android): set Services ID + secret via Dashboard or APPLE_AUTH_SERVICES_ID in .env
 
 [auth.external.google]
