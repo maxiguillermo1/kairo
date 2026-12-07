@@ -23,6 +23,21 @@ describe('goalsStorage foundation', () => {
         expect(await goals.replaceGoalsForSync([], async () => false)).toBe(true);
         expect(await goals.getGoals()).toEqual([]);
     });
+    // Gate 8: the pull patches the goals it read instead of replacing them all.
+    it("a pull's patch applies the rows it read, keeps every other goal, and queues nothing", async () => {
+        const goals = require('./goalsStorage');
+        await goals.upsertGoal({ id: 'g1', title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' } });
+        await goals.upsertGoal({ id: 'g2', title: 'Read', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' } });
+        const seen = [];
+        expect(await goals.patchGoalsForSync((goalsById) => {
+            seen.push(Object.keys(goalsById).sort());
+            return { ...goalsById, g1: { ...goalsById.g1, title: 'Run 5k' } };
+        }, async () => false)).toBe(true);
+        expect(seen).toEqual([['g1', 'g2']]);
+        expect((await goals.getGoals()).map((g) => `${g.id} ${g.title}`).sort()).toEqual(['g1 Run 5k', 'g2 Read']);
+        expect(await goals.patchGoalsForSync(() => ({}), async () => true)).toBe(false);
+        expect(await goals.getGoals()).toHaveLength(2);
+    });
     it('creates goals and returns defensive copies', async () => {
         const goals = require('./goalsStorage');
         const created = await goals.upsertGoal({

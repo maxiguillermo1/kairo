@@ -429,7 +429,9 @@ describe('sync design observations', () => {
         await goals.deleteGoal('g1');
         await flush();
         bridge.resetSyncBridgeForTests();
-        mockCloud.tables.goals = [cloudGoal('g1', 'Run farther', Date.now() + 60000)];
+        // Another phone renames it later. It writes through the cloud, so the row carries that write's
+        // transaction and a pull from a cursor reads it (gate 8).
+        await mockCloud.client.from('goals').upsert(cloudGoal('g1', 'Run farther', Date.now() + 60000), { onConflict: 'user_id,id' });
         await engine.runSyncCycle(SESSION);
         expect(mockCloud.tables.goals.map((g) => g.id)).toEqual(['g1']);
         await engine.runSyncCycle(SESSION);

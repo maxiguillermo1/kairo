@@ -14,7 +14,7 @@ function noopApplier(overrides = {}) {
         mergeMoodEntries: async (merge) => merge({}),
         mergeHabitSelections: async (merge) => merge({}, new Map()),
         applyTrackedHabitIds: async () => undefined,
-        applyGoalsRecord: async () => undefined,
+        patchGoals: async (apply) => (apply({}), true),
         mergeSettings: async (merge) => merge({ values: {}, times: {} }),
         applyTasksRecord: async () => undefined,
         mergeReminderDay: async (date, merge) => merge([], new Map()),
@@ -44,9 +44,8 @@ describe('pullCloudDataToLocal', () => {
         expect(Object.fromEntries(tables.map((t) => [t, (mockCloud.rowsServed[t] ?? 0) - before[t]])))
             .toEqual({ mood_entries: 0, habit_selections: 0, reminder_items: 0, setting_items: 0 });
     });
-    // Gate 8, open for goals: their pull replaces the whole goals record, so it still reads every goal
-    // and every progress day on every sync.
-    it.failing('gate 8: a sync after nothing changed downloads no goal rows', async () => {
+    // Gate 8: goals read every row while their pull replaced the whole record. They now patch row by row.
+    it('gate 8: a sync after nothing changed downloads no goal rows', async () => {
         mockCloud.tables.goals = owned([{ id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Run', updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }]);
         mockCloud.tables.goal_progress = owned([{ goal_id: 'g1', date: '2026-05-01', value: 1, note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null }]);
         const tables = ['goals', 'goal_progress'];
@@ -55,6 +54,17 @@ describe('pullCloudDataToLocal', () => {
         expect(before).toEqual({ goals: 1, goal_progress: 1 });
         await pullCloudDataToLocal({ id: USER_ID }, noopApplier());
         expect(Object.fromEntries(tables.map((t) => [t, (mockCloud.rowsServed[t] ?? 0) - before[t]]))).toEqual({ goals: 0, goal_progress: 0 });
+    });
+    // Gate 8 and row 45: a pull that keeps the phone's goals (a goal change landed during it) leaves the
+    // goals cursors where they were, so the next pull reads those rows again.
+    it("gate 8: goal rows a pull didn't apply are read again next time", async () => {
+        mockCloud.tables.goals = owned([{ id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Run', updatedAt: 1 }, updated_at_ms: 1, deleted_at: null }]);
+        mockCloud.tables.mood_entries = owned([{ date: '2026-05-01', mood: 'B', note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null }]);
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier({ patchGoals: async () => false }));
+        const goalsBefore = mockCloud.rowsServed.goals;
+        const moodsBefore = mockCloud.rowsServed.mood_entries;
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier());
+        expect({ goals: mockCloud.rowsServed.goals - goalsBefore, moods: mockCloud.rowsServed.mood_entries - moodsBefore }).toEqual({ goals: 1, moods: 0 });
     });
     // Row 50: each shared setting is a cloud row with the time it changed.
     it('merges settings as records: a setting the cloud changed later wins, one this phone changed later stays', async () => {

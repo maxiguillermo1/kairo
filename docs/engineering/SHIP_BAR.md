@@ -15,7 +15,7 @@ Status as of 2026-12-06, after that evening's Simulator checks of `480cf2e`.
 | 5. Accessibility | The `docs/ACCESSIBILITY.md` matrix passes on a physical iPhone each release. | A recorded pass per release. | Never run on a device. |
 | 6. Release | One command from a green `main` to TestFlight. Phased App Store release. A tested hotfix path. | A TestFlight build from CI. | Fails. The EAS submit profile is empty and the EAS CLI on the Mac isn't logged in. |
 | 7. Platform | A supported Expo SDK, built with the SDK Apple requires for uploads. | `npm run validate:release`, then EAS Build. | Fails. Expo gives each SDK about a year of critical fixes, which ended for SDK 54 around September or October 2026 (Expo SDK 57 changelog). Xcode 26.3 meets Apple's rule, in force since April 28, 2026, that uploads use Xcode 26 and an iOS 26 SDK. |
-| 8. Scale | Sync downloads only what changed, in pages. A load test at the target user count. Point-in-time recovery on the database. | Paged-download tests, a load test report, the Supabase setting. | Partly. Moods, check-offs, reminders and settings now download only what changed since the last pull, from a server watermark that can't skip a late commit (`docs/engineering/SYNC_DESIGN.md` §14, migration `20261207060000`). Goals and goal progress still download in full, since their pull replaces the whole record. No load test yet. Point-in-time recovery is a Supabase setting for Maxi. |
+| 8. Scale | Sync downloads only what changed, in pages. A load test at the target user count. Point-in-time recovery on the database. | Paged-download tests, a load test report, the Supabase setting. | Partly. Every synced table now downloads only what changed since the last pull, from a server watermark that can't skip a late commit, in pages (`docs/engineering/SYNC_DESIGN.md` §14, migration `20261207060000`; checked against a real Postgres in CI). No load test yet. Point-in-time recovery is a Supabase setting for Maxi. |
 
 The audit is `docs/engineering/AUDIT_2026-11.md`. The sync design is `docs/engineering/SYNC_DESIGN.md`.
 
@@ -31,7 +31,7 @@ Working guesses stand until Maxi answers.
 ## Order of work
 
 1. Done 2026-12-06. This file, the decision to run work through the poteto and cinna skills (`docs/DECISIONS.md` § 17), audit rows 37–39, the release harness and a feature map in the repo (`ae36c8b`), and a Simulator check of which stores iPhone backups include.
-2. Data at scale (gates 1 and 8). Done: paged reads and the 10-year restore test (`a8b44c9`), a CI job with a local Supabase, reminders and settings in iPhone backups, and rows 39–41. Next: goals merged row by row so they download incrementally too, then a load test.
+2. Data at scale (gates 1 and 8). Done: paged reads and the 10-year restore test (`a8b44c9`), a CI job with a local Supabase, reminders and settings in iPhone backups, and rows 39–41. Next: a load test (gate 8), then the platform upgrade.
 3. Platform and release (gates 6 and 7). The current Expo SDK, one version per change, then EAS Build and Submit to TestFlight.
 4. Real device (gates 2, 3 and 5). Speed and accessibility on a physical iPhone, then a crash-free TestFlight cohort.
 5. Privacy at scale (gate 4). Row-level security tests, the privacy manifest, and whether notes sync needs end-to-end encryption before launch.

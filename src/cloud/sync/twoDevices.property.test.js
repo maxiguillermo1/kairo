@@ -1308,6 +1308,13 @@ describe('two phones, one account: first sign-in', () => {
         await settle();
         await sync(phones.B);
         await sync(phones.A);
+        // B clears and checks it again, so A's next pull, which reads from its cursor, reads the row.
+        for (let i = 0; i < 2; i += 1) {
+            tick();
+            await phones.B.habits.toggleHabitForDate(day, habitId);
+            await settle();
+        }
+        await sync(phones.B);
         const release = holdQueueing(phones.A);
         tick();
         await phones.A.habits.toggleHabitForDate(day, habitId);
@@ -1327,6 +1334,11 @@ describe('two phones, one account: first sign-in', () => {
         await settle();
         await sync(phones.B);
         await sync(phones.A);
+        // B marks it done, so A's next pull, which reads from its cursor, reads the row.
+        tick();
+        await phones.B.reminders.setTaskDoneForDate(day, item.id, true);
+        await settle();
+        await sync(phones.B);
         const release = holdQueueing(phones.A);
         tick();
         await phones.A.reminders.deleteTaskForDate(day, item.id);

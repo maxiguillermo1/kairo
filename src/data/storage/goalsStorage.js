@@ -238,6 +238,26 @@ function replaceAllGoals(goals, options, keepLocal) {
         return true;
     });
 }
+/**
+ * Cloud pull: apply the changed cloud rows to the phone's goals without queueing them for upload.
+ * `apply(goalsById)` returns the patched goals. `keepLocal(lastLocalChangeAt)` runs first, under the
+ * write lock, and can keep the phone's goals for this pull instead (audit row 45). Resolves whether
+ * the rows were applied, so the pull knows whether it may move the goals cursors (gate 8).
+ */
+export async function patchGoalsForSync(apply, keepLocal) {
+    return withWriteLock(async () => {
+        if (keepLocal && (await keepLocal(lastLocalChangeAt)))
+            return false;
+        const goalsById = {};
+        for (const raw of Object.values(apply(cloneRecord(await getRecord()).goalsById))) {
+            const goal = normalizeGoal(raw);
+            if (goal)
+                goalsById[goal.id] = goal;
+        }
+        await persistGoalsRecordCore({ version: GOALS_RECORD_VERSION, goalsById }, { notify: false });
+        return true;
+    });
+}
 export async function upsertGoal(input) {
     const now = Date.now();
     return withWriteLock(async () => {
