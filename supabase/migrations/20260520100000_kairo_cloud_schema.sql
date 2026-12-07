@@ -1,5 +1,5 @@
 -- Kairo cloud schema — Supabase Postgres + RLS
--- Apply via Supabase CLI: supabase db push
+-- Apply via Supabase CLI: supabase db push --remote (CLI 3 targets the local stack without it)
 -- See docs/SUPABASE.md for setup.
 
 -- ---------------------------------------------------------------------------

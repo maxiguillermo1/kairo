@@ -7,6 +7,9 @@
  * those tests fails. The script exits 1 if any plant goes uncaught, if a pattern no longer matches
  * the code exactly once, or if a plant selects no test.
  *
+ * Patterns that remove a table from the fake cloud's keep-newer set name only that table, so a new
+ * table added to the set doesn't break them.
+ *
  * Usage: node scripts/check-planted-sync-bugs.mjs [--list] [id ...]   (npm run check:planted-bugs)
  * Each plant runs its tests at their default size. All of them take about 25 minutes.
  */
@@ -42,13 +45,13 @@ const PLANTS = [
       tests: [PROPERTIES], match: "with notes syncing, every day" },
     { id: "M6", row: "43", what: "the cloud without the keep-newer trigger (row 43)",
       file: "src/cloud/sync/testing/fakePostgrest.js",
-      from: "new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items'])",
-      to: "new Set(['habit_selections', 'goals', 'goal_progress', 'reminder_items'])",
+      from: "new Set(['mood_entries', ",
+      to: "new Set([",
       tests: [PROPERTIES], match: "with notes syncing, every day|row 43" },
     { id: "H1", row: "44", what: "the cloud without keep-newer for check-offs",
       file: "src/cloud/sync/testing/fakePostgrest.js",
-      from: "new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items'])",
-      to: "new Set(['mood_entries', 'goals', 'goal_progress', 'reminder_items'])",
+      from: "'mood_entries', 'habit_selections', ",
+      to: "'mood_entries', ",
       tests: [PROPERTIES], match: "row 44: every|a clear that lands" },
     { id: "H2", row: "44", what: "pull ignores this session's toggles",
       file: "src/cloud/sync/habitMerge.js",
@@ -62,8 +65,8 @@ const PLANTS = [
       tests: [PROPERTIES], match: "row 44: every" },
     { id: "G1", row: "45", what: "the cloud without keep-newer for goals",
       file: "src/cloud/sync/testing/fakePostgrest.js",
-      from: "new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items'])",
-      to: "new Set(['mood_entries', 'habit_selections', 'reminder_items'])",
+      from: "'goals', 'goal_progress', ",
+      to: "",
       tests: [PROPERTIES], match: "row 45|goal rename that lands" },
     { id: "G2", row: "45", what: "a deleted goal uploads nothing",
       file: "src/cloud/sync/cloudPush.js",
@@ -77,8 +80,8 @@ const PLANTS = [
       tests: ["src/data/storage/goalsStorage.test.js", PROPERTIES], match: "." },
     { id: "R1", row: "46", what: "the cloud without keep-newer for reminders",
       file: "src/cloud/sync/testing/fakePostgrest.js",
-      from: "'goal_progress', 'reminder_items'])",
-      to: "'goal_progress'])",
+      from: "'reminder_items', ",
+      to: "",
       tests: [PROPERTIES], match: "row 46|an older change that lands" },
     { id: "R2", row: "46", what: "a deleted reminder uploads as live",
       file: "src/cloud/sync/cloudPush.js",
@@ -252,8 +255,8 @@ const PLANTS = [
       tests: [PROPERTIES, "src/cloud/sync/settingMerge.test.js"], match: "row 50|keeps one this phone changed later" },
     { id: "X3", row: "50", what: "the cloud without keep-newer for settings",
       file: "src/cloud/sync/testing/fakePostgrest.js",
-      from: "'reminder_items', 'setting_items'])",
-      to: "'reminder_items'])",
+      from: ", 'setting_items']",
+      to: "]",
       tests: [PROPERTIES], match: "row 50|setting change that lands" },
     { id: "X4", row: "50", what: "the first sign-in uploads settings stamped now",
       file: "src/data/sync/cloudSnapshotEnqueue.js",

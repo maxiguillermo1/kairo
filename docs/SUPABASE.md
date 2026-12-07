@@ -5,7 +5,7 @@
 ## Quick setup
 
 1. Create a [Supabase](https://supabase.com) project.
-2. Apply every file in `supabase/migrations/`, oldest first: `npx supabase db push`, or paste each into the SQL editor. `20260520100000_kairo_cloud_schema.sql` is the schema. `20261207013000_mood_entries_keep_newer.sql` makes the cloud keep the newer of two phones' changes to a day (audit row 43); without it, two phones syncing at once can keep different moods. `20261207020000_habit_selections_as_changes.sql` keeps a cleared habit check-off as a tombstone and applies the same rule to check-offs (row 44). The app needs the column it adds before it can sync habits. `20261207030000_goals_keep_newer.sql` applies the rule to both goal tables and adds `deleted_at` to `goal_progress` (row 45). `20261207040000_reminder_items.sql` adds the `reminder_items` table the app now syncs reminders through, and copies in any reminders in `task_day_items` (row 46). `20261207050000_setting_items.sql` adds the `setting_items` table the app now syncs settings through, one row per setting, and copies in the settings in `app_settings` without the device-only switches (row 50).
+2. Apply every file in `supabase/migrations/`, oldest first: `npx supabase db push --remote` from the repo folder (check first with `--dry-run`), or paste each into the SQL editor. Supabase CLI 3 pushes to the local stack unless you pass `--remote` (`npx supabase db push --help`). `20260520100000_kairo_cloud_schema.sql` is the schema. `20261207013000_mood_entries_keep_newer.sql` makes the cloud keep the newer of two phones' changes to a day (audit row 43); without it, two phones syncing at once can keep different moods. `20261207020000_habit_selections_as_changes.sql` keeps a cleared habit check-off as a tombstone and applies the same rule to check-offs (row 44). The app needs the column it adds before it can sync habits. `20261207030000_goals_keep_newer.sql` applies the rule to both goal tables and adds `deleted_at` to `goal_progress` (row 45). `20261207040000_reminder_items.sql` adds the `reminder_items` table the app now syncs reminders through, and copies in any reminders in `task_day_items` (row 46). `20261207050000_setting_items.sql` adds the `setting_items` table the app now syncs settings through, one row per setting, and copies in the settings in `app_settings` without the device-only switches (row 50).
 3. Enable Auth providers in Supabase Dashboard → Authentication → Providers:
    - **Email** (password)
    - **Apple** (iOS — configure Services ID + redirect `kairo://auth/callback`)
@@ -22,7 +22,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
 ```bash
 npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
-npx supabase db push          # applies supabase/migrations/
+npx supabase db push --remote # applies supabase/migrations/ to the linked project; without --remote, CLI 3 targets the local stack
 npx supabase config push      # auth redirect kairo://auth/callback, email signup
 ```
 
