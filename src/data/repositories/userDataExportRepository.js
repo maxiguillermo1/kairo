@@ -9,9 +9,6 @@ import { clearSyncCursors } from '../../cloud/sync/syncCursors';
 export async function exportUserDataJson() {
     return buildKairoUserExportJson();
 }
-export async function validateUserDataImportJson(json) {
-    return parseKairoLocalExportJson(json);
-}
 export async function importUserDataFromJson(json) {
     const parsed = parseKairoLocalExportJson(json);
     if (!parsed.ok) {

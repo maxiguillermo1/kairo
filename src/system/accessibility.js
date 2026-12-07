@@ -24,9 +24,7 @@ export function installAccessibilityObservers() {
 export function getReduceMotionEnabled() {
     return reduceMotionEnabled;
 }
-export const MIN_TOUCH_TARGET = 44;
 export const DEFAULT_HIT_SLOP = Object.freeze({ top: 10, right: 10, bottom: 10, left: 10 });
-export const SMALL_CONTROL_HIT_SLOP = Object.freeze({ top: 12, right: 12, bottom: 12, left: 12 });
 const MOOD_A11Y_LABELS = {
     'A+': 'A plus, Best day',
     A: 'A, Very good',

@@ -50,25 +50,6 @@ export function isValidMoodEntry(v) {
         e.createdAt <= e.updatedAt);
 }
 /**
- * Canonical mood mapping for analytics/ML (monotonic: higher = better).
- */
-export function moodToScore(mood) {
-    switch (mood) {
-        case 'A+': return 5;
-        case 'A': return 4;
-        case 'B': return 3;
-        case 'C': return 2;
-        case 'D': return 1;
-        case 'F': return 0;
-    }
-}
-/**
- * Deterministic sorting helper for entries (newest-first by date key).
- */
-export function sortEntriesDesc(a, b) {
-    return b.date.localeCompare(a.date);
-}
-/**
  * Validate a full entries record.
  * - Ensures keys are valid ISO date keys
  * - Ensures values are valid MoodEntry

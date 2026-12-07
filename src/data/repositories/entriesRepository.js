@@ -23,6 +23,3 @@ export const entriesRepository = {
     clearAllEntries: entriesImpl.clearAllEntries,
     resetEntriesStorageSessionStateForTests: entriesImpl.resetEntriesStorageSessionStateForTests,
 };
-/** Domain alias — same backing store as journal (one `MoodEntry` row per day). */
-export const moodEntryRepository = entriesRepository;
-export const journalEntryRepository = entriesRepository;

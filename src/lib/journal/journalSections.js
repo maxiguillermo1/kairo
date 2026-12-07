@@ -161,18 +161,6 @@ export function applySoloMoodFilter(base, soloGrade) {
         },
     ];
 }
-export function buildJournalSectionsForViewMode(viewMode, entriesDesc, solo) {
-    switch (viewMode) {
-        case 'byMonth':
-            return applySoloMonthFilter(buildMonthSections(entriesDesc), solo.byMonthSoloKey);
-        case 'byDay':
-            return applySoloWeekdayFilter(buildWeekdaySections(entriesDesc), solo.byDaySoloWeekday);
-        case 'byMood':
-            return applySoloMoodFilter(buildMoodSections(entriesDesc), solo.byMoodSoloGrade);
-        default:
-            return [];
-    }
-}
 export function a11yAnnouncementForViewMode(mode) {
     switch (mode) {
         case 'newest':

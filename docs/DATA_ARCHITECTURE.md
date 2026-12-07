@@ -75,8 +75,6 @@ Full contract: [`DAILY_ACTIVITY.md`](./DAILY_ACTIVITY.md).
 | `narrativeRepository` | **Read-only** `NarrativeBundle` for bounded life windows; uses `getDayActivityRange` only (see [`NARRATIVE.md`](./NARRATIVE.md)). |
 | `sessionRepository` | Session warmups + demo seed. |
 
-Aliases for readability (same implementation): `moodEntryRepository` / `journalEntryRepository` on the entries module where exported.
-
 ## Schema versioning & migrations
 
 - **Key**: `kairo.schemaMeta` — JSON `{ schemaVersion: number, migratedAt?: number }`.

@@ -2,12 +2,6 @@
  * @fileoverview Tunables for the continuous month timeline (FlashList) on CalendarScreen.
  * @module lib/calendar/timeline/constants
  */
-/** ~100 years of months; large static window avoids periodic recenter hitches. */
-export const TIMELINE_WINDOW_CAP = 1201;
-/** Months to grow when the user scrolls near an extreme edge (rare). */
-export const TIMELINE_WINDOW_EXTEND = 120;
-/** First visible index within this many rows of an end triggers a window-extension plan. */
-export const TIMELINE_WINDOW_NEAR_EDGE = 8;
 /**
  * Drag release velocity at or above this (points/ms) → list will likely keep scrolling;
  * defer scroll-end commit until `onMomentumScrollEnd`.

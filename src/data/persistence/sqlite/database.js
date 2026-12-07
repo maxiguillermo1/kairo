@@ -7,7 +7,6 @@ import { KAIRO_SQLITE_DATABASE_NAME } from './schemaConstants';
 import { runSqlMigrations } from './migrations/runSqlMigrations';
 let dbPromise = null;
 let bootstrapPromise = null;
-let lastBootstrapError = null;
 async function openNativeDatabase() {
     const SQLite = await import('expo-sqlite');
     const db = await SQLite.openDatabaseAsync(KAIRO_SQLITE_DATABASE_NAME);
@@ -29,22 +28,14 @@ export function getKairoSqliteDatabase() {
 export function __setKairoSqliteDatabaseForTests(db) {
     dbPromise = db ? Promise.resolve(db) : null;
     bootstrapPromise = null;
-    lastBootstrapError = null;
-}
-export function assertKairoSqliteReady() {
-    if (lastBootstrapError) {
-        throw new Error('[persistence] SQLite is not ready until bootstrap succeeds');
-    }
 }
 export async function ensureKairoSqliteReady() {
     if (!bootstrapPromise) {
-        lastBootstrapError = null;
         bootstrapPromise = (async () => {
             const db = await getKairoSqliteDatabase();
             await runSqlMigrations(db);
         })().catch((e) => {
             logger.error('persistence.sqlite.bootstrap.failed', { error: e });
-            lastBootstrapError = e;
             bootstrapPromise = null;
             throw e;
         });
@@ -55,5 +46,4 @@ export async function ensureKairoSqliteReady() {
 /** @internal Jest only */
 export function resetKairoSqliteBootstrapForTests() {
     bootstrapPromise = null;
-    lastBootstrapError = null;
 }

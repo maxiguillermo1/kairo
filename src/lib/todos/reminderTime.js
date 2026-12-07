@@ -17,14 +17,6 @@ export const REMINDER_QUICK_MINUTES = [
     20 * 60 + 0,
     21 * 60 + 0,
 ];
-export function clampReminderMinutes(value) {
-    if (!Number.isFinite(value))
-        return null;
-    const n = Math.round(value);
-    if (n < 0 || n >= 24 * 60)
-        return null;
-    return n;
-}
 export function localMinutesSinceMidnight(d) {
     return d.getHours() * 60 + d.getMinutes();
 }

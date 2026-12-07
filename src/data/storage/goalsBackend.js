@@ -28,15 +28,6 @@ export async function persistGoalsRecordToDisk(record) {
     }
     await storage.setItem(GOALS_STORAGE_KEY, JSON.stringify(record));
 }
-export async function clearGoalsOnDisk() {
-    if (await usesSqlite()) {
-        const db = await ensureKairoSqliteReady();
-        await clearGoalsSqlite(db);
-        await storage.removeItem(GOALS_STORAGE_KEY);
-        return;
-    }
-    await storage.removeItem(GOALS_STORAGE_KEY);
-}
 export async function quarantineRawGoalsJson(rawJson, backupKey, fallbackJson) {
     await storage.setItem(backupKey, rawJson);
     if (await usesSqlite()) {

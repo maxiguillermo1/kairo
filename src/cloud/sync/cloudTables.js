@@ -22,8 +22,3 @@ export const SINGLE_ROW_TABLES = {
     insights_reflection_timing: 'payload_json',
 };
 
-/** The read for every row of a multi-row table, keys only. Push uses it to decide what to delete. */
-export function keysOnly(table) {
-    const { key } = MULTI_ROW_TABLES[table];
-    return { columns: key.join(','), key };
-}

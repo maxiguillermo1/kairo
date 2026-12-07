@@ -37,9 +37,6 @@ export function computeMonthTimelineRowHeights(params) {
     }
     return out;
 }
-export function sumTimelineListHeight(heights) {
-    return heights.reduce((a, h) => a + h, 0);
-}
 /** Prefix sums for FlashList row tops (index → content Y). */
 export function buildTimelineCumulativeTops(heights) {
     const tops = new Array(heights.length);

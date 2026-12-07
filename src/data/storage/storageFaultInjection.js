@@ -96,5 +96,3 @@ export async function beforeAsyncStorageFaultInjection(op, key) {
         throw new Error(`[storageFaultInjection] injected ${op} failure`);
     }
 }
-/** @deprecated Use {@link beforeAsyncStorageFaultInjection} */
-export const chaosBeforeStorageOp = beforeAsyncStorageFaultInjection;

@@ -76,12 +76,6 @@ export const HABIT_CATALOG = [
 ];
 export const HABIT_IDS = HABIT_CATALOG.map((h) => h.id);
 const habitById = new Map(HABIT_CATALOG.map((h) => [h.id, h]));
-export function getHabitById(id) {
-    const h = habitById.get(id);
-    if (!h)
-        throw new Error(`Unknown habit id: ${id}`);
-    return h;
-}
 export function isHabitId(value) {
     return habitById.has(value);
 }

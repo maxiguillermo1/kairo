@@ -17,12 +17,3 @@ export function buildMonthWindow(anchor, startOffset, endOffset) {
         out.push(monthItemFrom(anchor, i));
     return out;
 }
-export function clampWindow(startOffset, endOffset, cap) {
-    const len = endOffset - startOffset + 1;
-    if (len <= cap)
-        return { startOffset, endOffset, trimmedFromStart: 0, trimmedFromEnd: 0 };
-    const extra = len - cap;
-    // Default behavior: trim from the opposite side of growth at call-site.
-    // This helper is mainly used after shifting one side; call-site decides which side to trim.
-    return { startOffset, endOffset, trimmedFromStart: 0, trimmedFromEnd: extra };
-}
