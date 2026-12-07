@@ -482,6 +482,29 @@ describe('sync design observations', () => {
         expect(await tasks.getTaskDayIndexSnapshot()).toHaveLength(3650);
     }, 60000);
 
+    // Gate 8: a first sign-in uploads a ten-year history in a few dozen requests, not one per day.
+    // Each day goes up twice: queued by the sign-in, then once more by the row 34 requeue on the next
+    // sync. A pass sends 500 days to a request, rows with the note columns (empty notes) apart from
+    // rows without them (note text stays on the phone while note sync is off).
+    it.failing('gate 8 a first sign-in uploads a ten-year history in a few dozen requests', async () => {
+        const days = dayKeys(3650);
+        await mood.setAllEntries(Object.fromEntries(days.map((date, i) => [date, { date, mood: 'B', note: i % 3 ? '' : 'words', createdAt: i + 1, updatedAt: i + 1 }])));
+        let requests = 0;
+        mockCloud.setRequestGate(({ op, table }) => {
+            if (op === 'upsert' && table === 'mood_entries')
+                requests += 1;
+        });
+        await require('../auth/freshSignInFlow').runFreshSignInFlow(SESSION);
+        bridge.resetSyncBridgeForTests();
+        await engine.runSyncCycle(SESSION);
+        const passes = 2;
+        const kindsOfRow = 2;
+        expect(requests).toBeLessThanOrEqual(passes * kindsOfRow * Math.ceil(days.length / 500));
+        expect(mockCloud.tables.mood_entries.filter((row) => row.mood === 'B' && !row.deleted_at)).toHaveLength(days.length);
+        expect(mockCloud.tables.mood_entries.every((row) => row.note === '')).toBe(true);
+        expect(await outbox.peekOutbox()).toEqual([]);
+    }, 60000);
+
     // Row 41: a first sign-in pulls before it uploads, and pull replaces habits, goals, the tracked
     // habits, reminders and the reminders record with the account's copy. A device that was never
     // signed in has queued nothing to protect them, so what it made before signing in is overwritten.
