@@ -1,6 +1,6 @@
 # Kairo
 
-Expo SDK 56, React Native 0.85, React 19.2. Plain JavaScript since v0.6.0: there is no TypeScript and no typecheck step.
+Expo SDK 57, React Native 0.86, React 19.2. Plain JavaScript since v0.6.0: there is no TypeScript and no typecheck step.
 Local-first. Data lives on device in SQLite and AsyncStorage. Supabase sync turns on only when `EXPO_PUBLIC_SUPABASE_*` is set.
 
 ## The product
@@ -41,7 +41,7 @@ Tests sit beside their module as `*.test.js`. UI tests use `@testing-library/rea
 
 ## Running the app
 
-Only on a Mac with Xcode 26.4 or later, which SDK 56 requires. The repo path must not contain spaces (`scripts/lib/dev-environment.mjs` refuses to start).
+Only on a Mac with Xcode 26.4 or later, which the SDK requires. The repo path must not contain spaces (`scripts/lib/dev-environment.mjs` refuses to start).
 Kairo runs as its own development build (`expo-dev-client`), not in Expo Go. See `docs/DECISIONS.md` § 16.
 - `npm run run:ios` builds Kairo Dev and installs it in the iOS Simulator. Run it the first time, and again after any native change: a new native package, `app.config.js`, or an SDK upgrade.
 - `npm start` serves JavaScript to the installed build. Press `i` to open it in the simulator. Use `npm run start:clear` after moving the folder.

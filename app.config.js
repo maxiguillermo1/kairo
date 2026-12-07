@@ -52,7 +52,7 @@ const config = {
     slug: 'kairo',
     version: '0.6.0',
     /** Must match the Expo SDK in package.json so Expo Go accepts the QR manifest. */
-    sdkVersion: '56.0.0',
+    sdkVersion: '57.0.0',
     scheme: 'kairo',
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
