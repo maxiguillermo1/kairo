@@ -17,12 +17,31 @@ jest.mock('../supabase/client', () => {
     return { isSupabaseConfigured: () => true, getSupabaseClient: () => mockCloud.clientFor(phone) };
 });
 jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
-jest.mock('../supabase/sessionStorage', () => ({
-    hasPersistedAuthSession: async () => true,
-    readPersistedAuthUserId: async () => 'user-1',
+/** Phones with a saved login. A phone made with `signedIn: false` has never been linked to the account. */
+const mockSignedIn = new Set();
+jest.mock('../supabase/sessionStorage', () => {
+    const phone = mockLoadingPhone;
+    return {
+        hasPersistedAuthSession: async () => mockSignedIn.has(phone),
+        readPersistedAuthUserId: async () => (mockSignedIn.has(phone) ? 'user-1' : null),
+    };
+});
+// The real one registers through a dynamic import that would load outside the phone's own modules.
+// Each phone registers its applier when it loads (createDevice).
+jest.mock('../../data/sync/cloudPullApplier', () => ({
+    ...jest.requireActual('../../data/sync/cloudPullApplier'),
+    registerKairoCloudPullApplier: async () => undefined,
 }));
 
 const mockCloud = require('./testing/fakePostgrest').createFakePostgrest();
+
+// Failed requests are part of the properties, and sync logs each one; the tests check outcomes instead.
+beforeAll(() => {
+    jest.spyOn(console, 'warn').mockImplementation(() => { });
+});
+afterAll(() => {
+    console.warn.mockRestore();
+});
 
 const USER = { id: 'user-1' };
 const SESSION = { user: USER, access_token: 't' };
@@ -42,9 +61,13 @@ function tick() {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** One phone: its own module registry, database and storage, signed in to the shared account. */
-function createDevice(name, { notesOn }) {
+function createDevice(name, { notesOn, signedIn = true }) {
     let device;
     mockLoadingPhone = name;
+    if (signedIn)
+        mockSignedIn.add(name);
+    else
+        mockSignedIn.delete(name);
     jest.isolateModules(() => {
         const database = require('../../data/persistence/sqlite/database');
         const { createInMemoryKairoDatabase } = require('../../data/persistence/sqlite/testInMemoryDatabase');
@@ -53,8 +76,20 @@ function createDevice(name, { notesOn }) {
         const { kairoCloudPullApplier } = require('../../data/sync/cloudPullApplier');
         // 'settings': the phone's own Sync journal notes switch decides, as in the app.
         engine.registerCloudPullApplier(notesOn === 'settings' ? kairoCloudPullApplier : { ...kairoCloudPullApplier, journalNotesEnabled: async () => notesOn });
-        require('../auth/authSessionCache').setCachedAuthSession(SESSION);
+        // Loaded here, not lazily: a require after this callback would come from outside the phone.
+        const authCache = require('../auth/authSessionCache');
+        const syncLink = require('./syncLink');
+        const { runFreshSignInFlow } = require('../auth/freshSignInFlow');
+        if (signedIn)
+            authCache.setCachedAuthSession(SESSION);
         device = {
+            /** What the app does when this phone's person signs in for the first time (AuthContext). */
+            signIn: async () => {
+                mockSignedIn.add(name);
+                authCache.setCachedAuthSession(SESSION);
+                await syncLink.setSyncLink({ state: 'linked', userId: USER.id });
+                await runFreshSignInFlow(SESSION);
+            },
             name,
             mood: require('../../data/storage/moodStorage'),
             habits: require('../../data/storage/habitSelectionsStorage'),
@@ -403,6 +438,8 @@ function property(notesOn, check) {
         clock = START;
         jest.setSystemTime(clock);
         phones = createPhones({ notesOn });
+        // Row 37: tiny pages, so every read pages under every interleaving.
+        mockCloud.limits.maxRows = 2;
         try {
             const writes = await runCommands(commands, s);
             await syncUntilQuiet(phones);
@@ -525,6 +562,8 @@ describe('two phones, one account: habit check-offs', () => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
+            // Row 37: tiny pages, so every read pages under every interleaving.
+            mockCloud.limits.maxRows = 2;
             try {
                 const toggles = await runHabitCommands(commands, s);
                 await syncUntilQuiet(phones);
@@ -675,6 +714,8 @@ describe('two phones, one account: goals', () => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
+            // Row 37: tiny pages, so every read pages under every interleaving.
+            mockCloud.limits.maxRows = 2;
             try {
                 const events = await runGoalCommands(commands, s);
                 await syncUntilQuiet(phones);
@@ -796,6 +837,8 @@ describe('two phones, one account: reminders', () => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
+            // Row 37: tiny pages, so every read pages under every interleaving.
+            mockCloud.limits.maxRows = 2;
             try {
                 const events = await runReminderCommands(commands, s);
                 await syncUntilQuiet(phones);
@@ -810,5 +853,125 @@ describe('two phones, one account: reminders', () => {
                 phones = null;
             }
         }), { numRuns: 300 });
+    }, 120_000);
+});
+
+/**
+ * Row 41: a first sign-in keeps what the phone made before it and what the account already has.
+ * Phone A is signed in and syncs; phone B makes things while never linked, then signs in once.
+ */
+const beforeSignIn = fc.oneof(
+    fault,
+    fc.record({ type: fc.constant('save'), device, date, mood, note }),
+    fc.record({ type: fc.constant('delete'), device: fc.constant('A'), date }),
+    fc.record({ type: fc.constant('toggle'), device, date, habit }),
+    fc.record({ type: fc.constant('add'), device, date }),
+    fc.record({ type: fc.constant('newGoal'), device }),
+    fc.record({ type: fc.constant('sync'), device: fc.constant('A') }),
+);
+
+async function moodsWithTimes(phone) {
+    const out = {};
+    for (const [day, e] of Object.entries(await phone.mood.getAllEntries()))
+        out[day] = { mood: e.mood, at: e.updatedAt };
+    return out;
+}
+
+describe('two phones, one account: first sign-in', () => {
+    beforeAll(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => { });
+    });
+    afterAll(() => {
+        console.log.mockRestore();
+    });
+
+    it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {
+        await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 12 }), async (commands) => {
+            clock = START;
+            jest.setSystemTime(clock);
+            phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+            // Row 37: tiny pages, so every read pages under every interleaving.
+            mockCloud.limits.maxRows = 2;
+            try {
+                const aMoodEvents = [];
+                const aToggles = new Map();
+                let n = 0;
+                for (const c of commands) {
+                    if (applyFault(c))
+                        continue;
+                    const phone = phones[c.device];
+                    if (c.type === 'sync') {
+                        await sync(phone);
+                        continue;
+                    }
+                    const at = tick();
+                    if (c.type === 'save') {
+                        await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note });
+                        if (c.device === 'A')
+                            aMoodEvents.push({ date: c.date, mood: c.mood, at });
+                    }
+                    else if (c.type === 'delete') {
+                        if (await phone.mood.getEntry(c.date)) {
+                            await phone.mood.deleteEntry(c.date);
+                            aMoodEvents.push({ date: c.date, mood: null, at });
+                        }
+                    }
+                    else if (c.type === 'toggle') {
+                        const { habitIdsForDate } = await phone.habits.toggleHabitForDate(c.date, c.habit);
+                        if (c.device === 'A')
+                            aToggles.set(checkOff(c.date, c.habit), habitIdsForDate.includes(c.habit));
+                    }
+                    else if (c.type === 'add') {
+                        await phone.reminders.addTaskForDate(c.date, `Reminder ${(n += 1)}`);
+                    }
+                    else {
+                        await phone.goals.upsertGoal({ id: `${c.device}-goal-${(n += 1)}`, type: 'habit', title: `Goal ${n}`, progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+                    }
+                    await settle();
+                }
+                // What each side holds when B signs in: B's own things, and A's last word on each record.
+                const bMoods = await moodsWithTimes(phones.B);
+                const bCheckOffs = await phoneCheckOffs(phones.B);
+                const bReminders = await reminderView(phones.B);
+                const aReminders = await reminderView(phones.A);
+                const goalIds = async (phone) => (await phone.goals.getGoals()).map((g) => g.id);
+                const expectedGoalIds = [...new Set([...(await goalIds(phones.A)), ...(await goalIds(phones.B))])].sort();
+                mockCloud.failReadOnce.clear();
+                mockCloud.failWriteOnce.clear();
+                tick();
+                await phones.B.signIn();
+                await settle();
+                await syncUntilQuiet(phones);
+
+                const expectedMoods = {};
+                const lastA = {};
+                for (const e of aMoodEvents)
+                    lastA[e.date] = e;
+                for (const day of DATES) {
+                    const a = lastA[day];
+                    const b = bMoods[day];
+                    const winner = !b ? a : !a || b.at > a.at ? { mood: b.mood } : a;
+                    if (winner?.mood)
+                        expectedMoods[day] = winner.mood;
+                }
+                const expectedCheckOffs = [...new Set([...bCheckOffs, ...[...aToggles].filter(([, on]) => on).map(([key]) => key)])].sort();
+                const expectedReminders = {};
+                for (const view of [aReminders, bReminders]) {
+                    for (const [day, items] of Object.entries(view))
+                        expectedReminders[day] = [...(expectedReminders[day] ?? []), ...items].sort();
+                }
+                for (const phone of [phones.A, phones.B]) {
+                    expect(gradesOnly(await phoneView(phone))).toEqual(expectedMoods);
+                    expect(await phoneCheckOffs(phone)).toEqual(expectedCheckOffs);
+                    expect(await reminderView(phone)).toEqual(expectedReminders);
+                    expect((await goalIds(phone)).sort()).toEqual(expectedGoalIds);
+                    expect(await phone.outbox.peekOutbox()).toEqual([]);
+                }
+            }
+            finally {
+                teardown(phones);
+                phones = null;
+            }
+        }), { numRuns: 200 });
     }, 120_000);
 });
