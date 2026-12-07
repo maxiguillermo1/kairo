@@ -160,11 +160,25 @@ If you change one of these, update this doc and the relevant module comments.
 
 ### 19) The consent switches belong to each phone
 
+- **Superseded for Sync journal notes by § 20** (2026-12-06). Local-only mode and the cloud backup prompt's state still belong to each phone.
 - **Decision** (2026-12-06, under Maxi's standing go-ahead): Sync journal notes, local-only mode and the cloud backup prompt's state never sync (`DEVICE_ONLY_SETTINGS` in `src/data/storage/settingsStorage.js`). Each phone's person decides whether that phone uploads journal notes or syncs at all. The other settings still sync.
 - **Why**: settings synced as one blob and the phone that uploaded last won, so the other phone's older copy turned note sync back on and the phone uploaded a note its person had chosen to keep (audit row 47). An older copy must not undo a consent choice.
 - **What changes**: turning note sync on applies to that phone only. A second phone needs its own switch. The Account copy doesn't say "on this iPhone" yet.
 - **Verify**: the row 47 test in `src/cloud/sync/twoDevices.property.test.js`; the device-only tests in `src/data/storage/settingsStorage.test.js`.
 - **Failure mode**: a new consent or privacy switch added to settings without adding it to `DEVICE_ONLY_SETTINGS`.
+
+### 20) A day's note syncs on its own time, and Sync journal notes is one choice for the account
+
+- **Decision** (2026-12-06, under Maxi's standing go-ahead; replaces § 19 for the notes switch):
+  - A day's note keeps the time it last changed, apart from the time of the day's grade, on the phone and in the cloud (`note_at_ms`). The grade and the note each keep their newer value, on the phone and in the database.
+  - A save moves the note's time only when it changes the note's text. A grade saved on a phone that never got the day's note leaves that note alone.
+  - Sync journal notes is one setting for the account. It syncs like the other settings, each with the time it changed (§ 13 of `docs/engineering/SYNC_DESIGN.md`, row 50), so an older copy can't undo a newer choice (row 47).
+  - On: every phone uploads its notes, and the cloud keeps each day's newest. A phone with note sync on that holds a newer note than the cloud uploads it.
+  - Off: no phone uploads note text, and each phone that turns it off or hears it was turned off removes all note text from the cloud. Every phone keeps the notes it has. Turning it on again brings each day's newest note back from whichever phone holds it.
+- **Why**: rows 51, 52 and 53 in `docs/engineering/AUDIT_2026-11.md`. With one time for the whole day, a phone could not order two notes when the day's last grade change came from another phone, or from a phone that never had the note. And with one switch per phone (§ 19), "off removes the notes from the cloud" could not hold: one phone's removal took the other phone's backup with it, or the other phone put it back. A Kairo account holds one person's timeline, so one choice fits it.
+- **What changes for the person**: turning note sync on or off on one phone turns it on or off on every phone signed in to the account, once they sync. Notes written on any of them while it was off upload when it's turned on. A phone signing in to an account with note sync on uploads the notes it already holds. The Account copy says this.
+- **Verify**: the journal notes tests and the note properties in `src/cloud/sync/twoDevices.property.test.js`; `npm run test:supabase-local` runs the database rule and the removal against real Postgres.
+- **Failure mode**: a new part of a day that can change on its own (a photo, a tag) added under the day's one time instead of its own.
 
 ### Good vs bad extensions
 

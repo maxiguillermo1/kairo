@@ -445,55 +445,24 @@ describe('two phones, one account: a reminder changed on both', () => {
     });
 });
 
-describe('two phones, one account: switches that belong to one phone', () => {
+describe('two phones, one account: journal notes', () => {
+    // DECISIONS.md § 20: Sync journal notes is one choice for the account, and a day's note keeps its
+    // own time, so a phone can tell an old note from a new one whichever phone changed the grade.
+    const day = '2026-03-01';
+    const twoPhones = () => ({ A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) });
+    const switchNotes = async (phone, on) => {
+        tick();
+        await phone.journalNotes.setSyncJournalNotes(on);
+        await settle();
+    };
+    const notesInCloud = () => (mockCloud.tables.mood_entries ?? []).filter((row) => row.note).map((row) => `${row.date} ${row.note}`);
+    const notesOn = async (phone) => (await phone.settings.getSettings()).syncJournalNotes;
+
     // Row 47: settings synced as one blob, and the phone that uploaded last won. B's older copy still
     // had Sync journal notes on, so A turned it back on and uploaded a note A's person kept private.
-    // The consent switches now belong to each phone and never sync (DECISIONS.md § 19).
-    // Row 52, open: a phone with Sync journal notes off uploads its mood changes with an empty note,
-    // which replaces the note the other phone shared for that day, in the cloud and on that phone.
-    it.failing('row 52: a phone with note sync off does not erase a note the other phone shared', async () => {
-        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
-        const day = '2026-03-01';
-        tick();
-        await phones.A.journalNotes.setSyncJournalNotes(true);
-        await settle();
-        await save(phones.A, day, 'B', 'from A');
-        await syncUntilQuiet(phones);
-        // B, with note sync off, changes the grade; its screen still shows A's note.
-        await save(phones.B, day, 'C', (await phones.B.mood.getEntry(day)).note);
-        await syncUntilQuiet(phones);
-        const cloudNote = mockCloud.tables.mood_entries.find((row) => row.date === day)?.note;
-        expect({ A: await phoneView(phones.A), cloud: cloudNote }).toEqual({ A: { [day]: { mood: 'C', note: 'from A' } }, cloud: 'from A' });
-    });
-
-    // Row 51, open: with note sync off, a phone keeps its own note when it takes the other phone's
-    // newer change of a day, but stamps it with that change's time. Turning note sync on then uploads
-    // the older note as if it were as new, and it replaces the newer note on both phones.
-    it.failing("row 51: turning note sync on does not put an older note over the other phone's newer one", async () => {
-        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
-        const day = '2026-03-01';
-        tick();
-        await phones.A.journalNotes.setSyncJournalNotes(true);
-        await settle();
-        await save(phones.B, day, 'C', 'mine');
-        await syncUntilQuiet(phones);
-        await save(phones.A, day, 'B', 'from A');
-        await syncUntilQuiet(phones);
-        tick();
-        await phones.B.journalNotes.setSyncJournalNotes(true);
-        await settle();
-        await syncUntilQuiet(phones);
-        const latest = { [day]: { mood: 'B', note: 'from A' } };
-        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B) }).toEqual({ A: latest, B: latest });
-    });
-
-    it('row 47: the other phone\'s older settings do not turn note sync back on', async () => {
-        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
-        const switchNotes = async (phone, on) => {
-            tick();
-            await phone.journalNotes.setSyncJournalNotes(on);
-            await settle();
-        };
+    // Each setting now keeps the time it last changed, so an older copy can't undo a newer choice.
+    it("row 47: the other phone's older settings do not turn note sync back on", async () => {
+        phones = twoPhones();
         await switchNotes(phones.A, true);
         await syncUntilQuiet(phones);
         tick();
@@ -503,12 +472,122 @@ describe('two phones, one account: switches that belong to one phone', () => {
         await sync(phones.A);
         await sync(phones.B);
         await sync(phones.A);
-        await save(phones.A, '2026-03-01', 'B', 'private words');
+        await save(phones.A, day, 'B', 'private words');
         await syncUntilQuiet(phones);
 
-        expect((await phones.A.settings.getSettings()).syncJournalNotes).toBe(false);
-        expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note === 'private words')).toEqual([]);
+        expect({ A: await notesOn(phones.A), B: await notesOn(phones.B), cloud: notesInCloud() }).toEqual({ A: false, B: false, cloud: [] });
         expect((await phones.A.settings.getSettings()).appearance).toBe('dark');
+    });
+
+    // Row 52, open: a phone that has not heard note sync was turned on uploads its mood change with an
+    // empty note, which replaces the note the other phone shared, and that phone keeps the empty one.
+    it.failing("row 52: a phone that hasn't heard note sync is on does not erase the other phone's note", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await sync(phones.A);
+        await save(phones.A, day, 'B', 'from A');
+        await sync(phones.A);
+        // B has not synced since: its switch still reads off, and it has never seen the day.
+        await save(phones.B, day, 'C', '');
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'C', note: 'from A' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: notesInCloud() })
+            .toEqual({ A: latest, B: latest, cloud: [`${day} from A`] });
+    });
+
+    // Row 51, open: with note sync off, a phone keeps its own note when it takes the other phone's newer
+    // change of a day. Turning note sync on must not put that older note over the other phone's newer one.
+    it.failing("row 51: turning note sync on does not put an older note over the other phone's newer one", async () => {
+        phones = twoPhones();
+        await save(phones.B, day, 'C', 'mine');
+        await syncUntilQuiet(phones);
+        await save(phones.A, day, 'B', 'from A');
+        await syncUntilQuiet(phones);
+        await switchNotes(phones.A, true);
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'B', note: 'from A' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B) }).toEqual({ A: latest, B: latest });
+    });
+
+    // Row 53, open: a day's save carries the whole entry, so a phone that never received a day's note
+    // erases it by saving that day's grade: its empty note is the newer write.
+    it.failing("row 53: changing a day's grade on a phone that never got its note keeps the note", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await syncUntilQuiet(phones);
+        await save(phones.A, day, 'B', 'from A');
+        await sync(phones.A);
+        // B has not pulled the day: it saves a grade with the empty note it shows.
+        await save(phones.B, day, 'C', '');
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'C', note: 'from A' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: notesInCloud() })
+            .toEqual({ A: latest, B: latest, cloud: [`${day} from A`] });
+    });
+
+    // D1, open since decision 19: turning note sync off removes the notes from the cloud, on every phone's
+    // behalf, and every phone keeps the notes it has.
+    it.failing('turning note sync off removes every note from the cloud, and both phones keep theirs', async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'from A');
+        await syncUntilQuiet(phones);
+        await switchNotes(phones.B, false);
+        await syncUntilQuiet(phones);
+        const kept = { [day]: { mood: 'B', note: 'from A' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: notesInCloud(), AOn: await notesOn(phones.A) })
+            .toEqual({ A: kept, B: kept, cloud: [], AOn: false });
+    });
+
+    it.failing('a note written while note sync is off reaches the other phone once either phone turns it on', async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await syncUntilQuiet(phones);
+        await switchNotes(phones.A, false);
+        await syncUntilQuiet(phones);
+        await save(phones.B, day, 'C', 'only on B');
+        await syncUntilQuiet(phones);
+        await switchNotes(phones.A, true);
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'C', note: 'only on B' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: notesInCloud() })
+            .toEqual({ A: latest, B: latest, cloud: [`${day} only on B`] });
+    });
+
+    it.failing("a note the cloud lost when sync was turned off comes back from the other phone after its maker's copy is gone", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'from A');
+        await syncUntilQuiet(phones);
+        await switchNotes(phones.A, false);
+        await syncUntilQuiet(phones);
+        await phones.A.signOut();
+        await phones.A.signIn();
+        await switchNotes(phones.B, true);
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'B', note: 'from A' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B) }).toEqual({ A: latest, B: latest });
+    });
+
+    it.failing('a phone that learns in a pull that note sync was turned off uploads none of its notes', async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await syncUntilQuiet(phones);
+        await switchNotes(phones.B, false);
+        await sync(phones.B);
+        const sent = [];
+        mockCloud.setWriteObserver(({ table, rows, from }) => {
+            if (table === 'mood_entries' && from === 'A')
+                sent.push(...rows.filter((row) => row.note).map((row) => row.note));
+        });
+        try {
+            await save(phones.A, day, 'B', 'written after');
+            await syncUntilQuiet(phones);
+        }
+        finally {
+            mockCloud.setWriteObserver(null);
+        }
+        expect({ sent, cloud: notesInCloud(), AOn: await notesOn(phones.A) }).toEqual({ sent: [], cloud: [], AOn: false });
     });
 });
 
