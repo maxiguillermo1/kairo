@@ -17,7 +17,7 @@ function noopApplier(overrides = {}) {
         applyGoalsRecord: async () => undefined,
         mergeSettings: async (merge) => merge({ values: {}, times: {} }),
         applyTasksRecord: async () => undefined,
-        applyTaskDayItems: async () => undefined,
+        mergeReminderDay: async (date, merge) => merge([], new Map()),
         applyInsightsTiming: async () => undefined,
         ...overrides,
     };
@@ -26,6 +26,21 @@ describe('pullCloudDataToLocal', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         mockCloud.reset();
+    });
+    // Gate 8, open: every sync downloads every row again, changed or not. A ten-year history is about
+    // 18,000 rows, read in pages of 1,000 on every sync.
+    it.failing('gate 8: a sync after nothing changed downloads no rows', async () => {
+        mockCloud.tables.mood_entries = owned([{ date: '2026-05-01', mood: 'B', note: '', created_at_ms: 1, updated_at_ms: 1, deleted_at: null }]);
+        mockCloud.tables.habit_selections = owned([{ date: '2026-05-01', habit_id: 'workout', updated_at_ms: 1, deleted_at: null }]);
+        mockCloud.tables.reminder_items = owned([{ id: 'r1', date: '2026-05-01', item_json: { id: 'r1', title: 'Call', done: false, sortIndex: 0 }, updated_at_ms: 1, deleted_at: null }]);
+        mockCloud.tables.setting_items = owned([{ key: 'appearance', value_json: 'dark', updated_at_ms: 1 }]);
+        const tables = ['mood_entries', 'habit_selections', 'reminder_items', 'setting_items'];
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier());
+        const before = Object.fromEntries(tables.map((t) => [t, mockCloud.rowsServed[t] ?? 0]));
+        expect(before).toEqual({ mood_entries: 1, habit_selections: 1, reminder_items: 1, setting_items: 1 });
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier());
+        expect(Object.fromEntries(tables.map((t) => [t, (mockCloud.rowsServed[t] ?? 0) - before[t]])))
+            .toEqual({ mood_entries: 0, habit_selections: 0, reminder_items: 0, setting_items: 0 });
     });
     // Row 50: each shared setting is a cloud row with the time it changed.
     it('merges settings as records: a setting the cloud changed later wins, one this phone changed later stays', async () => {

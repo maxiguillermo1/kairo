@@ -135,6 +135,8 @@ export function createFakePostgrest() {
     const failWriteOnce = new Set();
     const failReadOnce = new Set();
     const reads = {};
+    /** Rows served so far, by table: what sync downloaded (gate 8). */
+    const rowsServed = {};
     const heldReads = {};
     const readHooks = {};
     const rows = (table) => (tables[table] ??= []);
@@ -174,6 +176,7 @@ export function createFakePostgrest() {
                 });
             }
             const page = matched.slice(offset, offset + Math.min(limit, limits.maxRows));
+            rowsServed[table] = (rowsServed[table] ?? 0) + page.length;
             return {
                 data: page.map((row) => project(row, columns)),
                 count: count === 'exact' ? matched.length : null,
@@ -274,6 +277,7 @@ export function createFakePostgrest() {
         failReadOnce,
         /** Reads served so far, by table. */
         reads,
+        rowsServed,
         /** Holds the next read of `table` open until the returned function is called. */
         holdNextRead(table) {
             let release;
@@ -285,7 +289,7 @@ export function createFakePostgrest() {
             readHooks[table] = fn;
         },
         reset() {
-            for (const store of [tables, reads, heldReads, readHooks]) {
+            for (const store of [tables, reads, rowsServed, heldReads, readHooks]) {
                 for (const key of Object.keys(store))
                     delete store[key];
             }
