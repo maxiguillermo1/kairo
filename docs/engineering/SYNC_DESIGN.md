@@ -136,6 +136,10 @@ Only the server can order two writes atomically. The options:
 | A database function that writes only when newer, called through `rpc` | A migration and a change to `cloudPush.js` | The same deploy, and more code. |
 | Client only: update where older, insert if missing, then update again | Two or three requests per change, no deploy | Not atomic across the requests. It triples the requests of a first sign-in (gate 8). |
 
+Decided 2026-12-06 under Maxi's standing go-ahead: the trigger (`supabase/migrations/20261207013000_mood_entries_keep_newer.sql`). The fake cloud applies the same rule (`KEEP_NEWER_TABLES` in `src/cloud/sync/testing/fakePostgrest.js`), and `scripts/check-supabase-local.mjs` checks it against real Postgres.
+
+The rule orders changes by each phone's clock. Two phones whose clocks disagree by more than the gap between their changes to the same day keep the change from the phone that runs ahead. iPhones set their clocks from the network, so that gap is usually under a second; the property test assumes clocks that agree.
+
 Goals and the single-row tables also upload without checking the cloud's copy, so for them the last phone to upload wins (inferred from `cloudPush.js`). The property test covers moods so far.
 
 ## Order of work after the decisions

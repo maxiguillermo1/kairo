@@ -5,7 +5,7 @@
 ## Quick setup
 
 1. Create a [Supabase](https://supabase.com) project.
-2. Apply schema: `supabase/migrations/20260520100000_kairo_cloud_schema.sql` (Supabase SQL editor or CLI `supabase db push`).
+2. Apply every file in `supabase/migrations/`, oldest first: `npx supabase db push`, or paste each into the SQL editor. `20260520100000_kairo_cloud_schema.sql` is the schema. `20261207013000_mood_entries_keep_newer.sql` makes the cloud keep the newer of two phones' changes to a day (audit row 43); without it, two phones syncing at once can keep different moods.
 3. Enable Auth providers in Supabase Dashboard → Authentication → Providers:
    - **Email** (password)
    - **Apple** (iOS — configure Services ID + redirect `kairo://auth/callback`)

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs Kairo's sync reads and row-level security against a local Supabase: audit row 37, and
- * gates 1 and 4 in docs/engineering/SHIP_BAR.md. CI starts the stack with `supabase start` and
+ * Runs Kairo's sync reads, the keep-newer rule and row-level security against a local Supabase:
+ * audit rows 37 and 43, and gates 1 and 4 in docs/engineering/SHIP_BAR.md. CI starts the stack with `supabase start` and
  * passes SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY from `supabase status -o env`.
  *
  * It creates two users and about 18,000 rows, so it refuses any URL that isn't on this machine.
@@ -113,6 +113,18 @@ async function main() {
       const row = await selectUserRow(a.client, table, { userId: a.id, columns });
       check(row !== null && columns in row, `pull reads the ${table} row`);
     }
+
+    console.log('\nRow 43: the cloud keeps the newer change of a day');
+    const day = { user_id: a.id, date: '2031-02-01', note: '', created_at_ms: 1, deleted_at: null };
+    const upload = (mood, at) => a.client.from('mood_entries').upsert({ ...day, mood, updated_at_ms: at }, { onConflict: 'user_id,date' });
+    const stored = async () => (await a.client.from('mood_entries').select('mood').eq('user_id', a.id).eq('date', day.date).maybeSingle()).data?.mood;
+    await upload('A', 2000);
+    const older = await upload('C', 1000);
+    check(!older.error && (await stored()) === 'A', 'an older upload succeeds and leaves the newer row in place', older.error?.message ?? await stored());
+    const newer = await upload('B', 3000);
+    check(!newer.error && (await stored()) === 'B', 'a newer upload replaces it', newer.error?.message ?? await stored());
+    const retry = await upload('D', 3000);
+    check(!retry.error && (await stored()) === 'D', 'an upload with the same time replaces it, so a retried upload still applies', retry.error?.message ?? await stored());
 
     console.log('\nGate 4: row-level security');
     const asB = await selectAllRows(b.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries });

@@ -158,11 +158,10 @@ describe('two phones, one account', () => {
             .toEqual({ A: later, B: later, cloud: later });
     });
 
-    // Row 43, open: A pulled before B's later change reached the cloud, so A's upload of its older
-    // change goes through and replaces it. Neither phone has anything queued after that, so A and
-    // the cloud keep the older change and B keeps the later one for good. Push decides staleness at
-    // pull time; only the server can decide it atomically at write time.
-    it.failing('row 43: an upload that lands after the other phone synced a later change of the same day leaves both with the later one', async () => {
+    // Row 43: A pulled before B's later change reached the cloud, so A uploads its older change
+    // anyway. Without the server's keep-newer rule, that upload replaced B's change, and A and the
+    // cloud kept the older one for good while B kept the later one.
+    it('row 43: an upload that lands after the other phone synced a later change of the same day leaves both with the later one', async () => {
         phones = createPhones();
         await save(phones.A, '2026-03-01', 'C', 'long day');
         await save(phones.B, '2026-03-01', 'A', 'slept well');
@@ -193,15 +192,16 @@ const date = fc.constantFrom(...DATES);
 const mood = fc.constantFrom(...GRADES);
 const note = fc.constantFrom(...NOTES);
 /**
- * What a person does: save a day, delete a day they can see, bring a phone online, or save on a
- * phone while it syncs. That last one runs under fast-check's scheduler, which picks where the save
- * lands among the sync's cloud requests.
+ * What a person does: save a day, delete a day they can see, bring a phone online, save on a phone
+ * while it syncs, or have both phones sync at once. The last two run under fast-check's scheduler,
+ * which picks the order in which the cloud requests and the save land.
  */
 const command = fc.oneof(
     fc.record({ type: fc.constant('save'), device, date, mood, note }),
     fc.record({ type: fc.constant('delete'), device, date }),
     fc.record({ type: fc.constant('sync'), device }),
     fc.record({ type: fc.constant('saveWhileSyncing'), device, date, mood, note }),
+    fc.record({ type: fc.constant('syncBoth') }),
 );
 
 /** Runs `work` with every cloud request handed to the scheduler, which decides their order. */
@@ -222,6 +222,11 @@ async function runCommands(commands, s) {
         const phone = phones[c.device];
         if (c.type === 'sync') {
             await sync(phone);
+        }
+        else if (c.type === 'syncBoth') {
+            tick();
+            await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
+            await settle();
         }
         else if (c.type === 'saveWhileSyncing') {
             const at = tick();
@@ -294,8 +299,8 @@ describe('two phones, one account: properties', () => {
             expect(await phoneView(phones.A)).toEqual(expected);
             expect(await phoneView(phones.B)).toEqual(expected);
             expect(cloudView()).toEqual(expected);
-        }), { numRuns: 150 });
-    });
+        }), { numRuns: 300 });
+    }, 120_000);
 
     it('with notes not syncing, grades still converge and no note reaches the cloud', async () => {
         await fc.assert(property(false, async (expected) => {
@@ -304,6 +309,6 @@ describe('two phones, one account: properties', () => {
             expect(gradesOnly(await phoneView(phones.B))).toEqual(grades);
             expect(gradesOnly(cloudView())).toEqual(grades);
             expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note)).toEqual([]);
-        }), { numRuns: 150 });
-    });
+        }), { numRuns: 300 });
+    }, 120_000);
 });
