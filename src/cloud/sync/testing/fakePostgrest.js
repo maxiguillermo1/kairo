@@ -155,6 +155,27 @@ function project(row, columns) {
     return out;
 }
 
+/**
+ * What Postgres refuses in a bulk upsert before writing any of it. postgrest-js sends a batch with the
+ * union of its rows' columns, and PostgREST gives a column a row lacks null (postgrest-js `upsert`,
+ * `defaultToNull`), which breaks a not-null column and erases a nullable one; Kairo's uploads never
+ * mean that, so the fake refuses any batch whose rows name different columns. And one statement may
+ * not update the same row twice (`ON CONFLICT DO UPDATE`, SQLSTATE 21000).
+ */
+function refusedBatch(rows, keys) {
+    const columns = (row) => Object.keys(row).sort().join(',');
+    if (rows.some((row) => columns(row) !== columns(rows[0])))
+        return { code: '23502', message: 'fakePostgrest: rows in one upsert name different columns, so PostgREST would give the missing ones null' };
+    const seen = new Set();
+    for (const row of rows) {
+        const key = keys.map((k) => row[k]).join('|');
+        if (seen.has(key))
+            return { code: '21000', message: 'ON CONFLICT DO UPDATE command cannot affect row a second time' };
+        seen.add(key);
+    }
+    return null;
+}
+
 export function createFakePostgrest() {
     const tables = {};
     const limits = { maxRows: SUPABASE_DEFAULT_MAX_ROWS };
@@ -292,6 +313,9 @@ export function createFakePostgrest() {
                     if (failure)
                         return failure;
                     const keys = onConflict.split(',');
+                    const refused = refusedBatch(Array.isArray(input) ? input : [input], keys);
+                    if (refused)
+                        return { error: refused };
                     for (const row of Array.isArray(input) ? input : [input]) {
                         const list = rows(table);
                         const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
