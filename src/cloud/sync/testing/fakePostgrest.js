@@ -140,6 +140,7 @@ export function createFakePostgrest() {
     const rows = (table) => (tables[table] ??= []);
     /** When set, every request waits on `gate({ op, table, from })` first, so a test can order them. */
     let gate = null;
+    let writeObserver = null;
 
     async function read(table, compute, from) {
         if (gate)
@@ -240,6 +241,7 @@ export function createFakePostgrest() {
                     else
                         list.push({ ...row });
                 }
+                writeObserver?.({ table, rows: Array.isArray(input) ? input : [input], from });
                 return { error: null };
             },
             insert: async (newRows) => {
@@ -261,6 +263,10 @@ export function createFakePostgrest() {
         /** Every request then awaits `fn({ op, table, from })` before it runs; `null` turns it off. */
         setRequestGate(fn) {
             gate = fn;
+        },
+        /** Calls `fn({ table, rows, from })` after each upsert lands; `null` turns it off. */
+        setWriteObserver(fn) {
+            writeObserver = fn;
         },
         tables,
         limits,
@@ -286,6 +292,7 @@ export function createFakePostgrest() {
             failWriteOnce.clear();
             failReadOnce.clear();
             gate = null;
+            writeObserver = null;
             limits.maxRows = SUPABASE_DEFAULT_MAX_ROWS;
         },
     };

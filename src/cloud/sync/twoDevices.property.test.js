@@ -16,9 +16,20 @@ jest.mock('../supabase/client', () => {
     const phone = mockLoadingPhone;
     return { isSupabaseConfigured: () => true, getSupabaseClient: () => mockCloud.clientFor(phone) };
 });
-jest.mock('../auth/authService', () => ({ restoreAuthSession: jest.fn(async () => null) }));
 /** Phones with a saved login. A phone made with `signedIn: false` has never been linked to the account. */
 const mockSignedIn = new Set();
+/** While set, decides when each read of a saved session finishes (row 36's quick changes). */
+let mockSessionReadGate = null;
+// Reading the saved session from storage, as the bridge does when no session is cached.
+jest.mock('../auth/authService', () => {
+    const phone = mockLoadingPhone;
+    return {
+        restoreAuthSession: jest.fn(async () => {
+            const saved = mockSignedIn.has(phone) ? { user: { id: 'user-1' }, access_token: 't' } : null;
+            return mockSessionReadGate ? mockSessionReadGate(saved, phone) : saved;
+        }),
+    };
+});
 jest.mock('../supabase/sessionStorage', () => {
     const phone = mockLoadingPhone;
     return {
@@ -111,6 +122,8 @@ function createDevice(name, { notesOn, signedIn = true }) {
                 await syncLink.setSyncLink({ state: 'linked', userId: USER.id });
                 await engine.runSyncCycle(SESSION);
             },
+            /** The access token expired offline: the phone stays linked, and the next session read comes from storage. */
+            expireToken: () => authCache.clearCachedAuthSession(),
             /** What the app does when this phone's person signs out (AuthContext.signOutUser, then wipeDevice). */
             signOut: async () => {
                 await syncLink.setSyncLink({ state: 'signing_out', userId: USER.id });
@@ -377,7 +390,7 @@ const date = fc.constantFrom(...DATES);
 const fault = fc.record({
     type: fc.constant('fault'),
     kind: fc.constantFrom('read', 'write'),
-    table: fc.constantFrom('mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items'),
+    table: fc.constantFrom('mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items', 'app_settings'),
 });
 function applyFault(c) {
     if (c.type !== 'fault')
@@ -433,8 +446,34 @@ const command = fc.oneof(
     fc.record({ type: fc.constant('delete'), device, date }),
     fc.record({ type: fc.constant('sync'), device }),
     fc.record({ type: fc.constant('saveWhileSyncing'), device, date, mood, note }),
+    fc.record({ type: fc.constant('saveTwice'), device, date, mood, note, mood2: mood, note2: note }),
     fc.record({ type: fc.constant('syncBoth') }),
 );
+
+/**
+ * Row 36: two changes on one phone with no pause between them, right after its access token expired,
+ * so the session has to be read from storage again. The scheduler decides when each read finishes.
+ * Returns each change's time and result.
+ */
+async function quickTwice(phone, s, first, second) {
+    phone.expireToken();
+    mockSessionReadGate = (saved) => s.schedule(Promise.resolve(saved), `${phone.name} reads its session`);
+    try {
+        const at1 = tick();
+        const result1 = await first();
+        const at2 = tick();
+        const result2 = await second();
+        await settle();
+        while (s.count() > 0) {
+            await s.waitAll();
+            await settle();
+        }
+        return [{ at: at1, result: result1 }, { at: at2, result: result2 }];
+    }
+    finally {
+        mockSessionReadGate = null;
+    }
+}
 
 /** Runs `work` with every cloud request handed to the scheduler, which decides their order. */
 async function scheduled(s, work) {
@@ -476,6 +515,10 @@ async function runCommands(commands, s) {
         }
         else if (c.type === 'save') {
             writes.push({ ...c, at: await save(phone, c.date, c.mood, c.note) });
+        }
+        else if (c.type === 'saveTwice') {
+            const [first, second] = await quickTwice(phone, s, () => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note }), () => phone.mood.upsertEntry({ date: c.date, mood: c.mood2, note: c.note2 }));
+            writes.push({ type: 'save', device: c.device, date: c.date, mood: c.mood, note: c.note, at: first.at }, { type: 'save', device: c.device, date: c.date, mood: c.mood2, note: c.note2, at: second.at });
         }
         else if (await phone.mood.getEntry(c.date)) {
             const at = tick();
@@ -545,6 +588,112 @@ describe('two phones, one account: properties', () => {
             expect(gradesOnly(await phoneView(phones.B))).toEqual(grades);
             expect(gradesOnly(cloudView())).toEqual(grades);
             expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note)).toEqual([]);
+        }), { numRuns: 300 });
+    }, 120_000);
+});
+
+/** Turning Sync journal notes on or off, changing the appearance, saving a day with a note, and syncs. */
+const settingsCommand = fc.oneof(
+    fault,
+    fc.record({ type: fc.constant('notes'), device, on: fc.boolean() }),
+    fc.record({ type: fc.constant('appearance'), device, mode: fc.constantFrom('system', 'light', 'dark') }),
+    fc.record({ type: fc.constant('save'), device, date, mood }),
+    fc.record({ type: fc.constant('sync'), device }),
+    fc.record({ type: fc.constant('syncBoth') }),
+);
+
+/** Runs the settings commands and returns each phone's last notes switch and every appearance change. */
+async function runSettingsCommands(commands, s) {
+    const switches = { A: false, B: false };
+    const appearances = [];
+    let n = 0;
+    for (const c of commands) {
+        if (applyFault(c))
+            continue;
+        const phone = phones[c.device];
+        if (c.type === 'sync') {
+            await sync(phone);
+            continue;
+        }
+        if (c.type === 'syncBoth') {
+            tick();
+            await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
+            await settle();
+            continue;
+        }
+        const at = tick();
+        if (c.type === 'notes') {
+            await phone.journalNotes.setSyncJournalNotes(c.on);
+            switches[c.device] = c.on;
+        }
+        else if (c.type === 'appearance') {
+            await phone.settings.setAppearancePreference(c.mode);
+            appearances.push({ mode: c.mode, at });
+        }
+        else {
+            await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: `${c.device} note ${(n += 1)}` });
+        }
+        await settle();
+    }
+    return { switches, appearances };
+}
+
+/** One fresh pair of phones, each deciding its own notes switch, running the settings commands. */
+function settingsProperty(check) {
+    return fc.asyncProperty(fc.array(settingsCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+        clock = START;
+        jest.setSystemTime(clock);
+        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
+        mockCloud.limits.maxRows = 2;
+        const leaks = [];
+        mockCloud.setWriteObserver(({ table, rows, from }) => {
+            if (table !== 'mood_entries')
+                return;
+            for (const row of rows) {
+                if (row.note && phones[from].settings.peekSettingsCache()?.syncJournalNotes !== true)
+                    leaks.push({ from, date: row.date, note: row.note });
+            }
+        });
+        try {
+            const result = await runSettingsCommands(commands, s);
+            await syncUntilQuiet(phones);
+            await check({ ...result, leaks });
+        }
+        finally {
+            mockCloud.setWriteObserver(null);
+            teardown(phones);
+            phones = null;
+        }
+    });
+}
+
+describe('two phones, one account: settings', () => {
+    beforeAll(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => { });
+    });
+    afterAll(() => {
+        console.log.mockRestore();
+    });
+
+    // Row 47: the other phone's older settings turned this phone's Sync journal notes back on. The
+    // switches now belong to each phone. A note may reach the cloud only from a phone whose switch is on.
+    it('row 47: each phone keeps its own notes switch, and a note leaves only a phone whose switch is on', async () => {
+        await fc.assert(settingsProperty(async ({ switches, leaks }) => {
+            expect(leaks).toEqual([]);
+            for (const name of ['A', 'B'])
+                expect({ [name]: (await phones[name].settings.getSettings()).syncJournalNotes }).toEqual({ [name]: switches[name] });
+            // Shared settings end the same on both phones.
+            expect((await phones.A.settings.getSettings()).appearance).toBe((await phones.B.settings.getSettings()).appearance);
+        }), { numRuns: 300 });
+    }, 120_000);
+
+    // Row 50, open: settings sync as one blob stamped with the upload time, so any settings write on a
+    // phone that hasn't pulled the other's newer change uploads its older copy over it, a switch that
+    // never syncs included. Found by this property after 14 runs.
+    it.failing('row 50: a shared setting ends as its last change, on both phones', async () => {
+        await fc.assert(settingsProperty(async ({ appearances }) => {
+            const last = appearances.at(-1)?.mode ?? 'system';
+            expect({ A: (await phones.A.settings.getSettings()).appearance, B: (await phones.B.settings.getSettings()).appearance }).toEqual({ A: last, B: last });
         }), { numRuns: 300 });
     }, 120_000);
 });
@@ -666,6 +815,7 @@ const goalCommand = fc.oneof(
     fc.record({ type: fc.constant('deleteGoal'), device, goalId }),
     fc.record({ type: fc.constant('sync'), device }),
     fc.record({ type: fc.constant('logWhileSyncing'), device, goalId, date, value: fc.constantFrom(1, 2, 3) }),
+    fc.record({ type: fc.constant('nameTwice'), device, goalId, title: fc.constantFrom('Run', 'Run 5k', 'Read'), title2: fc.constantFrom('Run', 'Run 5k', 'Read') }),
     fc.record({ type: fc.constant('syncBoth') }),
 );
 
@@ -728,6 +878,14 @@ async function runGoalCommands(commands, s) {
             tick();
             await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
             await settle();
+            continue;
+        }
+        if (c.type === 'nameTwice') {
+            const names = await quickTwice(phone, s, () => nameGoal(phone, c.goalId, c.title, created), () => nameGoal(phone, c.goalId, c.title2, created));
+            for (const [i, title] of [c.title, c.title2].entries()) {
+                if (names[i].result)
+                    events.push({ type: 'name', device: c.device, goalId: c.goalId, title, at: names[i].at });
+            }
             continue;
         }
         const at = tick();
@@ -1153,6 +1311,8 @@ describe('two phones, one account: first sign-in', () => {
                     }
                     await settle();
                 }
+                // Row 7: a phone that was never signed in queues nothing, so none of its notes can leave it early.
+                expect(await phones.B.outbox.peekOutbox()).toEqual([]);
                 // What each side holds when B signs in: B's own things, and A's last word on each record.
                 const bMoods = await moodsWithTimes(phones.B);
                 const bCheckOffs = await phoneCheckOffs(phones.B);
