@@ -36,6 +36,21 @@ Measured in the cloud session: 2 vCPUs, 7 GB RAM, Postgres 16.15 with stand-ins 
 - **A ten-year restore costs about 37 ms** for its twenty-one pages.
 - **Capacity is CPU.** Four clients reach it; sixteen add latency, not throughput.
 
+### The same test against a real local Supabase
+
+GitHub's runner, from `load-test.yml` at `1125cda` (run 47783812069): 4 vCPUs, 15 GB RAM, the Postgres 17.12 that `supabase start` runs in Docker, with Supabase's own `auth` schema, roles and grants. Same seed. Seeding took 75 s.
+
+| Run | Syncs a second | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|
+| pull, 1 client | 138 | 7.1 | 8.6 | 10.0 |
+| push, 1 client | 483 | 1.9 | 2.3 | 2.6 |
+| restore of a ten-year account, 1 client | 25 | 39.3 | 41.9 | 47.4 |
+| pull, 4 clients | 360 | 11.0 | 13.1 | 15.8 |
+| pull, 16 clients | 501 | 32.0 | 42.2 | 46.9 |
+| target: 15 syncs a second, 4 pulls to 1 push | 15 | 8.1 | 9.8 | 11.8 |
+
+The target holds here too: p95 9.8 ms, and transactions started on schedule (average lag 0.09 ms). A quiet pull takes longer with one client than in the cloud session (7.1 ms against 4.9 ms). Inferred cause: pgbench sends each statement of a request on its own round trip, five per request, and here they cross Docker's network to the database. PostgREST would send each request's statements together, so these figures overstate a pull's database time.
+
 ## Policies with `(select auth.uid())`
 
 Supabase recommends wrapping `auth.uid()` in a select so a policy evaluates it once per statement, not once per row ("RLS Performance and Best Practices"; its advisor flags the bare call as `auth_rls_initplan`). Every Kairo policy calls it bare. The script runs the pull with each form, three alternated runs of each:
@@ -47,7 +62,10 @@ Supabase recommends wrapping `auth.uid()` in a select so a policy evaluates it o
 | second: `auth.uid()` | 611 (534, 647, 611) |
 | second: `(select auth.uid())` | 500 (495, 500, 622) |
 
-Inconclusive in both directions: the runs overlap, and the two rounds disagree. Inferred cause: sync always filters on `user_id` (`.eq('user_id', userId)`, `src/cloud/sync/cloudRead.js`), which Supabase's same page also recommends, so an index finds the account's rows first and the policy is checked only on those. Decision: no migration now. Revisit if a query ever reads without the user filter, or if Supabase's advisor is added to CI.
+| real local Supabase: `auth.uid()` | 360 (358, 364, 360) |
+| real local Supabase: `(select auth.uid())` | 350 (350, 348, 356) |
+
+In the cloud session the runs overlap and the two rounds disagree. On the real stack the runs are tight and the bare call is about 3% faster. Inferred cause: sync always filters on `user_id` (`.eq('user_id', userId)`, `src/cloud/sync/cloudRead.js`), which Supabase's same page also recommends, so an index finds the account's rows first and the policy is checked only on those. Decision: no migration now; the wrapped form bought nothing in three rounds. Revisit if a query ever reads without the user filter, or if Supabase's advisor is added to CI.
 
 ## Not measured
 
