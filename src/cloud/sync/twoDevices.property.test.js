@@ -676,7 +676,9 @@ async function runGoalCommands(commands, s) {
             if (!goal)
                 continue;
             await phone.goals.addGoalProgress(c.goalId, c.date, c.value);
-            events.push({ ...c, title: goal.title, at });
+            // Logging the value the phone already shows changes nothing, as the app intends.
+            if (goal.history.find((h) => h.date === c.date)?.value !== c.value)
+                events.push({ ...c, title: goal.title, at });
         }
         else {
             let logged = null;
@@ -684,7 +686,8 @@ async function runGoalCommands(commands, s) {
                 phone.engine.runSyncCycle(SESSION),
                 s.schedule(Promise.resolve(), `${c.device} logs ${c.goalId} on ${c.date}`).then(async () => {
                     const goal = await phone.goals.getGoalById(c.goalId);
-                    if (goal && (await phone.goals.addGoalProgress(c.goalId, c.date, c.value)))
+                    const shown = goal?.history.find((h) => h.date === c.date)?.value;
+                    if (goal && (await phone.goals.addGoalProgress(c.goalId, c.date, c.value)) && shown !== c.value)
                         logged = goal.title;
                 }),
             ]));
@@ -883,6 +886,30 @@ describe('two phones, one account: first sign-in', () => {
     });
     afterAll(() => {
         console.log.mockRestore();
+    });
+
+    // Row 48, open: a first sign-in uploads every check-off and reminder the phone holds as a change
+    // made at sign-in, including the account's own that it just pulled. That undoes a change another
+    // phone made earlier and hasn't uploaded yet. Found by the sign-in property at run 854 of 1,000.
+    it.failing('row 48: signing in does not undo a change the other phone has not uploaded yet', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        const day = '2026-03-01';
+        tick();
+        await phones.A.habits.toggleHabitForDate(day, habitId); // A checks it and syncs
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.goals.upsertGoal({ id: 'B-goal', type: 'habit', title: 'Read', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        tick();
+        await phones.A.habits.toggleHabitForDate(day, habitId); // A clears it, not uploaded yet
+        await settle();
+        tick();
+        await phones.B.signIn();
+        await settle();
+        await syncUntilQuiet(phones);
+        expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: [], B: [] });
     });
 
     it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {
