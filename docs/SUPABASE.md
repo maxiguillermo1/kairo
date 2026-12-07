@@ -145,7 +145,7 @@ After setup, run:
 npm run verify:supabase
 ```
 
-Checks: env vars, all 10 Kairo tables via PostgREST, RLS (anon sees no rows), email sign-in, `delete_own_account` RPC registration.
+Checks: env vars, all 12 Kairo tables via PostgREST, RLS (anon sees no rows), email sign-in, and that a signed-out `delete_own_account` call is refused (`42501` once migration `20261207080000` is applied).
 
 **CLI checks:**
 

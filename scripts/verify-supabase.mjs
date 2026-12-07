@@ -114,13 +114,15 @@ async function main() {
     if (readErr) fail(`Authed mood read: ${readErr.message}`);
     else pass(`Authed mood read OK (${rows?.length ?? 0} rows)`);
 
-    const { error: rpcAnonErr } = await client.rpc('delete_own_account');
-    if (rpcAnonErr && /not authenticated/i.test(rpcAnonErr.message)) {
-      pass('RPC delete_own_account exists (rejects unauthenticated)');
-    } else if (rpcAnonErr?.code === 'PGRST202') {
+    // `client` holds the test user's session by now, and the call would delete the test account.
+    const signedOut = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { error: rpcAnonErr } = await signedOut.rpc('delete_own_account');
+    if (rpcAnonErr?.code === 'PGRST202') {
       fail('RPC delete_own_account not found in schema');
+    } else if (rpcAnonErr) {
+      pass(`RPC delete_own_account refuses a signed-out call (${rpcAnonErr.code ?? rpcAnonErr.message})`);
     } else {
-      pass('RPC delete_own_account registered');
+      fail('RPC delete_own_account ran for a signed-out call');
     }
   }
 
