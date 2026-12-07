@@ -19,11 +19,85 @@ function loadConfig(variant) {
     }
 }
 
+/**
+ * The privacy manifests of every package with native iOS code: what CocoaPods can link into the app.
+ */
+function nativeModuleManifests() {
+    const fs = require('fs');
+    const path = require('path');
+    const plist = require('@expo/plist').default;
+    const modules = path.join(__dirname, 'node_modules');
+    const skip = new Set(['node_modules', 'example', 'Example', 'examples', 'android', '__tests__', 'docs', 'test', 'tests', 'fixtures']);
+    const found = [];
+    const walk = (dir, depth) => {
+        for (const entry of depth > 5 ? [] : fs.readdirSync(dir, { withFileTypes: true })) {
+            if (entry.isDirectory() && !skip.has(entry.name))
+                walk(path.join(dir, entry.name), depth + 1);
+            else if (entry.name === 'PrivacyInfo.xcprivacy')
+                found.push(plist.parse(fs.readFileSync(path.join(dir, entry.name), 'utf8')));
+        }
+    };
+    const packages = fs.readdirSync(modules)
+        .filter((name) => !name.startsWith('.'))
+        .flatMap((name) => (name.startsWith('@') ? fs.readdirSync(path.join(modules, name)).map((inner) => `${name}/${inner}`) : [name]));
+    for (const name of packages) {
+        const dir = path.join(modules, name);
+        if (fs.existsSync(path.join(dir, 'ios')) || fs.existsSync(path.join(dir, 'apple')) || fs.readdirSync(dir).some((file) => file.endsWith('.podspec')))
+            walk(dir, 0);
+    }
+    return found;
+}
+
 describe('app.config.js', () => {
     // Audit row 38, decided 2026-12-06 (docs/DECISIONS.md § 18). AsyncStorage leaves its folder out
     // of iPhone backups unless this Info.plist key is false, and that folder holds reminders, the
     // habits list, settings and sync state.
     it.each(['production', 'development'])('keeps AsyncStorage in iPhone backups (%s build)', (variant) => {
         expect(loadConfig(variant).ios.infoPlist.RCTAsyncStorageExcludeFromBackup).toBe(false);
+    });
+
+    // Gate 4. App Store Connect refuses an upload that calls a required-reason API with no reason in a
+    // privacy manifest. The native modules are static CocoaPods libraries, whose own manifests Apple
+    // doesn't always read (docs.expo.dev/guides/apple-privacy), so the app declares every category they
+    // declare. Each reason must be one a module gives for that category, which catches a mistyped code,
+    // and none may be 0A2A.1, a reason only a third-party SDK may give.
+    it.failing('gives a reason for every required-reason API its native modules use', () => {
+        const declared = new Map(loadConfig('production').ios.privacyManifests.NSPrivacyAccessedAPITypes
+            .map((type) => [type.NSPrivacyAccessedAPIType, type.NSPrivacyAccessedAPITypeReasons]));
+        const used = new Map();
+        for (const manifest of nativeModuleManifests()) {
+            for (const type of manifest.NSPrivacyAccessedAPITypes ?? [])
+                used.set(type.NSPrivacyAccessedAPIType, new Set([...(used.get(type.NSPrivacyAccessedAPIType) ?? []), ...type.NSPrivacyAccessedAPITypeReasons]));
+        }
+        expect(used.size).toBeGreaterThan(0);
+        expect([...used.keys()].filter((category) => !declared.has(category))).toEqual([]);
+        for (const [category, reasons] of declared)
+            expect({ category, unsupported: reasons.filter((reason) => reason === '0A2A.1' || !used.get(category)?.has(reason)) }).toEqual({ category, unsupported: [] });
+    });
+
+    // Gate 4. Signed in, sync keeps the account's email, name and id, and the person's entries, in the
+    // cloud: data collected in Apple's sense, linked to the account, for nothing but running the app.
+    // Whether mood grades count as Health data is an open question (docs/engineering/SHIP_BAR.md);
+    // the working answer is yes.
+    it.failing('declares no tracking, and the data sync keeps, linked to the account and used only to run the app', () => {
+        const manifest = loadConfig('production').ios.privacyManifests;
+        expect(manifest.NSPrivacyTracking).toBe(false);
+        expect(manifest).not.toHaveProperty('NSPrivacyTrackingDomains');
+        const collected = manifest.NSPrivacyCollectedDataTypes;
+        expect(collected.map((type) => type.NSPrivacyCollectedDataType).sort()).toEqual([
+            'NSPrivacyCollectedDataTypeEmailAddress',
+            'NSPrivacyCollectedDataTypeHealth',
+            'NSPrivacyCollectedDataTypeName',
+            'NSPrivacyCollectedDataTypeOtherUserContent',
+            'NSPrivacyCollectedDataTypeUserID',
+        ]);
+        for (const type of collected) {
+            expect(type).toEqual({
+                NSPrivacyCollectedDataType: type.NSPrivacyCollectedDataType,
+                NSPrivacyCollectedDataTypeLinked: true,
+                NSPrivacyCollectedDataTypeTracking: false,
+                NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
+            });
+        }
     });
 });
