@@ -4,6 +4,7 @@
  *
  * @see docs/DEPLOYMENT.md
  */
+const { withPodfileProperties } = require('expo/config-plugins');
 const APP_VARIANT = process.env.APP_VARIANT ?? 'production';
 const IS_DEV_CLIENT = APP_VARIANT === 'development';
 /** Data sync keeps in the cloud: linked to the account, used only to run the app, never to track. */
@@ -36,6 +37,16 @@ const privacyManifests = {
     // count as Health until Maxi decides otherwise (docs/engineering/SHIP_BAR.md, open questions).
     NSPrivacyCollectedDataTypes: ['EmailAddress', 'Name', 'UserID', 'Health', 'OtherUserContent'].map(collected),
 };
+/**
+ * Gate 4. On `pod install`, React Native copies every pod's reasons into the app's manifest. From
+ * expo-file-system that adds 0A2A.1, which only a third-party SDK may give, and 85F4.1, which says the
+ * app shows free disk space. Kairo doesn't. With the copy off, the app ships the manifest above and each
+ * pod keeps its own in its bundle. The iOS build compares the two (scripts/check-privacy-manifest.mjs).
+ */
+const withOnlyDeclaredReasons = (config) => withPodfileProperties(config, (podfile) => {
+    podfile.modResults['apple.privacyManifestAggregationEnabled'] = 'false';
+    return podfile;
+});
 const config = {
     name: IS_DEV_CLIENT ? 'Kairo (Dev)' : 'Kairo',
     slug: 'kairo',
@@ -75,6 +86,7 @@ const config = {
                 imageWidth: 200,
             },
         ],
+        withOnlyDeclaredReasons,
     ],
     ios: {
         bundleIdentifier: 'com.maxiguillermo.kairo',

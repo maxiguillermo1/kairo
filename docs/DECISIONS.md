@@ -180,6 +180,13 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: the journal notes tests and the note properties in `src/cloud/sync/twoDevices.property.test.js`; `npm run test:supabase-local` runs the database rule and the removal against real Postgres.
 - **Failure mode**: a new part of a day that can change on its own (a photo, a tag) added under the day's one time instead of its own; a new editor that saves without the text it opened with.
 
+### 21) The app's privacy manifest says only what Kairo does
+
+- **Decision** (2026-12-07, under Maxi's standing go-ahead): `pod install` no longer copies every pod's required reasons into the app's privacy manifest. `app.config.js` sets `apple.privacyManifestAggregationEnabled` to false. The app ships the manifest `app.config.js` declares, and each pod keeps its own manifest in its bundle.
+- **Why**: Apple asks for reasons that "accurately reflect" the app's use and fit what the app does for the person (Describing use of required reason API). The copy added two that don't fit Kairo, both from `expo-file-system` (iOS build run 47785159350). One is 0A2A.1, which only a third-party SDK may give. The other is 85F4.1, which says the app shows the person free disk space. Expo's guide says Apple doesn't always read the manifests of static CocoaPods libraries (docs.expo.dev/guides/apple-privacy), so the app's manifest declares every category they use, which `app.config.test.js` checks. With that in place the copy adds nothing Kairo needs.
+- **Verify**: the iOS build workflow keeps the manifest prebuild writes and fails when the built app's manifest differs from it (`scripts/check-privacy-manifest.mjs`, tests in `scripts/lib/privacyManifest.test.js`).
+- **Failure mode**: a new native module that uses a category the app doesn't declare. `app.config.test.js` fails on it before App Store Connect would.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.

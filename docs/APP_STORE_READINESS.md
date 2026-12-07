@@ -88,7 +88,7 @@ This document defines the **minimum bar** for “App Store–ready” quality fo
 ### What we do today
 - **Local-first.** Data lives on the device. Signing in is optional and turns on Supabase sync, which keeps the account (email, the name Sign in with Apple shares, the account id) and the person's mood grades, habits, goals with their notes, reminders and settings in the cloud. Journal notes go only while Sync journal notes is on (`docs/PRIVACY.md`, `docs/DECISIONS.md` § 20).
 - **Row-level security** on every table, and no function a signed-out client can call, checked with planted holes (`npm run check:rls`).
-- **Privacy manifest** declared in `app.config.js` (`ios.privacyManifests`): the required-reason APIs the native modules use, no tracking, and the data sync collects. `app.config.test.js` checks it covers every module's declared APIs.
+- **Privacy manifest** declared in `app.config.js` (`ios.privacyManifests`): the required-reason APIs the native modules use, no tracking, and the data sync collects. `app.config.test.js` checks it covers every module's declared APIs. The built app ships this declaration and nothing else: React Native's copy of pod reasons is off (`docs/DECISIONS.md` § 21), and the iOS build fails if the built manifest differs.
 - **Structured logger** with redaction:
   - metadata-only logs
   - no notes / full entry payloads / settings blobs

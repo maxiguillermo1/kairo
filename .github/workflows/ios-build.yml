@@ -1,6 +1,7 @@
 # Gate 7 (docs/engineering/SHIP_BAR.md): the iOS app still compiles. Expo generates the native
 # project (prebuild), CocoaPods installs the native modules, and Xcode builds Release for the
-# Simulator, unsigned. Then it checks the built app carries its privacy manifest (gate 4). Runs on
+# Simulator, unsigned. Then it checks the built app ships the privacy manifest app.config.js
+# declares, no more and no less (gate 4). Runs on
 # pushes that can change native code, and on demand. The Mac session's `npm run run:ios` remains
 # the check that the app launches.
 name: iOS build
@@ -15,6 +16,8 @@ on:
       - babel.config.js
       - metro.config.js
       - scripts/restore-expo-sqlite-sources.mjs
+      - scripts/check-privacy-manifest.mjs
+      - scripts/lib/privacyManifest.js
       - .github/workflows/ios-build.yml
   workflow_dispatch:
 
@@ -40,8 +43,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Keeps the manifest Expo wrote from app.config.js, before pod install can change it.
       - name: Generate the iOS project
-        run: npx expo prebuild --platform ios --no-install
+        run: |
+          npx expo prebuild --platform ios --no-install
+          cp ios/Kairo/PrivacyInfo.xcprivacy "$RUNNER_TEMP/declared.xcprivacy"
 
       - name: Install CocoaPods dependencies
         working-directory: ios
@@ -54,10 +60,11 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 
-      - name: The app carries its privacy manifest
+      - name: The app ships the privacy manifest app.config.js declares
         run: |
           app=build/Build/Products/Release-iphonesimulator/Kairo.app
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           plutil -p "$app/PrivacyInfo.xcprivacy"
           echo "Privacy manifests in the app bundle:"
           find "$app" -name PrivacyInfo.xcprivacy | sed "s|$app/||"
+          node scripts/check-privacy-manifest.mjs "$RUNNER_TEMP/declared.xcprivacy" "$app/PrivacyInfo.xcprivacy"
