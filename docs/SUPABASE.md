@@ -179,7 +179,7 @@ Redirect URI for all OAuth: **`kairo://auth/callback`** (matches `app.config.js`
 
 1. Apple Developer → Identifiers → App ID `com.maxiguillermo.kairo` → enable **Sign in with Apple**.
 2. Supabase Dashboard → Auth → Apple → enable.
-3. **Client IDs:** `com.maxiguillermo.kairo` (+ `host.exp.Exponent` for Expo Go testing).
+3. **Client IDs:** `com.maxiguillermo.kairo`. Kairo Dev uses the same bundle identifier, so it needs no other.
 4. No OAuth secret needed for native-only iOS (`signInWithIdToken` via `expo-apple-authentication`).
 5. `app.config.js` sets `ios.usesAppleSignIn: true`.
 

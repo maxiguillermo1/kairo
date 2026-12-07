@@ -31,7 +31,7 @@ Kairo is a local‑first journaling app. User notes can be sensitive. This check
 - [ ] **Demo seed is dev‑only** and never runs in production by default.
 - [ ] **Dependencies**:
   - avoid heavy/opaque packages
-  - prefer Expo Go compatible libs
+  - prefer the versions Expo lists for the installed SDK (`npm run check:deps`)
   - review changelog/risk for any new dependency
   - run `npm audit` before release; **residual findings** in Expo’s toolchain may require upstream upgrades (avoid `npm audit fix --force` without a full QA pass)
 

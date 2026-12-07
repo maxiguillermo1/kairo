@@ -50,7 +50,7 @@ Configured in **`app.config.js`** (+ **`plugins`**) so the **launch splash** res
 | **Dark** | `#000000` | Matches `systemDark.background`. |
 
 - **Asset**: `./assets/images/splash-icon.png` is a minimal **transparent 1×1** PNG — the splash is intentionally **solid color–only**. Replace this file with a real wordmark/asset (recommended ~1024px with transparency); keep paths in **`app.config.js`** aligned.
-- **Expo Go** does not faithfully reflect custom splash surfaces; validate with **`expo run:ios`**, **`expo run:android`**, or **EAS** preview builds per [Expo splash docs](https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/).
+- Validate splash changes in Kairo Dev (**`npm run run:ios`**), **`expo run:android`**, or **EAS** preview builds per [Expo splash docs](https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/).
 
 ---
 

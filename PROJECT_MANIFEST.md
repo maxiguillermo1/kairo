@@ -143,7 +143,7 @@ Jest runs with `TZ=America/Los_Angeles`. Calendar and date tests depend on local
 
 ## Deployment
 
-- **Dev:** `npm run start` → Expo Go or dev client
+- **Dev:** `npm run run:ios` builds Kairo Dev once and after native changes; `npm run start` serves JavaScript to it. Kairo doesn't run in Expo Go (`docs/DECISIONS.md` § 16).
 - **Store:** EAS Build profiles in `eas.json` (`development`, `preview`, `production`)
 - **Guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 

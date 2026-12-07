@@ -1,6 +1,6 @@
-## Kairo perf libraries (curated, Expo Go–compatible)
+## Kairo perf libraries (curated)
 
-This file is intentionally strict: **only** libraries with clear benefit, low risk, and **confirmed Expo Go compatibility** are considered for adoption.
+This file is intentionally strict: **only** libraries with clear benefit and low risk are considered for adoption. Kairo runs as its own development build (`docs/DECISIONS.md` § 16), so Expo Go no longer limits the choice. A library must pass `npm run check:deps` for the installed SDK and the iOS build workflow. The Expo Go column below records how each was judged when that was the rule.
 
 ### Current baseline assumptions
 - Expo SDK: **58** (`expo` ~58)
@@ -29,7 +29,7 @@ This file is intentionally strict: **only** libraries with clear benefit, low ri
 
 ---
 
-## Non-library improvements worth considering (still Expo Go safe)
+## Non-library improvements worth considering
 
 These are **not** new libraries; they’re config/code-level best practices. We will only apply them if baseline data suggests they’re warranted and they don’t risk behavior changes.
 
