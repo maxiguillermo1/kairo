@@ -60,6 +60,10 @@ Document each new step in [`DATA_ARCHITECTURE.md`](./DATA_ARCHITECTURE.md) when 
 
 Before each migration step, Kairo writes **`kairo.migrationBackup.<from>_to_<to>.<timestamp>`** containing `kind: kairo.migrationBackup.v1` and a **`snapshot`** map of raw string values for primary `kairo.*` keys plus day reminder shards (see `src/data/persistence/migrations/migrationBackup.js`). If a step fails after backup, support can inspect the latest backup; the app does **not** auto-restore (avoid re-running half-applied transforms). A full local wipe (Clear All Data or sign-out) deletes these backups and all `.corrupt.` quarantines, so no copy of journal text survives a wipe.
 
+### iPhone backups
+
+iPhone backups include all of Kairo's local data: `kairo.db` (Documents) and AsyncStorage (Application Support), because `app.config.js` sets `RCTAsyncStorageExcludeFromBackup` to false (`docs/DECISIONS.md` § 18, audit row 38). The login stays in the Keychain (`expo-secure-store`). A restored device resumes sync or asks to sign in again, and keeps its data either way.
+
 ### User export / import (Settings)
 
 `src/data/persistence/localExport/kairoLocalExport.js` defines **`kairo.localExport.v1`** — a validated JSON shape for a full local key snapshot. Settings → **Export My Data** / **Import Data** uses `userDataExportRepository` (`buildKairoUserExportV1`, `applyKairoLocalImportV1`). Export merges SQLite snapshots for mood entries, habit selections, and goals into `kv` before share; import restores AsyncStorage then re-imports SQLite domains.

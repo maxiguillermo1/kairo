@@ -150,6 +150,14 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: a session's synced copies of the two skills hash (SHA-256) to prefixes `a24df55ce5adbfd9` (poteto) and `5b8dfea01b09ffe1` (cinna), and poteto has a Vocabulary section.
 - **Failure mode**: a session working from an older cached skill. Check the hashes before trusting its method.
 
+### 18) iPhone backups include all of Kairo's local data
+
+- **Decision** (Maxi, 2026-12-06): iPhone backups keep everything Kairo stores, not only `kairo.db`. `app.config.js` sets `RCTAsyncStorageExcludeFromBackup` to false, so AsyncStorage (reminders, the tracked-habits list, settings, sync state) is backed up alongside the mood entries.
+- **Why**: AsyncStorage leaves its folder out of backups unless that key is false (`@react-native-async-storage/async-storage` 2.2.0, `RNCAsyncStorage.mm:521-526`). A restored iPhone got its mood timeline back and lost every reminder, the habits list and its settings (audit row 38).
+- **What else comes back**: the sync link and the outbox. A restored device resumes sync if the Keychain login came back with it (`expo-secure-store`), and otherwise moves to "sign in again" and keeps its data (`src/cloud/sync/syncLink.js`). A restored queued change deletes only the removals the user made, and only cloud rows older than them (audit row 40), so it can't erase what other devices added since the backup. Journal notes were already in backups through `kairo.db`, so no new kind of data enters them.
+- **Verify**: `app.config.test.js`; `npx expo config --type introspect` shows the key as false in both variants; on a rebuilt Simulator build, the AsyncStorage folder reports `isExcludedFromBackup` false.
+- **Failure mode**: the key dropped from `app.config.js`, or a build made without prebuild picking it up. The test catches the first; the Simulator check catches the second.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.

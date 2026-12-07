@@ -53,6 +53,9 @@ const config = {
         usesAppleSignIn: true,
         infoPlist: {
             CFBundleDisplayName: IS_DEV_CLIENT ? 'Kairo Dev' : 'Kairo',
+            // Audit row 38, decided 2026-12-06: iPhone backups keep reminders, the habits list,
+            // settings and sync state. AsyncStorage leaves its folder out of backups unless this is false.
+            RCTAsyncStorageExcludeFromBackup: false,
         },
         config: {
             usesNonExemptEncryption: false,
