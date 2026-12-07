@@ -573,6 +573,28 @@ describe('two phones, one account: journal notes', () => {
         expect({ A: await phoneView(phones.A), B: await phoneView(phones.B) }).toEqual({ A: latest, B: latest });
     });
 
+    // Row 54, open: a save compares its note with the note the phone holds, not with the text its editor
+    // opened with. When a pull brings the other phone's newer note while the editor is open, saving
+    // only the grade writes the editor's older text over the newer note, everywhere.
+    it.failing("row 54: a grade saved from an editor opened before the other phone's newer note arrived keeps that note", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        // B opens the day: its editor starts from "first".
+        const opened = (await phones.B.mood.getEntry(day)).note;
+        await save(phones.A, day, 'B', 'second');
+        await syncUntilQuiet(phones);
+        // B now holds "second"; its open editor still shows "first", and the person changes the grade.
+        tick();
+        await phones.B.mood.upsertEntry({ date: day, mood: 'C', note: opened, baseNote: opened });
+        await settle();
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'C', note: 'second' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: notesInCloud() })
+            .toEqual({ A: latest, B: latest, cloud: [`${day} second`] });
+    });
+
     // Row 51, in the database: an older note that lands after a newer one leaves the newer one, even
     // once the phone holding the newer one has signed out and can't upload it again.
     it("an older note uploaded after the other phone's newer one leaves the newer one in the cloud", async () => {
