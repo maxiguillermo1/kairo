@@ -4,12 +4,12 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * @module features/habits/screens/HabitsScreen
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, InteractionManager, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScreenHeader, HabitListRow, HabitListRowSeparator } from '@/components';
-import { HABIT_CATALOG, HABIT_IDS } from '@/utils';
+import { HABIT_CATALOG, HABIT_IDS, afterCurrentWork } from '@/utils';
 import { useTodayKey } from '@/hooks/useTodayKey';
 import { getHabitSelectionsForDate, getHabitMarkedDayCounts, getHabitSelectionsCacheGeneration, toggleHabitForDate, getTrackedHabitIds, getHabitTrackingCacheGeneration, setTrackedHabitIds, } from '@/storage';
 import { borderRadius, spacing, typography, useAppTheme } from '@/theme';
@@ -96,7 +96,7 @@ export default function HabitsScreen() {
     }, []);
     useFocusEffect(useCallback(() => {
         focusedRef.current = true;
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = afterCurrentWork(() => {
             void reloadSelections();
             void reloadTracked();
         });

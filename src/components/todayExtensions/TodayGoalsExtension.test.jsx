@@ -25,7 +25,9 @@ jest.mock('../../theme/ExtensionsPolicyContext', () => ({
 jest.mock('../../extensions/DayExtensionsHostContext', () => ({
     useDayExtensionsHost: () => ({ onBeforeDetailNavigate: mockOnBefore }),
 }));
+// Keeps the real theme's other exports: the component reaches src/utils, whose mood constants read them.
 jest.mock('../../theme', () => ({
+    ...jest.requireActual('../../theme'),
     useAppTheme: () => ({
         system: {
             secondaryBackground: '#fff',

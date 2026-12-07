@@ -71,7 +71,7 @@ A PostToolUse hook (`.claude/hooks/lint-edited-file.mjs`) lints every JS file yo
 - Sync reads Supabase tables only through `src/cloud/sync/cloudRead.js`. A bare `.from(...).select(...)` returns at most 1,000 rows and drops the rest without an error.
 - No `console.*` in UI code. Use `logger` from `src/security` with metadata only. Never log note text or settings blobs.
 - Calendar day keys are local `YYYY-MM-DD`. Never `toISOString().slice(...)`.
-- No new `InteractionManager.runAfterInteractions` call sites. It is a stub on React Native 0.81.5; use `afterNextFrame` from `src/utils`. The existing call sites are listed in `eslint.config.cjs` and that list only shrinks.
+- No `InteractionManager`: React Native 0.87 removes it. Defer work with `afterCurrentWork` from `src/utils` (the next `setImmediate`, the timing the stub gave), or `afterNextFrame` for work that must wait for layout.
 
 When the hook reports an error, fix the code. Do not disable the rule.
 
@@ -80,7 +80,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - Do not change flows, layouts, spacing, animation or navigation unless the task asks for it.
 - A new persisted key or migration updates `src/data/DATA_CONTRACT.md` in the same change. Migrations are forward-only and back up first (`docs/DATA_SAFETY.md`).
 - Changes to date math, persistence, recurrence or calendar navigation ship with tests.
-- `InteractionManager` is deprecated and already a stub in React Native 0.81.5: `runAfterInteractions` runs on the next `setImmediate` and does not wait for animations or touches (`src/system/interactionManagerPlatform.test.js`). Add no new call sites and don't rely on it to protect transitions. To run work after layout, use `afterNextFrame` from `src/utils`. Add no synchronous work to calendar or journal scroll handlers.
+- Deferred loads run through `afterCurrentWork` (`src/utils`): the next `setImmediate`, which does not wait for animations or touches, as `InteractionManager` didn't on React Native 0.81. Don't rely on it to protect transitions. To run work after layout, use `afterNextFrame`. Add no synchronous work to calendar or journal scroll handlers.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.
 - No new network calls without a privacy review. No raw journal upload without explicit opt-in (`docs/AGENTS.md`). Mood entry notes upload only while the user has turned on Account → Sync journal notes (`syncJournalNotes`, off by default, one choice for the account; turning it off removes notes from the cloud; `src/cloud/sync/notePolicy.js`, `docs/DECISIONS.md` § 20). Goal progress notes and reminder titles still sync. Don't widen what sync uploads without a product decision.

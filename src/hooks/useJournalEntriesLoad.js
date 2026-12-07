@@ -3,10 +3,9 @@
  * @module hooks/useJournalEntriesLoad
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { getJournalEntriesSortedDescSnapshot, getEntriesSessionEpoch, peekJournalEntriesSortedDescFromSessionCache, } from '../storage';
-import { entriesSameForJournal, isLatestRequest, nextRequestId } from '../utils';
+import { entriesSameForJournal, isLatestRequest, nextRequestId, afterCurrentWork } from '../utils';
 import { logger } from '../security';
 import { perfProbe } from '../perf';
 function hydrateFromSessionPeek(setEntriesDesc, setJournalLoadCompleted) {
@@ -82,7 +81,7 @@ export function useJournalEntriesLoad(screen = 'JournalScreen') {
                 }
             };
         }
-        const task = InteractionManager.runAfterInteractions(runReload);
+        const task = afterCurrentWork(runReload);
         return () => {
             task.cancel();
             focusedRef.current = false;

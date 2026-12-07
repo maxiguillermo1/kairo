@@ -47,7 +47,7 @@ RootNavigator
 | Sync outbox | `syncOutbox.js` (AsyncStorage) |
 | Settings | settingsStorage |
 
-No Redux/Zustand — data hooks load on focus via `InteractionManager`.
+No Redux/Zustand — data hooks load on focus, deferred with `afterCurrentWork`.
 
 ### Persistence layers
 

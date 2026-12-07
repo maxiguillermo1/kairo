@@ -310,7 +310,7 @@ These are **representative shapes** (exact metadata keys vary by callsite):
 4) **Fix shape** (small, reversible):
    - stable props/callbacks
    - avoid state writes during scroll
-   - move non-urgent work to `InteractionManager.runAfterInteractions`
+   - move non-urgent work to `afterCurrentWork` (or `afterNextFrame` after layout) from `src/utils`
 5) **Re-run the same gesture** and compare `p95Ms/maxMs` for the relevant phase.
 
 ---

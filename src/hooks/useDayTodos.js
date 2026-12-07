@@ -3,9 +3,8 @@
  * @module hooks/useDayTodos
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { createSerialEnqueue } from '../utils';
+import { createSerialEnqueue, afterCurrentWork } from '../utils';
 import { addDayTodo, clearCompletedDayTodos, deleteDayTodo, getDayTodosForDate, getTasksCacheGeneration, peekDayTodosFromSessionCache, reorderOpenDayTodos, setDayTodoDone, setDayTodoReminder, } from '../storage';
 function dayTodosSame(a, b) {
     if (a.length !== b.length)
@@ -98,7 +97,7 @@ export function useDayTodos(date) {
             queueMicrotask(runReload);
             return;
         }
-        const task = InteractionManager.runAfterInteractions(runReload);
+        const task = afterCurrentWork(runReload);
         return () => task.cancel();
     }, [isFocused, date, reload]);
     const add = useCallback(async (title) => {

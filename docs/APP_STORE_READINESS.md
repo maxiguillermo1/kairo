@@ -36,7 +36,7 @@ This document defines the **minimum bar** for “App Store–ready” quality fo
 - Press feedback is iOS-like (highlight/scale) and consistent.
 - Avoid jank:
   - no white flashes on transitions
-  - defer heavy work using `InteractionManager.runAfterInteractions` where appropriate
+  - defer heavy work using `afterCurrentWork` (or `afterNextFrame`) from `src/utils` where appropriate
 
 ---
 

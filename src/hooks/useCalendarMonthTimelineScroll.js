@@ -3,10 +3,9 @@
  * @module hooks/useCalendarMonthTimelineScroll
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
-import { buildMonthWindow, computeMonthTimelineRowHeights, monthKey as monthKey2, CALENDAR_MONTH_WINDOW_NEAR_EDGE, computeMonthWindowExtension, monthWindowOffsetsKey, resolveMonthTimelineSpacing, resolveCardCenteredTimelineScrollOffset, CALENDAR_MONTH_TIMELINE_LIST_CONTENT_PADDING_BOTTOM, TIMELINE_DRAG_COMMIT_VY_PMS, TIMELINE_VIEWABILITY_CONFIG, scrollDragReleaseWillDecelerate, } from '../utils';
+import { buildMonthWindow, computeMonthTimelineRowHeights, monthKey as monthKey2, CALENDAR_MONTH_WINDOW_NEAR_EDGE, computeMonthWindowExtension, monthWindowOffsetsKey, resolveMonthTimelineSpacing, resolveCardCenteredTimelineScrollOffset, CALENDAR_MONTH_TIMELINE_LIST_CONTENT_PADDING_BOTTOM, TIMELINE_DRAG_COMMIT_VY_PMS, TIMELINE_VIEWABILITY_CONFIG, scrollDragReleaseWillDecelerate, afterCurrentWork, } from '../utils';
 import { buildFullGridMetrics } from '../components/calendar/fullGridLayout';
 import { spacing } from '../theme';
 import { logger } from '../security';
@@ -129,7 +128,7 @@ export function useCalendarMonthTimelineScroll({ currentDate, reduceMotion, isFo
             if (perfProbe.enabled)
                 perfProbe.setCulpritPhase(`${screen}.windowExtend`);
             deferredInteractionRef.current?.cancel();
-            const task = InteractionManager.runAfterInteractions(() => {
+            const task = afterCurrentWork(() => {
                 if (!isFocusedRef.current)
                     return;
                 const { offsets, recenterIndex, didMutate: didMutateWindow } = computeMonthWindowExtension(windowOffsets, extend, idx);
@@ -262,7 +261,7 @@ export function useCalendarMonthTimelineScroll({ currentDate, reduceMotion, isFo
             return;
         recenterIndexRef.current = null;
         deferredInteractionRef.current?.cancel();
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = afterCurrentWork(() => {
             if (!isFocusedRef.current)
                 return;
             if (perfProbe.enabled)

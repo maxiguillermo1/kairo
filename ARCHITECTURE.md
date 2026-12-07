@@ -58,7 +58,7 @@ flowchart TB
 ## State model
 
 - **No Redux/Zustand** — component state, React Navigation routes, `AppThemeContext`, and async reads/writes via `src/storage`.
-- **Focus I/O** — screens defer storage reads with `InteractionManager.runAfterInteractions` where established.
+- **Focus I/O** — screens defer storage reads with `afterCurrentWork` (`src/utils`, the next `setImmediate`) where established.
 - **Read models** — Daily Activity, insights bundles, calendar snapshots are derived; not separate write paths.
 
 ---

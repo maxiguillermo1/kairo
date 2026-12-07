@@ -8,9 +8,9 @@
  * NOTE: We intentionally avoid any UI changes (no new views).
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { InteractionManager } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { perfProbe } from './probe';
+import { afterCurrentWork } from '@/utils';
 /** Maps `usePerfScreen(name)` to bottom tab route name for tap → focus timing. */
 const PERF_SCREEN_TO_MAIN_TAB = {
     Today: 'Today',
@@ -68,7 +68,7 @@ export function usePerfScreen(screenName, opts) {
         if (listIds.length)
             perfProbe.resetRenderStats(listIds);
         // Approximate "focus -> interaction ready" for this screen.
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = afterCurrentWork(() => {
             const start = focusStartMsRef.current;
             if (typeof start === 'number') {
                 perfProbe.measureSince('perf.screenInteractionReady', start, { phase: 'warm', source: 'ui', screen: screenName });

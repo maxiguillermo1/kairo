@@ -494,7 +494,7 @@ export const perfProbe = {
     },
     /**
      * Approximate "first interaction readiness":
-     * call this after `InteractionManager.runAfterInteractions` fires.
+     * call this after the deferred work (`afterCurrentWork`) fires.
      */
     logFirstInteractionReady(meta = {}) {
         if (!PERF_ENABLED)

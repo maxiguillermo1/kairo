@@ -10,10 +10,10 @@ const NO_UTC_DATE_KEY = {
   message:
     'Do not derive date keys using `toISOString().slice(...)` (UTC). Use local date helpers (`formatDateToISO`, `getToday`) and validate with `isValidISODateKey`.',
 };
-const NO_NEW_INTERACTION_MANAGER = {
-  selector: 'MemberExpression[object.name="InteractionManager"][property.name="runAfterInteractions"]',
+const NO_INTERACTION_MANAGER = {
+  selector: 'ImportSpecifier[imported.name="InteractionManager"], MemberExpression[property.name="InteractionManager"]',
   message:
-    'InteractionManager is a stub in React Native 0.81.5: runAfterInteractions runs on the next setImmediate and never waits for animations or touches (src/system/interactionManagerPlatform.test.js). Use `afterNextFrame` from src/utils for work that must wait for layout. Existing call sites are listed in eslint.config.cjs; do not add more.',
+    'React Native 0.87 removes InteractionManager, and on 0.81 it is a stub that runs on the next setImmediate. Use `afterCurrentWork` from src/utils for the same timing, or `afterNextFrame` for work that must wait for layout.',
 };
 const NO_BARE_CLOUD_SELECT = {
   selector:
@@ -21,26 +21,6 @@ const NO_BARE_CLOUD_SELECT = {
   message:
     'Read Supabase tables with selectAllRows or selectUserRow from src/cloud/sync/cloudRead.js. A bare select returns at most 1,000 rows (the project max_rows) and drops the rest without an error (audit row 37).',
 };
-// Call sites that predate the rule. Shrink this list as they move to afterNextFrame; never grow it.
-const LEGACY_INTERACTION_MANAGER_FILES = [
-  'src/bootstrap/RootApp.jsx',
-  'src/components/todayExtensions/TodayGoalsExtension.jsx',
-  'src/features/account/components/AccountBackupPromptHost.jsx',
-  'src/features/habits/screens/HabitsScreen.jsx',
-  'src/features/journal/screens/JournalEditModal.jsx',
-  'src/features/settings/screens/SettingsScreen.jsx',
-  'src/hooks/useCalendarMonthTimelineScroll.js',
-  'src/hooks/useDayTodos.js',
-  'src/hooks/useGoalsFocusLoad.js',
-  'src/hooks/useJournalEntriesLoad.js',
-  'src/hooks/useMoodCalendarSnapshotLoad.js',
-  'src/hooks/useTodayHabitStripModel.js',
-  'src/navigation/FloatingTabBar.jsx',
-  'src/perf/usePerfScreen.js',
-  // Pins the platform behavior on purpose.
-  'src/system/interactionManagerPlatform.test.js',
-];
-
 /** @type {import('eslint').Linter.FlatConfig[]} */
 module.exports = [
   {
@@ -249,7 +229,7 @@ module.exports = [
     // This is a common footgun that breaks local-day semantics near midnight/DST.
     files: ['src/**/*.{js,jsx}'],
     rules: {
-      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_NEW_INTERACTION_MANAGER],
+      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER],
     },
   },
   {
@@ -257,13 +237,7 @@ module.exports = [
     files: ['src/cloud/**/*.{js,jsx}'],
     ignores: ['src/cloud/sync/cloudRead.js', 'src/cloud/**/*.test.{js,jsx}', 'src/cloud/sync/testing/**'],
     rules: {
-      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_NEW_INTERACTION_MANAGER, NO_BARE_CLOUD_SELECT],
-    },
-  },
-  {
-    files: LEGACY_INTERACTION_MANAGER_FILES,
-    rules: {
-      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY],
+      'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER, NO_BARE_CLOUD_SELECT],
     },
   },
   {

@@ -16,13 +16,13 @@ This document describes Kairo’s calendar hot paths and the “rules of engagem
 - Uses **FlashList** for the month timeline.
 - **Card width measurement** (`onCalendarCardInnerLayout`) is **coalesced** (one `requestAnimationFrame` per frame max), **ignored while the user is actively scrolling** (writes go to a pending ref), and **flushed when the scroll gesture completes** — so recycling rows cannot spam `setMeasuredCalendarInnerW` and rebuild **all** month row heights every frame (a common “scroll freeze” cause).
 - Uses a **large mostly-static month window** (~100 years; `WINDOW_CAP = 1201`, offsets `-600..600`) to avoid periodic “window shift” freezes.
-- Only extends the window near extreme edges; extension/recenter work is deferred via `InteractionManager.runAfterInteractions`.
+- Only extends the window near extreme edges; extension/recenter work is deferred via `afterCurrentWork`.
 - Viewability callbacks avoid React state churn during active scroll (refs only).
-- **Data load**: **`fetchMoodCalendarSnapshot`** on focus (deferred via **`InteractionManager.runAfterInteractions`**) pulls **entries-by-month index + settings** in one parallel, coalesced read (`calendar.loadData` perf event in dev).
+- **Data load**: **`fetchMoodCalendarSnapshot`** on focus (deferred via **`afterCurrentWork`**) pulls **entries-by-month index + settings** in one parallel, coalesced read (`calendar.loadData` perf event in dev).
 - **Month rows**: **`CalendarTimelineMonth`** (`React.memo` + `timelineMonthPropsEqual`) is the production row component; **`selectedDateRef`** keeps **`renderMonthItem`** stable across day taps while **`extraData`** still carries `selectedDate` for recycled rows.
 - **Recycle epoch**: **`calendarListEpoch`** bumps only when local **today** changes across blur (`didLocalTodayChangeAcrossBlur`) or at midnight while focused — not on every tab focus.
 - **FlashList sizing**: **`overrideItemLayout`** uses **`computeMonthTimelineRowHeights`** (5- vs 6-week months) from `src/lib/calendar/timeline/flashListLayout.js` (re-exported via **`src/utils`**).
-- **Deferred work**: window extend / recenter **`InteractionManager`** tasks are **cancelled on blur** and guarded with **`isFocusedRef`** so hidden tabs do not apply stale list mutations.
+- **Deferred work**: window extend / recenter **`afterCurrentWork`** tasks are **cancelled on blur** and guarded with **`isFocusedRef`** so hidden tabs do not apply stale list mutations.
 
 #### Year pager (`CalendarView`)
 

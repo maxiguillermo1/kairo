@@ -4,7 +4,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * @module components/todayExtensions/TodayGoalsExtension
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, InteractionManager } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { borderRadius, spacing, typography, sizing, useAppTheme } from '../../theme';
@@ -13,6 +13,7 @@ import { useDayExtensionsHost } from '../../extensions/DayExtensionsHostContext'
 import { Touchable } from '../../ui/Touchable';
 import { haptics } from '../../system/haptics';
 import { getTodayGoalSummaries, peekTodayGoalSummariesFromSessionCache } from '../../storage';
+import { afterCurrentWork } from '@/utils';
 export function TodayGoalsExtension({ date, containerStyle, layout = 'card', }) {
     const navigation = useNavigation();
     const { todayGoalsEnabled } = useExtensionsPolicy();
@@ -50,7 +51,7 @@ export function TodayGoalsExtension({ date, containerStyle, layout = 'card', }) 
                 cancelled = true;
             };
         }
-        const task = InteractionManager.runAfterInteractions(runFetch);
+        const task = afterCurrentWork(runFetch);
         return () => {
             cancelled = true;
             task.cancel();

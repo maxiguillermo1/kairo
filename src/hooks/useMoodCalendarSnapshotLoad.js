@@ -3,10 +3,9 @@
  * @module hooks/useMoodCalendarSnapshotLoad
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { fetchMoodCalendarSnapshot, getMoodCalendarSnapshotEpoch, peekMoodCalendarSnapshotFromWarmCache } from '../storage/calendar';
-import { applyMoodCalendarSnapshot, didLocalTodayChangeAcrossBlur, isLatestRequest, nextRequestId } from '../utils';
+import { applyMoodCalendarSnapshot, didLocalTodayChangeAcrossBlur, isLatestRequest, nextRequestId, afterCurrentWork } from '../utils';
 import { logger } from '../security';
 import { perfProbe } from '../perf';
 function hydrateFromSessionPeek(setEntriesByMonthKey, setCalendarMoodStyle, entriesRevisionRef, onMutated) {
@@ -129,7 +128,7 @@ export function useMoodCalendarSnapshotLoad({ screen, loadPerfEvent, loadPerfSou
                 }
             };
         }
-        const task = InteractionManager.runAfterInteractions(runReload);
+        const task = afterCurrentWork(runReload);
         deferredInteractionRef.current = task;
         return () => {
             task.cancel();

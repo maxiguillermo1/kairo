@@ -3,10 +3,10 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * Journal edit modal UI (pageSheet).
  */
 import React, { useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, Modal, ScrollView, KeyboardAvoidingView, Platform, InteractionManager, } from 'react-native';
+import { View, Text, StyleSheet, Modal, ScrollView, KeyboardAvoidingView, Platform, } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MoodEntryFields, SheetGrabber, TodayExtensionsPanel } from '@/components';
-import { formatDateForDisplay } from '@/utils';
+import { formatDateForDisplay, afterCurrentWork } from '@/utils';
 import { spacing, typography, useAppTheme } from '@/theme';
 import { Touchable } from '@/ui/Touchable';
 import { haptics } from '@/system/haptics';
@@ -70,7 +70,7 @@ export function JournalEditModal(props) {
         prevVisibleRef.current = visible;
         if (visible && !prev) {
             haptics.sheet();
-            const interaction = InteractionManager.runAfterInteractions(() => {
+            const interaction = afterCurrentWork(() => {
                 requestAnimationFrame(() => {
                     void isScreenReaderEnabled().then((enabled) => {
                         if (enabled) {

@@ -3,10 +3,9 @@
  * @module hooks/useGoalsFocusLoad
  */
 import { useCallback, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { getGoals, getGoalsCacheGeneration, peekGoalsFromSessionCache } from '../storage';
-import { goalsDisplaySame, sortGoalsForDisplay } from '../utils';
+import { goalsDisplaySame, sortGoalsForDisplay, afterCurrentWork } from '../utils';
 import { logger } from '../security';
 import { perfProbe } from '../perf';
 export function useGoalsFocusLoad(screen = 'GoalsScreen') {
@@ -54,7 +53,7 @@ export function useGoalsFocusLoad(screen = 'GoalsScreen') {
                 }
             };
         }
-        const task = InteractionManager.runAfterInteractions(runReload);
+        const task = afterCurrentWork(runReload);
         return () => {
             task.cancel();
             if (perfProbe.enabled && !didFlushPerfReportRef.current) {

@@ -4,11 +4,11 @@ import { jsx as _jsx } from "react/jsx-runtime";
  * @module features/account/components/AccountBackupPromptHost
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { CloudBackupPromptModal } from './CloudBackupPromptModal';
 import { useAuth } from '@/hooks/useAuth';
 import { getMoodStats, getSettings, setCloudBackupPromptDismissed } from '@/storage';
+import { afterCurrentWork } from '@/utils';
 const MIN_ENTRIES_FOR_PROMPT = 1;
 export function AccountBackupPromptHost() {
     const navigation = useNavigation();
@@ -19,7 +19,7 @@ export function AccountBackupPromptHost() {
         if (!cloudEnabled || !initialized || user || deviceLinked || checkedRef.current)
             return;
         let cancelled = false;
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = afterCurrentWork(() => {
             void (async () => {
                 try {
                     const [settings, stats] = await Promise.all([getSettings(), getMoodStats()]);

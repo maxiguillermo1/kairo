@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DarkTheme, DefaultTheme, } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { InteractionManager, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { RootNavigator } from '../navigation';
@@ -24,6 +24,7 @@ import { installAccessibilityObservers } from '../system/accessibility';
 import { AppThemeProvider, useAppTheme } from '../theme';
 import { AppErrorBoundary } from './AppErrorBoundary';
 import { AuthProvider } from '../cloud/auth/AuthContext';
+import { afterCurrentWork } from '@/utils';
 /** Start migrations + session RAM as early as possible (coalesced with Auth + Today peek paths). */
 void primeAppStorage().catch(() => { });
 const gestureRootStyle = StyleSheet.create({ root: { flex: 1 } }).root;
@@ -108,7 +109,7 @@ export function RootApp() {
     useEffect(() => {
         void primeAppStorage()
             .then(() => {
-            InteractionManager.runAfterInteractions(() => {
+            afterCurrentWork(() => {
                 try {
                     require('../navigation/CalendarStack');
                     require('@features/journal/screens/JournalScreen');
@@ -121,7 +122,7 @@ export function RootApp() {
             .catch(() => { });
         if (typeof __DEV__ === 'undefined' || !__DEV__)
             return;
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = afterCurrentWork(() => {
             perfProbe.logFirstInteractionReady({ stage: 'RootApp.afterInteractions' });
         });
         return () => task.cancel();

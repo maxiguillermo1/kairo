@@ -12,6 +12,7 @@ export * from '../lib/utils/latestOnly';
 export * from '../lib/utils/frameCoalescer';
 export * from '../lib/utils/lruMap';
 export * from '../lib/utils/afterNextFrame';
+export * from '../lib/utils/afterCurrentWork';
 export * from '../lib/utils/serialAsyncQueue';
 export * from '../lib/utils/openExternalUrl';
 export * from '../lib/constants/moods';

@@ -4,7 +4,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * @module features/settings/screens/SettingsScreen
  */
 import React, { useMemo, useState, useCallback, useRef } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Alert, Switch, Platform, InteractionManager, } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Alert, Switch, Platform, } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '@/hooks/useAuth';
@@ -12,7 +12,7 @@ import { confirmSignOut } from '@features/account/confirmSignOut';
 import { useCloudSyncStatus } from '@/hooks/useCloudSyncStatus';
 import { ScreenHeader, GroupedSection, GroupedRow, HabitsSettingsRow, GoalsTodaySettingsRow, TodoTodaySettingsRow, } from '@/components';
 import { exportUserDataJson, getMoodStats, importUserDataFromJson, pickJsonImport, clearAllUserJournalData, shareJsonExport, } from '@/storage';
-import { MOOD_GRADES, getMoodLabel, openExternalUrl } from '@/utils';
+import { MOOD_GRADES, getMoodLabel, openExternalUrl, afterCurrentWork } from '@/utils';
 import { logger } from '@/security';
 import { LEGAL_URLS } from '@/constants';
 import { formatReleaseVersionLine } from '@/config/releaseMetadata';
@@ -59,7 +59,7 @@ export default function SettingsScreen() {
     useFocusEffect(useCallback(() => {
         if (perfProbe.enabled)
             didFlushPerfReportRef.current = false;
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = afterCurrentWork(() => {
             void loadStats();
         });
         return () => {

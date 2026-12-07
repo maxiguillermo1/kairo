@@ -3,10 +3,10 @@
  * @module hooks/useTodayHabitStripModel
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, InteractionManager } from 'react-native';
+import { Alert } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { toggleHabitForDate, getHabitSelectionsForDate, getTrackedHabitIds, getHabitSelectionsCacheGeneration, getHabitTrackingCacheGeneration, peekHabitSelectionsForDateFromSessionCache, peekTrackedHabitIdsFromSessionCache, } from '../storage';
-import { catalogHabitsForTodayStrip, shouldRenderTodayHabitStrip } from '../utils';
+import { catalogHabitsForTodayStrip, shouldRenderTodayHabitStrip, afterCurrentWork } from '../utils';
 import { useAppTheme } from '../theme';
 import { haptics } from '../system/haptics';
 import { logger } from '../security';
@@ -145,7 +145,7 @@ export function useTodayHabitStripModel(date) {
             queueMicrotask(runLoads);
             return;
         }
-        const task = InteractionManager.runAfterInteractions(runLoads);
+        const task = afterCurrentWork(runLoads);
         return () => task.cancel();
     }, [isFocused, date, habitsEnabled, loadTracked, reloadSelections]);
     const onToggle = useCallback(async (id) => {

@@ -43,7 +43,7 @@ There is **no global client store** (no Redux Toolkit / Zustand). State is compo
 
 - **React component state / refs** per screen for UI and ephemeral flows (modals, scroll, selections).
 - **React Navigation** for route state (tabs + stack modal for Settings).
-- **Focus I/O:** screens that reload from **`src/storage`** on focus defer those reads until after transition work (**`InteractionManager.runAfterInteractions`**) where the pattern is already established, so tab/stack animations are not blocked by AsyncStorage.
+- **Focus I/O:** screens that reload from **`src/storage`** on focus defer those reads with **`afterCurrentWork`** (`src/utils`, the next `setImmediate`) where the pattern is already established, so the focus callback returns before AsyncStorage work starts. It doesn't wait for the transition; **`afterNextFrame`** waits for layout.
 - **`AppThemeContext`** for resolved appearance + design tokens (`useAppTheme()`).
 - **Async persistence** via `src/storage`; session RAM caches updated **after** successful writes (`src/data/storage/*`).
 
@@ -139,7 +139,7 @@ const key = toLocalDayKey(new Date());
 #### Calendar month timeline (`CalendarScreen`)
 
 - Uses a **large mostly‑static month window** (about 100 years) to avoid periodic “window shift” freezes.
-- **`fetchMoodCalendarSnapshot`** on focus (deferred via **`InteractionManager`**) loads **indexed entries + settings** in one parallel, coalesced read (`getCalendarEntriesByMonthIndexSnapshot` + settings).
+- **`fetchMoodCalendarSnapshot`** on focus (deferred via **`afterCurrentWork`**) loads **indexed entries + settings** in one parallel, coalesced read (`getCalendarEntriesByMonthIndexSnapshot` + settings).
 - Month rows render via memoized **`CalendarTimelineMonth`**; **`selectedDateRef`** stabilizes **`renderMonthItem`** across day taps.
 - Card-width **`onLayout`** is coalesced (rAF, scroll guard, flush on scroll end); FlashList **`overrideItemLayout`** uses per-month height math (`computeMonthTimelineRowHeights`).
 - **`calendarListEpoch`** bumps only when local today changes (blur/midnight), not every focus.

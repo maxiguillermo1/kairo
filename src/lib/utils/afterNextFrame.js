@@ -1,5 +1,5 @@
 /**
- * @fileoverview Wait two animation frames before running work (layout commit without InteractionManager tail).
+ * @fileoverview Wait two animation frames before running work, so layout has committed.
  * @module lib/utils/afterNextFrame
  */
 export function afterNextFrame(fn) {

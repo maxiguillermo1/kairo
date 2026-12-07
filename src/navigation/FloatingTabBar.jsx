@@ -4,7 +4,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * @module navigation/FloatingTabBar
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Platform, Pressable, Keyboard, InteractionManager, Text } from 'react-native';
+import { View, StyleSheet, Platform, Pressable, Keyboard, Text } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { cancelAnimation, Easing, interpolate, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming, } from 'react-native-reanimated';
 import { CommonActions } from '@react-navigation/native';
@@ -16,7 +16,7 @@ import { perfProbe } from '../perf';
 import { DEFAULT_HIT_SLOP } from '../system/accessibility';
 import { haptics } from '../system/haptics';
 import { logger } from '../security';
-import { nearestTabFromPillCenter } from '../utils';
+import { nearestTabFromPillCenter, afterCurrentWork } from '../utils';
 import { computeAllTabSelectionLayouts, TAB_SELECTION_SLOT_GAP, TAB_SELECTION_SYM_W, TAB_SELECTION_TRACK_PAD_H, } from './tabBarSelectionLayout';
 /** Slightly roomier pill; wider ratio widens slots → more space between icon centers (same nudge). */
 const OUTER_WIDTH_RATIO = 0.54;
@@ -231,7 +231,7 @@ function FloatingTabBarInner({ state, navigation, descriptors, insets }) {
             }
         };
         queueMicrotask(preloadInactiveTabs);
-        const task = InteractionManager.runAfterInteractions(preloadInactiveTabs);
+        const task = afterCurrentWork(preloadInactiveTabs);
         return () => task.cancel();
     }, [navigation]);
     const outerWidth = useMemo(() => {

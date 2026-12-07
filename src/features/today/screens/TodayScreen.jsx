@@ -114,7 +114,7 @@ export default function TodayScreen() {
     useFocusEffect(useCallback(() => {
         clearSaveMessageTimeout();
         setSaveMessage('');
-        // `useMoodEntry.load` peeks session RAM first — no InteractionManager defer on tab return.
+        // `useMoodEntry.load` peeks session RAM first, so a tab return waits on no deferral.
         void load();
         return () => {
             clearSaveMessageTimeout();

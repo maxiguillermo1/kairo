@@ -42,7 +42,7 @@ All events are emitted via the structured `logger.perf(...)` API.
 - **Startup**
   - `perf.appStart`: app-level start mark (dev-only)
   - `perf.navReady`: NavigationContainer ready (approx “navigation mounted”)
-  - `perf.firstInteractionReady`: after `InteractionManager.runAfterInteractions` in `RootApp`
+  - `perf.firstInteractionReady`: after `afterCurrentWork` in `RootApp` (`InteractionManager.runAfterInteractions` until the app moved off it ahead of React Native 0.87)
 
 - **Navigation**
   - `perf.navRouteChange`: route name change (best-effort; nested navigators supported)
