@@ -4,6 +4,7 @@
  */
 import { storage } from '../../data/storage/asyncStorage';
 import { logger } from '../../lib/security/logger';
+import { noteTimeOf } from '../../data/model/entry';
 
 const OUTBOX_KEY = 'kairo.sync.outbox';
 const OUTBOX_CORRUPT_PREFIX = 'kairo.sync.outbox.corrupt.';
@@ -108,6 +109,22 @@ function carryRemovals(previous, next) {
     return next;
 }
 
+/**
+ * A later op for a day replaces the queued one, but keeps the queued one's note when that is newer
+ * (decision 20). That happens after a delete: it cleared the note as of its time, and a save queued
+ * after it that didn't change the note, or a copy of that save queued again, must keep the clearing.
+ */
+function laterMoodOp(previous, op) {
+    if (op.kind === 'mood_delete')
+        return op;
+    const earlier = previous.kind === 'mood_delete'
+        ? { note: '', at: moodDeleteTime(previous) }
+        : { note: previous.entry.note, at: noteTimeOf(previous.entry) };
+    if (noteTimeOf(op.entry) >= earlier.at)
+        return op;
+    return { ...op, entry: { ...op.entry, note: earlier.note, noteAt: earlier.at } };
+}
+
 /** Coalesce mood ops for the same date, and habit and reminder changes to the same record: the latest stays. */
 function coalesceOps(ops) {
     const moodByDate = new Map();
@@ -119,12 +136,16 @@ function coalesceOps(ops) {
         'goals_snapshot',
         'tasks_snapshot',
         'insights_timing_snapshot',
+        // One removal does the work of any number: push decides at its own time whether it runs.
+        'notes_removal',
     ]);
     const latestSnapshot = new Map();
     const ordered = [];
     for (const op of ops) {
         if (op.kind === 'mood_upsert' || op.kind === 'mood_delete') {
-            moodByDate.set(op.kind === 'mood_delete' ? op.date : op.entry.date, op);
+            const date = op.kind === 'mood_delete' ? op.date : op.entry.date;
+            const previous = moodByDate.get(date);
+            moodByDate.set(date, previous ? laterMoodOp(previous, op) : op);
             continue;
         }
         if (op.kind === 'habit_change') {

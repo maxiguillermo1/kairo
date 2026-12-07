@@ -7,7 +7,7 @@
 
 Kairo is **local-first**. Your mood entries, journal notes, habits, goals, and reminders are stored **on your device** by default.
 
-**Optional cloud sync:** If you sign in (Settings → Account), your mood grades, habits, goals (including progress notes) and reminders are stored in **Kairo's Supabase project** (Postgres with row-level security). **Journal notes stay on your device** unless you turn on **Sync journal notes** in Account. Turning it off removes them from the cloud. Sign-out clears this device; cloud data remains until you delete your account, and notes that were never synced are deleted with the device copy.
+**Optional cloud sync:** If you sign in (Settings → Account), your mood grades, habits, goals (including progress notes) and reminders are stored in **Kairo's Supabase project** (Postgres with row-level security). **Journal notes stay on your device** unless you turn on **Sync journal notes** in Account. The choice applies to every device signed in to your account. Turning it off removes them from the cloud, and each device keeps the notes it has. Sign-out clears this device; cloud data remains until you delete your account, and notes that were never synced are deleted with the device copy.
 
 Kairo **does not**:
 

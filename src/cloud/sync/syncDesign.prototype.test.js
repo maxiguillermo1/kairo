@@ -560,7 +560,8 @@ describe('sync design observations', () => {
             expect(cloudMood('2026-11-26').note).toBe('my words');
         });
 
-        it('when off, a pull keeps the note on the device even when the cloud row is newer', async () => {
+        // Decision 20: the note keeps its own time, so a newer grade with no newer note keeps the device's note.
+        it('a pull keeps the note on the device when the newer cloud row carries no newer note', async () => {
             await mood.upsertEntry({ date: '2026-11-16', mood: 'B', note: 'only here' });
             await flush();
             await outbox.clearOutbox();

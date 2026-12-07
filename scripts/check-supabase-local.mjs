@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs Kairo's sync reads, the keep-newer rule and row-level security against a local Supabase:
- * audit rows 37 and 43, and gates 1 and 4 in docs/engineering/SHIP_BAR.md. CI starts the stack with `supabase start` and
+ * Runs Kairo's sync reads, the keep-newer rules and row-level security against a local Supabase:
+ * audit rows 37, 43 and 51 to 53, and gates 1 and 4 in docs/engineering/SHIP_BAR.md. CI starts the stack with `supabase start` and
  * passes SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY from `supabase status -o env`.
  *
  * It creates two users and about 18,000 rows, so it refuses any URL that isn't on this machine.
@@ -202,6 +202,39 @@ async function main() {
     check(!forged.error && (await since(second)).some((row) => row.date === '2031-03-02'), "the server stamps changed_xid, whatever a client sends", forged.error?.message);
     const anonWatermark = await anon.rpc('sync_watermark');
     check(Boolean(anonWatermark.error), 'a signed-out client cannot read the watermark');
+
+    console.log("\nRows 51 to 53: a day's note keeps its own time (docs/DECISIONS.md § 20)");
+    const noteDay = { user_id: a.id, date: '2031-04-01', created_at_ms: 1, deleted_at: null };
+    const noteUpload = (fields) => a.client.from('mood_entries').upsert({ ...noteDay, ...fields }, { onConflict: 'user_id,date' });
+    const noteState = async (date = noteDay.date) => {
+      const row = (await a.client.from('mood_entries').select('mood,note,note_at_ms,deleted_at').eq('user_id', a.id).eq('date', date).maybeSingle()).data;
+      return row && `${row.mood} "${row.note}" @${Number(row.note_at_ms)}${row.deleted_at ? ' deleted' : ''}`;
+    };
+    const expectNote = async (result, expected, message) => {
+      const state = await noteState();
+      check(!result.error && state === expected, message, result.error?.message ?? state);
+    };
+    await noteUpload({ mood: 'B', updated_at_ms: 2000, note: 'from A', note_at_ms: 2000 });
+    await expectNote(await noteUpload({ mood: 'C', updated_at_ms: 3000 }), 'C "from A" @2000', 'an upload without the note columns changes the grade and leaves the note (row 52)');
+    await expectNote(await noteUpload({ mood: 'D', updated_at_ms: 4000, note: 'older', note_at_ms: 1000 }), 'D "from A" @2000', 'a newer grade carries no older note over a newer one (row 51)');
+    await expectNote(await noteUpload({ mood: 'A', updated_at_ms: 2500, note: 'newer', note_at_ms: 2500 }), 'D "newer" @2500', 'a newer note applies under a newer grade');
+    const beforeSame = await readSyncWatermark(a.client);
+    const same = await noteUpload({ mood: 'D', updated_at_ms: 4000, note: 'newer', note_at_ms: 2500 });
+    const rereads = await selectAllRows(a.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries, since: beforeSame });
+    check(!same.error && rereads.length === 0, 'an upload that changes nothing is skipped, so no pull reads the row again', same.error?.message ?? `${rereads.length} rows`);
+    const deletedDay = '2031-04-03';
+    await a.client.from('mood_entries').upsert({ ...noteDay, date: deletedDay, mood: 'F', note: '', note_at_ms: 6000, updated_at_ms: 6000, deleted_at: new Date(6000).toISOString() }, { onConflict: 'user_id,date' });
+    const zombie = await a.client.from('mood_entries').upsert({ ...noteDay, date: deletedDay, mood: 'B', note: 'from before', note_at_ms: 5000, updated_at_ms: 5000 }, { onConflict: 'user_id,date' });
+    check(!zombie.error && (await noteState(deletedDay)) === 'F "" @6000 deleted', 'an older note does not come back onto a day deleted later', zombie.error?.message ?? await noteState(deletedDay));
+    await b.client.from('mood_entries').upsert({ user_id: b.id, date: '2031-04-02', mood: 'B', note: 'b words', note_at_ms: 10, created_at_ms: 1, updated_at_ms: 10, deleted_at: null }, { onConflict: 'user_id,date' });
+    const removal = await a.client.rpc('remove_journal_notes');
+    const aNotes = (await selectAllRows(a.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries })).filter((row) => row.note !== '');
+    check(!removal.error && aNotes.length === 0 && (await noteState()) === 'D "" @0', "removing notes empties every one of the caller's notes and keeps the grades", removal.error?.message ?? `${aNotes.length} notes left, ${await noteState()}`);
+    const bNote = (await b.client.from('mood_entries').select('note').eq('user_id', b.id).eq('date', '2031-04-02').maybeSingle()).data?.note;
+    check(bNote === 'b words', "removing notes leaves another user's notes", bNote);
+    await expectNote(await noteUpload({ mood: 'D', updated_at_ms: 4000, note: 'newer', note_at_ms: 2500 }), 'D "newer" @2500', 'turning note sync on again brings back a note a phone still holds');
+    const anonRemoval = await anon.rpc('remove_journal_notes');
+    check(Boolean(anonRemoval.error), 'a signed-out client cannot remove notes');
   } finally {
     for (const user of users) await admin.auth.admin.deleteUser(user.id);
   }

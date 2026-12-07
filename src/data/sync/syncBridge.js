@@ -120,6 +120,10 @@ export function notifyTrackedHabitsChanged(habitIds) {
 export function notifyGoalsChanged(record, { removedGoals = [], removedProgress = [] } = {}) {
     enqueueWhenLinked({ kind: 'goals_snapshot', record, removedGoals, removedProgress });
 }
+/** Sync journal notes turned off here or in a pull: remove every note from the cloud (decision 20). */
+export function notifyJournalNotesRemoved() {
+    enqueueWhenLinked({ kind: 'notes_removal', at: Date.now() });
+}
 /** Each change sets one shared setting: `{ key, value, at }` (SYNC_DESIGN.md §13, audit row 50). */
 export function notifySettingChanges(changes) {
     for (const change of changes)

@@ -227,6 +227,26 @@ describe('moodStorage reliability edge cases', () => {
         const raw = await AsyncStorage.getItem('kairo.entries');
         expect(Object.keys(JSON.parse(raw))).toHaveLength(1);
     });
+    // Decision 20 (row 53): a day's note keeps its own time, which a save moves only when it changes
+    // the note's text, so a grade saved over a note this phone never received leaves that note alone.
+    it("a save moves the note's time only when it changes the note, and resolves to the saved entry", async () => {
+        const { upsertEntry, getEntry } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            expect(await upsertEntry({ date: '2026-02-01', mood: 'B', note: '' })).toMatchObject({ updatedAt: 1000, noteAt: 0 });
+            at(2000);
+            expect(await upsertEntry({ date: '2026-02-01', mood: 'B', note: 'slept well' })).toMatchObject({ updatedAt: 2000, noteAt: 2000 });
+            at(3000);
+            expect(await upsertEntry({ date: '2026-02-01', mood: 'C', note: 'slept well' })).toMatchObject({ mood: 'C', updatedAt: 3000, noteAt: 2000 });
+            at(4000);
+            expect(await upsertEntry({ date: '2026-02-01', mood: 'C', note: '' })).toMatchObject({ note: '', noteAt: 4000 });
+            expect(await getEntry('2026-02-01')).toMatchObject({ updatedAt: 4000, noteAt: 4000 });
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
     it('upsertEntry throws on impossible calendar day (no partial write)', async () => {
         const { upsertEntry, getAllEntries } = require('./moodStorage');
         const mod = require('@react-native-async-storage/async-storage');

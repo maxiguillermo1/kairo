@@ -150,24 +150,34 @@ describe('settingsStorage device-only switches', () => {
         const mod = require('@react-native-async-storage/async-storage');
         await (mod?.default ?? mod).clear();
     });
-    it('a pull keeps this phone\'s switches and takes the shared preferences', async () => {
+    // DECISIONS.md § 19 for local-only mode and the prompt; § 20 makes Sync journal notes the account's.
+    it("a pull keeps this phone's switches, and takes the shared preferences and the account's note choice", async () => {
         const settings = require('./settingsStorage');
         await settings.setSyncJournalNotesSetting(true);
         await settings.setLocalOnlyMode(true);
-        // Even a merge that returns the switches cannot change them.
-        await settings.mergeSettingsForSync(async ({ values, times }) => ({
+        // Even a merge that returns the switch cannot change it.
+        const result = await settings.mergeSettingsForSync(async ({ values, times }) => ({
             values: { ...values, appearance: 'dark', syncJournalNotes: false, localOnlyMode: false },
             times: { ...times, appearance: 5, syncJournalNotes: 5 },
         }));
         const after = await settings.getSettings();
         expect({ notes: after.syncJournalNotes, localOnly: after.localOnlyMode, appearance: after.appearance })
-            .toEqual({ notes: true, localOnly: true, appearance: 'dark' });
+            .toEqual({ notes: false, localOnly: true, appearance: 'dark' });
+        expect({ before: result.before.syncJournalNotes, after: result.after.syncJournalNotes }).toEqual({ before: true, after: false });
     });
-    it('what uploads leaves out every device-only switch', () => {
+    it('what uploads leaves out every device-only switch, and keeps the note choice', () => {
         const { DEVICE_ONLY_SETTINGS, settingsForCloud } = require('./settingsStorage');
         const cloud = settingsForCloud({ appearance: 'dark', syncJournalNotes: true, localOnlyMode: true, cloudBackupPromptDismissed: true });
-        expect(cloud).toEqual({ appearance: 'dark' });
+        expect(cloud).toEqual({ appearance: 'dark', syncJournalNotes: true });
         expect(DEVICE_ONLY_SETTINGS.every((key) => !(key in cloud))).toBe(true);
+    });
+    it('turning the note choice on or off says what it was before, and signing out forgets it', async () => {
+        const settings = require('./settingsStorage');
+        expect(await settings.setSyncJournalNotesSetting(true)).toEqual({ before: false, after: true });
+        expect(await settings.setSyncJournalNotesSetting(true)).toEqual({ before: true, after: true });
+        await settings.forgetJournalNotesChoice();
+        expect((await settings.getSettings()).syncJournalNotes).toBe(false);
+        expect((await settings.getSharedSettingsWithTimes()).times).not.toHaveProperty('syncJournalNotes');
     });
 });
 
@@ -187,13 +197,15 @@ describe('settingsStorage change times', () => {
         jest.restoreAllMocks();
     });
     const queued = () => notifySettingChanges.mock.calls.flatMap(([changes]) => changes);
-    it('a change queues each shared setting it changed, with its time, and never a switch', async () => {
+    it("a change queues each shared setting it changed, with its time, and never a device's own switch", async () => {
         const settings = require('./settingsStorage');
         await settings.setAppearancePreference('dark');
         await settings.setSyncJournalNotesSetting(true);
+        await settings.setLocalOnlyMode(true);
         await settings.setHabitsEnabled(true);
         expect(queued()).toEqual([
             { key: 'appearance', value: 'dark', at: 1000 },
+            { key: 'syncJournalNotes', value: true, at: 1000 },
             { key: 'habitsEnabled', value: true, at: 1000 },
             { key: 'todayExtensionsOrder', value: ['goals', 'todo', 'habits'], at: 1000 },
         ]);

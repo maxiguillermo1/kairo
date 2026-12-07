@@ -3,9 +3,9 @@
  * @module cloud/sync/cloudPull
  */
 import { isHabitId } from '../../lib/constants/habitsCatalog';
-import { isValidISODateKey } from '../../data/model/entry';
+import { isValidISODateKey, noteTimeOf } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
-import { mergeMoodEntries, supersededPendingDates } from './moodMerge';
+import { mergeMoodEntries, notesNewerThanCloud, supersededPendingDates } from './moodMerge';
 import { mergeHabitSelections, parseHabitRows, queuedHabitChanges, supersededHabitChanges } from './habitMerge';
 import { mergeReminderDay, parseReminderRows, queuedReminderChanges, supersededReminderChanges } from './reminderMerge';
 import { mergeSettings, parseSettingRows } from './settingMerge';
@@ -32,28 +32,33 @@ function parseCloudMoods(rows) {
             note: row.note ?? '',
             createdAt: row.created_at_ms,
             updatedAt: row.updated_at_ms,
+            noteAt: Number(row.note_at_ms),
         };
     }
     return { cloudMoods, cloudDeletes };
 }
 /**
- * Mood dates with a queued op, and when it happened: the dirty set (docs/engineering/SYNC_DESIGN.md
- * §3). A queued delete is the tombstone for audit row 35.
+ * Mood dates with a queued op, when it happened, and when its note changed: the dirty set
+ * (docs/engineering/SYNC_DESIGN.md §3). A queued delete is the tombstone for audit row 35, and it
+ * clears the note as of the delete.
  */
 function pendingMoodOps(ops) {
     const pending = {};
+    const pendingNotes = {};
     const opIds = {};
     for (const op of ops) {
         if (op.kind === 'mood_upsert') {
             pending[op.entry.date] = op.entry.updatedAt;
+            pendingNotes[op.entry.date] = noteTimeOf(op.entry);
             opIds[op.entry.date] = op.id;
         }
         else if (op.kind === 'mood_delete') {
             pending[op.date] = moodDeleteTime(op);
+            pendingNotes[op.date] = moodDeleteTime(op);
             opIds[op.date] = op.id;
         }
     }
-    return { pending, opIds };
+    return { pending, pendingNotes, opIds };
 }
 /** True when this device has a queued change for the domain: pull leaves it alone (audit row 8). */
 async function hasQueuedOp(kind, date) {
@@ -84,29 +89,32 @@ export async function pullCloudDataToLocal(user, applier) {
         one('tasks_records'),
         one('insights_reflection_timing'),
     ]);
+    // Row 50: each shared setting merges as a record, under the settings write lock, against the time
+    // it last changed on this phone. First, so a change of Sync journal notes from the other phone
+    // applies before this pull decides which notes to upload (decision 20).
+    const cloudSettings = parseSettingRows(settingRows);
+    await applier.mergeSettings((local) => mergeSettings(local, cloudSettings));
     // Dirty set: everything queued on this device, read after the network round trip so writes made
     // during it count. Pull never overwrites a record with a queued change; for moods only a strictly
-    // newer cloud copy does, and the stale op is dropped.
+    // newer cloud part does, and an op that lost both parts is dropped.
     const { cloudMoods, cloudDeletes } = parseCloudMoods(moodRows);
-    const { pending, opIds } = pendingMoodOps(await peekOutbox());
+    const { pending, pendingNotes, opIds } = pendingMoodOps(await peekOutbox());
     const notesSync = await journalNotesSyncEnabled();
     // Row 39: the local read, the merge and the write happen in one step under the entries write
     // lock, so a save made during the merge applies after it instead of being overwritten.
+    let notesToUpload = [];
     await applier.mergeMoodEntries((localMoods) => {
-        const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, cloudDeletes });
-        if (!notesSync) {
-            // D1: while notes don't sync, the cloud copy has no note; the device's note is the only one.
-            for (const [date, entry] of Object.entries(merged)) {
-                const localEntry = localMoods[date];
-                if (localEntry && entry !== localEntry)
-                    merged[date] = { ...entry, note: localEntry.note };
-            }
-        }
+        const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, pendingNotes, cloudDeletes });
+        // Decision 20: with note sync on, a note newer than the cloud's uploads again, for example
+        // after a removal raced with the switch being turned back on.
+        if (notesSync)
+            notesToUpload = notesNewerThanCloud(merged, cloudMoods, cloudDeletes, pending).map((date) => merged[date]);
         return merged;
     });
-    const superseded = supersededPendingDates(pending, cloudMoods, cloudDeletes);
+    const superseded = supersededPendingDates(pending, pendingNotes, cloudMoods, cloudDeletes);
     if (superseded.length > 0)
         await removeFromOutbox(new Set(superseded.map((date) => opIds[date])));
+    applier.queueMoodUploads(notesToUpload);
     // Row 44: check-offs merge as records. The queued changes are read inside the habits write lock,
     // after any toggle that took the lock first, and that toggle's own time covers its outbox write.
     const cloudHabits = parseHabitRows(habitRows);
@@ -126,10 +134,6 @@ export async function pullCloudDataToLocal(user, applier) {
     // queued, keeps the phone's goals for this pull; the goals cursors then stay put, so the next
     // pull reads these rows again (gate 8).
     const goalsPatched = await applier.patchGoals((goalsById) => applyGoalRows(goalsById, goalRows, progressRows), async (lastLocalChangeAt) => lastLocalChangeAt >= pulledAtMs || (await hasQueuedOp('goals_snapshot')));
-    // Row 50: each shared setting merges as a record, under the settings write lock, against the time
-    // it last changed on this phone.
-    const cloudSettings = parseSettingRows(settingRows);
-    await applier.mergeSettings((local) => mergeSettings(local, cloudSettings));
     if (tasksRow?.payload_json && typeof tasksRow.payload_json === 'object' && !(await hasQueuedOp('tasks_snapshot'))) {
         await applier.applyTasksRecord(tasksRow.payload_json);
     }

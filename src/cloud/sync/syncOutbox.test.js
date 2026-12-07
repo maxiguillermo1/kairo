@@ -26,6 +26,17 @@ describe('syncOutbox', () => {
         expect(moodOps).toHaveLength(1);
         expect(moodOps[0].kind === 'mood_upsert' && moodOps[0].entry.note).toBe('b');
     });
+    // Decision 20: a delete clears the day's note as of its time. A save queued after it that didn't
+    // change the note replaces the delete but keeps that clearing, and so does a copy of it queued again.
+    it('a save queued after a delete of the same day keeps the clearing of the note', async () => {
+        const date = '2026-05-03';
+        await enqueueSyncOperation({ kind: 'mood_delete', date, deletedAt: 20 });
+        await enqueueSyncOperation({ kind: 'mood_upsert', entry: { date, mood: 'A', note: '', createdAt: 30, updatedAt: 30, noteAt: 0 } });
+        await enqueueSyncOperation({ kind: 'mood_upsert', entry: { date, mood: 'B', note: '', createdAt: 30, updatedAt: 40, noteAt: 0 } });
+        expect((await peekOutbox()).map((op) => op.entry)).toEqual([{ date, mood: 'B', note: '', createdAt: 30, updatedAt: 40, noteAt: 20 }]);
+        await enqueueSyncOperation({ kind: 'mood_upsert', entry: { date, mood: 'B', note: 'new words', createdAt: 30, updatedAt: 50, noteAt: 50 } });
+        expect((await peekOutbox()).map((op) => op.entry.note)).toEqual(['new words']);
+    });
     // Row 44: habits queue one change per check-off, and the latest change to each one stays.
     it('keeps only the latest change to each check-off, and changes to different ones apart', async () => {
         await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: true, at: 1 });

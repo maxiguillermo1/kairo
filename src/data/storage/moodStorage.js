@@ -13,7 +13,7 @@
  * - Immutable-on-write to keep state predictable and memoization-friendly
  */
 import { logger } from '../../lib/security/logger';
-import { isValidISODateKey, normalizeNote, validateEntriesRecord, VALID_MOOD_SET, MAX_NOTE_LEN } from '../model/entry';
+import { isValidISODateKey, normalizeNote, noteTimeOf, validateEntriesRecord, VALID_MOOD_SET, MAX_NOTE_LEN } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { clearMoodEntriesOnDisk, deleteMoodEntryRow, loadMoodEntriesFromDisk, moodEntriesUsesSqlite, MOOD_ENTRIES_STORAGE_KEY, persistMoodEntriesBlob, persistMoodEntryRow, quarantineRawMoodEntriesJson, readRawMoodEntriesJson, } from './moodEntriesBackend';
 import { notifyMoodEntryDeleted, notifyMoodEntryUpserted } from '../sync/syncBridge';
@@ -521,8 +521,9 @@ export async function getEntry(date) {
     return entries[date] ? cloneEntry(entries[date]) : null;
 }
 /**
- * Create or update an entry (upsert)
- * Preserves createdAt on updates, always updates updatedAt
+ * Create or update an entry (upsert). Preserves createdAt on updates and always updates updatedAt.
+ * The note's own time (`noteAt`, decision 20) moves only when the note's text changes, so a grade
+ * saved over a note this phone never received doesn't replace it. Resolves to the saved entry.
  */
 export async function upsertEntry(entry) {
     return withEntriesWriteLock(async () => {
@@ -543,11 +544,13 @@ export async function upsertEntry(entry) {
             const createdAt = existing?.createdAt ?? now;
             // Never allow updatedAt < createdAt (clock skew, imports, or legacy rows); keeps saves working.
             const updatedAt = Math.max(now, createdAt);
+            const noteChanged = safeNote !== (existing?.note ?? '');
             const next = {
                 ...entry,
                 note: safeNote,
                 createdAt,
                 updatedAt,
+                noteAt: noteChanged ? updatedAt : existing ? noteTimeOf(existing) : 0,
             };
             // Dev-only invariant checks to fail fast during development.
             if (typeof __DEV__ !== 'undefined' && __DEV__) {
@@ -570,6 +573,7 @@ export async function upsertEntry(entry) {
             onUpsertUpdateDerivedCaches(existing, next);
             setEntriesCache(entries);
             notifyMoodEntryUpserted(next);
+            return cloneEntry(next);
         }
         catch (error) {
             logger.error('storage.entries.upsert.failed', { key: STORAGE_KEY, error });

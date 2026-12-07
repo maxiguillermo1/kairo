@@ -4,6 +4,7 @@
  */
 import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
+import { noteTimeOf } from '../../data/model/entry';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 function check({ error }) {
@@ -115,33 +116,52 @@ async function pushOperation(userId, op) {
         throw new Error('Supabase client unavailable');
     switch (op.kind) {
         case 'mood_upsert': {
-            // D1: note text leaves the device only while "Sync journal notes" is on.
-            const note = (await journalNotesSyncEnabled()) ? op.entry.note : '';
-            const { error } = await client.from('mood_entries').upsert({
+            // The grade and the note each carry their own time, and the database keeps the newer of
+            // each (decision 20). Note text leaves the phone only while Sync journal notes is on
+            // (D1): otherwise the row has no note columns, so the cloud's note stays as it is. An
+            // empty note has no text, so it goes either way: a note cleared while sync was off, or by
+            // a delete this save replaced, must still win over an older note on the other phone.
+            const row = {
                 user_id: userId,
                 date: op.entry.date,
                 mood: op.entry.mood,
-                note,
                 created_at_ms: op.entry.createdAt,
                 updated_at_ms: op.entry.updatedAt,
                 deleted_at: null,
-            }, { onConflict: 'user_id,date' });
+            };
+            if (op.entry.note === '' || (await journalNotesSyncEnabled())) {
+                row.note = op.entry.note;
+                row.note_at_ms = noteTimeOf(op.entry);
+            }
+            const { error } = await client.from('mood_entries').upsert(row, { onConflict: 'user_id,date' });
             if (error)
                 throw error;
             return;
         }
         case 'mood_delete': {
             // The tombstone carries the time of the delete, so other devices order it against edits.
+            // It clears the note as of the delete too, which uploads no text.
             const deletedAt = moodDeleteTime(op) || Date.now();
             const { error } = await client.from('mood_entries').upsert({
                 user_id: userId,
                 date: op.date,
                 mood: 'F',
                 note: '',
+                note_at_ms: deletedAt,
                 created_at_ms: deletedAt,
                 updated_at_ms: deletedAt,
                 deleted_at: new Date(deletedAt).toISOString(),
             }, { onConflict: 'user_id,date' });
+            if (error)
+                throw error;
+            return;
+        }
+        case 'notes_removal': {
+            // Decision 20: runs only if the switch is still off. If it was turned on again, every
+            // note is already queued to upload, and removing them first would gain nothing.
+            if (await journalNotesSyncEnabled())
+                return;
+            const { error } = await client.rpc('remove_journal_notes');
             if (error)
                 throw error;
             return;

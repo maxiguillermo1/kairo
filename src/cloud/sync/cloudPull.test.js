@@ -12,6 +12,7 @@ const owned = (rows) => rows.map((row) => ({ user_id: USER_ID, ...row }));
 function noopApplier(overrides = {}) {
     return {
         mergeMoodEntries: async (merge) => merge({}),
+        queueMoodUploads: () => undefined,
         mergeHabitSelections: async (merge) => merge({}, new Map()),
         applyTrackedHabitIds: async () => undefined,
         patchGoals: async (apply) => (apply({}), true),

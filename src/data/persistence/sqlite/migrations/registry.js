@@ -56,4 +56,9 @@ export const SQL_MIGRATIONS = [
             await db.execAsync('ALTER TABLE moodly_meta RENAME TO kairo_meta');
         }
     },
+    // A day's note keeps its own time (docs/DECISIONS.md § 20). Adding a column keeps every row; rows
+    // from before have NULL, which `noteTimeOf` reads as the row's own time for a note, 0 for none.
+    async ({ db }) => {
+        await db.execAsync('ALTER TABLE mood_entries ADD COLUMN note_at_ms INTEGER');
+    },
 ];

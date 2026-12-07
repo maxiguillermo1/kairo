@@ -5,7 +5,11 @@
  *   PostgREST documents them. Without an order, rows come back in insertion order, like a heap scan.
  * - A select returns only the columns it names. An upsert merges into the row it conflicts with.
  * - An upsert older than the row it conflicts with in `KEEP_NEWER_TABLES` leaves that row alone, as
- *   the database's keep-newer trigger does (audit rows 43 to 46, `supabase/migrations/`).
+ *   the database's keep-newer trigger does (audit rows 43 to 46, `supabase/migrations/`). A mood row
+ *   keeps the newer of each part instead: the grade by `updated_at_ms`, the note by `note_at_ms`
+ *   (decision 20). A column an upsert leaves out keeps its value, or gets its default on insert.
+ *   `rpc('remove_journal_notes')` clears every note in the table, as the database function does for
+ *   its caller's rows (a fake holds one account's rows; row-level security is checked against Postgres).
  * - Each write is one transaction. It takes the next transaction id when its request starts, and
  *   its rows land, stamped with that id in `changed_xid`, when it ends; until then it is in progress.
  *   `rpc('sync_watermark')` returns the oldest id still in progress, or the next id when none is,
@@ -15,8 +19,26 @@
  * @module cloud/sync/testing/fakePostgrest
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
-/** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. */
-export const KEEP_NEWER_TABLES = new Set(['mood_entries', 'habit_selections', 'goals', 'goal_progress', 'reminder_items', 'setting_items']);
+/** Column defaults a new row gets when a write leaves the column out, as the schema declares them. */
+const COLUMN_DEFAULTS = { mood_entries: { note: '', note_at_ms: 0 } };
+const MOOD_GRADE = ['mood', 'created_at_ms', 'updated_at_ms', 'deleted_at'];
+const MOOD_NOTE = ['note', 'note_at_ms'];
+/**
+ * `keep_newer_mood_parts()` (`supabase/migrations/20261207070000_mood_note_time.sql`): each part keeps
+ * its newer value, equal times keep the incoming one, and a write that changes nothing is skipped.
+ */
+function mergeMoodRow(stored, incoming) {
+    const next = { ...stored, ...incoming };
+    if (next.updated_at_ms < stored.updated_at_ms)
+        for (const column of MOOD_GRADE)
+            next[column] = stored[column];
+    if (next.note_at_ms < stored.note_at_ms)
+        for (const column of MOOD_NOTE)
+            next[column] = stored[column];
+    return [...MOOD_GRADE, ...MOOD_NOTE].every((column) => next[column] === stored[column]) ? null : next;
+}
+/** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. Mood rows keep each part instead (`mergeMoodRow`). */
+export const KEEP_NEWER_TABLES = new Set(['habit_selections', 'goals', 'goal_progress', 'reminder_items', 'setting_items']);
 
 /** PostgREST sends filter values as text, and Postgres compares them as the column's type. */
 function compare(rowValue, value) {
@@ -232,6 +254,26 @@ export function createFakePostgrest() {
     /** A client whose requests name `from` (a device) to the gate. Every client shares the tables. */
     const clientFor = (from = null) => ({
         rpc: async (name) => {
+            if (name === 'remove_journal_notes') {
+                const xid = nextXid++;
+                inProgress.add(xid);
+                try {
+                    if (gate)
+                        await gate({ op: 'rpc', table: name, from });
+                    const failure = failed('mood_entries');
+                    if (failure)
+                        return failure;
+                    const list = rows('mood_entries');
+                    for (let i = 0; i < list.length; i += 1) {
+                        if (list[i].note)
+                            list[i] = { ...list[i], note: '', note_at_ms: 0, changed_xid: xid };
+                    }
+                    return { data: null, error: null };
+                }
+                finally {
+                    inProgress.delete(xid);
+                }
+            }
             if (gate)
                 await gate({ op: 'rpc', table: name, from });
             if (name !== 'sync_watermark')
@@ -253,12 +295,18 @@ export function createFakePostgrest() {
                     for (const row of Array.isArray(input) ? input : [input]) {
                         const list = rows(table);
                         const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
+                        if (i >= 0 && table === 'mood_entries') {
+                            const merged = mergeMoodRow(list[i], row);
+                            if (merged)
+                                list[i] = { ...merged, changed_xid: xid };
+                            continue;
+                        }
                         if (i >= 0 && KEEP_NEWER_TABLES.has(table) && row.updated_at_ms < list[i].updated_at_ms)
                             continue;
                         if (i >= 0)
                             list[i] = { ...list[i], ...row, changed_xid: xid };
                         else
-                            list.push({ ...row, changed_xid: xid });
+                            list.push({ ...COLUMN_DEFAULTS[table], ...row, changed_xid: xid });
                     }
                     writeObserver?.({ table, rows: Array.isArray(input) ? input : [input], from });
                     return { error: null };

@@ -210,11 +210,11 @@ export async function setSettings(next) {
     });
 }
 /**
- * Settings that belong to one phone and never sync: the two consent switches and a prompt's state
- * (audit row 47, `docs/DECISIONS.md` § 19). Each phone's person decides whether that phone uploads
- * journal notes or syncs at all, and the other phone's older copy can't change it.
+ * Settings that belong to one phone and never sync: local-only mode and a prompt's state
+ * (`docs/DECISIONS.md` § 19). Sync journal notes is the account's choice and syncs like the other
+ * settings, each with the time it changed, so an older copy can't undo a newer choice (§ 20, row 47).
  */
-export const DEVICE_ONLY_SETTINGS = ['syncJournalNotes', 'localOnlyMode', 'cloudBackupPromptDismissed'];
+export const DEVICE_ONLY_SETTINGS = ['localOnlyMode', 'cloudBackupPromptDismissed'];
 /** The settings that sync, each as its own record (audit row 50): every setting but the device-only ones. */
 export const SHARED_SETTINGS = Object.keys(DEFAULT_SETTINGS).filter((key) => !DEVICE_ONLY_SETTINGS.includes(key));
 /** The settings that sync: everything but the device-only ones. */
@@ -248,7 +248,8 @@ export async function getSharedSettingsWithTimes() {
 /**
  * Pull's write, which sync doesn't hear about. `merge({ values, times })` gets the shared settings
  * and their times under the settings write lock, so a change lands before or after it, never inside
- * it. Only shared settings come back from it: this phone's switches stay its own (audit row 47).
+ * it. Only shared settings come back from it: this phone's own switches stay its own (audit row 47).
+ * Resolves to the settings before and after, read in the same lock.
  */
 export async function mergeSettingsForSync(merge) {
     return withSettingsWriteLock(async () => {
@@ -260,7 +261,9 @@ export async function mergeSettingsForSync(merge) {
                 next[key] = values[key];
         }
         const keptTimes = Object.fromEntries(SHARED_SETTINGS.filter((key) => Number.isFinite(times[key])).map((key) => [key, times[key]]));
-        await persistSettingsUnlocked(safeParseSettings(JSON.stringify(next)), { times: keptTimes });
+        const after = safeParseSettings(JSON.stringify(next));
+        await persistSettingsUnlocked(after, { times: keptTimes });
+        return { before: current, after };
     });
 }
 function assertValidSettingsForDev(next) {
@@ -373,9 +376,29 @@ export async function setCloudBackupPromptDismissed(dismissed) {
 export async function setLocalOnlyMode(enabled) {
     await updateSettings((current) => ({ ...current, localOnlyMode: enabled }));
 }
-/** Use `setSyncJournalNotes` (data/sync/journalNoteSync): it also re-queues entries so the cloud matches. */
+/**
+ * Use `setSyncJournalNotes` (data/sync/journalNoteSync): it also makes the cloud match. Resolves to
+ * whether it was on before and after, read in the same lock.
+ */
 export async function setSyncJournalNotesSetting(enabled) {
-    await updateSettings((current) => ({ ...current, syncJournalNotes: enabled === true }));
+    return withSettingsWriteLock(async () => {
+        const current = settingsCache ?? (await getSettings());
+        await persistSettingsUnlocked({ ...current, syncJournalNotes: enabled === true });
+        return { before: current.syncJournalNotes === true, after: enabled === true };
+    });
+}
+/**
+ * Signing out keeps preferences, but Sync journal notes is the account's choice (decision 20): the
+ * phone goes back to off with no time, so the next account's own choice applies. Queues nothing.
+ */
+export async function forgetJournalNotesChoice() {
+    return withSettingsWriteLock(async () => {
+        const current = settingsCache ?? (await getSettings());
+        if (current.syncJournalNotes !== true && !('syncJournalNotes' in syncTimesCache))
+            return;
+        const times = Object.fromEntries(Object.entries(syncTimesCache).filter(([key]) => key !== 'syncJournalNotes'));
+        await persistSettingsUnlocked({ ...current, syncJournalNotes: false }, { times });
+    });
 }
 /**
  * @internal Jest-only: simulate a cold read path without `jest.resetModules()`.

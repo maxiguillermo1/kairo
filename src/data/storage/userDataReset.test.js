@@ -75,4 +75,14 @@ describe('resetLocalUserDataCompletely', () => {
         await resetLocalUserDataCompletely();
         expect(await AsyncStorage.getItem('kairo.settings')).toBe('{"appearance":"dark"}');
     });
+    // Decision 20: Sync journal notes is the account's choice, so it doesn't carry over to the next
+    // account signed in on this phone. Other preferences stay.
+    it('sets Sync journal notes back to off with no time, and keeps the other settings', async () => {
+        const settings = require('./settingsStorage');
+        await settings.setAppearancePreference('dark');
+        await settings.setSyncJournalNotesSetting(true);
+        await resetLocalUserDataCompletely();
+        expect(await settings.getSharedSettingsWithTimes()).toMatchObject({ values: { appearance: 'dark', syncJournalNotes: false } });
+        expect((await settings.getSharedSettingsWithTimes()).times).not.toHaveProperty('syncJournalNotes');
+    });
 });

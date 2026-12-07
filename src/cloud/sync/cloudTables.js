@@ -7,7 +7,7 @@
 
 /** Tables with many rows per user: the columns pull reads, and the primary key after `user_id`. */
 export const MULTI_ROW_TABLES = {
-    mood_entries: { columns: 'date,mood,note,created_at_ms,updated_at_ms,deleted_at', key: ['date'] },
+    mood_entries: { columns: 'date,mood,note,note_at_ms,created_at_ms,updated_at_ms,deleted_at', key: ['date'] },
     habit_selections: { columns: 'date,habit_id,updated_at_ms,deleted_at', key: ['date', 'habit_id'] },
     goals: { columns: 'id,payload_json,updated_at_ms,deleted_at', key: ['id'] },
     goal_progress: { columns: 'goal_id,date,value,note,created_at_ms,updated_at_ms,deleted_at', key: ['goal_id', 'date'] },

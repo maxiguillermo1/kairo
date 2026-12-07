@@ -29,7 +29,7 @@ It is written as engineering rules for downstream analytics/ML and future export
 - **`kairo.tasks.day.<YYYY-MM-DD>`**: JSON array: `DayTodoItem[]` — hot per-day **Reminders** shard used by Today/Todo day loads and one-day mutations.
 - **`kairo.tasks.dayIndex`**: JSON array: `YYYY-MM-DD[]` — index of day shards for aggregate/debug reads.
 - **`kairo.sync.cursors.v1`**: JSON `{ userId, tables: { [table]: string } }`: where each table's next download starts, the server watermark from the last pull that finished (gate 8, `docs/engineering/SYNC_DESIGN.md` §14). Cleared by sign-out and every other wipe, by an import, and (moods only) by turning Sync journal notes on or off. An import never writes any `kairo.sync.*` key.
-- **`kairo.sync.outbox`**: JSON array of pending cloud sync ops (`src/cloud/sync/syncOutbox.js`). One op per mood date, per habit check-off, per reminder, per shared setting and per snapshot kind. Unreadable values are quarantined to `kairo.sync.outbox.corrupt.<timestamp>`. Cleared on sign-out and Clear All Data. A shared setting queues `{ kind: 'setting_change', key, value, at }` (audit row 50); `syncJournalNotes`, `localOnlyMode` and `cloudBackupPromptDismissed` never queue, because they belong to the phone (`docs/DECISIONS.md` § 19). A `settings_snapshot` op queued by an older build is dropped at the next push. A habit check-off queues `{ kind: 'habit_change', date, habitId, checked, at }`, and a reminder queues `{ kind: 'reminder_change', itemId, date, item, deleted, at }` (`item` is `null` when deleted). A newer change to the same check-off or reminder replaces the queued one (audit rows 44 and 46). Goals snapshot ops also carry what the user deleted since the last upload: `removedGoals` (`{ id, at }`) and `removedProgress` (`{ goalId, date, at }`). Push uploads them as tombstone rows with those times (audit rows 40 and 45). Ops queued before this field existed carry none and delete nothing.
+- **`kairo.sync.outbox`**: JSON array of pending cloud sync ops (`src/cloud/sync/syncOutbox.js`). One op per mood date, per habit check-off, per reminder, per shared setting and per snapshot kind. Unreadable values are quarantined to `kairo.sync.outbox.corrupt.<timestamp>`. Cleared on sign-out and Clear All Data. A shared setting queues `{ kind: 'setting_change', key, value, at }` (audit row 50), `syncJournalNotes` included (`docs/DECISIONS.md` § 20); `localOnlyMode` and `cloudBackupPromptDismissed` never queue, because they belong to the phone (§ 19). Turning Sync journal notes off queues `{ kind: 'notes_removal', at }`, one at most, which push runs only if the switch still reads off. A mood op's `entry` carries `noteAt`; a later op for a day keeps the queued op's note when that is newer, so a save queued after a delete keeps the delete's clearing of the note. A `settings_snapshot` op queued by an older build is dropped at the next push. A habit check-off queues `{ kind: 'habit_change', date, habitId, checked, at }`, and a reminder queues `{ kind: 'reminder_change', itemId, date, item, deleted, at }` (`item` is `null` when deleted). A newer change to the same check-off or reminder replaces the queued one (audit rows 44 and 46). Goals snapshot ops also carry what the user deleted since the last upload: `removedGoals` (`{ id, at }`) and `removedProgress` (`{ goalId, date, at }`). Push uploads them as tombstone rows with those times (audit rows 40 and 45). Ops queued before this field existed carry none and delete nothing.
 - **`kairo.sync.link`**: JSON `{ state: 'never_linked' }` | `{ state: 'linked' | 'signing_out', userId }` | `{ state: 'needs_sign_in', userId, since }` (`src/cloud/sync/syncLink.js`, `docs/engineering/SYNC_DESIGN.md` §1). Whether this device's data belongs to a cloud account. Local writes are queued for upload only while `linked` or `needs_sign_in`. When absent (first launch after it shipped) it is derived from the saved Supabase login. Unreadable values are re-derived the same way. Only sign-out and account deletion wipe the device; a revoked login moves `linked` to `needs_sign_in` and keeps everything.
 - **`kairo.sync.moodRequeue.v1`**: `"1"` | absent. Set after the first sync cycle that queued every local mood entry once more (`src/cloud/sync/moodRequeue.js`), to upload edits the pre-fix reconcile dropped (audit row 34). Not user data; it survives the local wipe, and a later sign-in uploads the device through the full snapshot instead.
 - **`kairo.dayTodos`**: legacy JSON object map: `{ [date: "YYYY-MM-DD"]: DayTodoItem[] }`. On first task-store read, valid rows migrate into the task metadata record and day shards once. The legacy key is kept only as a migration source / corrupt quarantine target.
@@ -60,12 +60,12 @@ Settings → **Export My Data** / **Import Data** uses the in-code envelope **`k
 
 ### SQLite (local relational store — v0.7 foundation)
 
-File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_version` via `src/data/persistence/sqlite/` (`CURRENT_SQL_SCHEMA_VERSION` = **4**). Steps: 1 meta table and mood entries, 2 habit selections, 3 goals, 4 rename legacy `moodly_meta` to `kairo_meta`. `npm run check:agent-docs` fails if this number drifts from `src/data/persistence/sqlite/schemaConstants.js`.
+File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_version` via `src/data/persistence/sqlite/` (`CURRENT_SQL_SCHEMA_VERSION` = **5**). Steps: 1 meta table and mood entries, 2 habit selections, 3 goals, 4 rename legacy `moodly_meta` to `kairo_meta`, 5 add `mood_entries.note_at_ms` (nullable; adding a column keeps every row, so it needs no backup copy). `npm run check:agent-docs` fails if this number drifts from `src/data/persistence/sqlite/schemaConstants.js`.
 
 | Table | Columns | Notes |
 |-------|---------|--------|
 | `kairo_meta` | `key`, `value` | Import markers (`entries_imported_from_async_v1`, `habits_imported_from_async_v1`, `goals_imported_from_async_v1`, backend flags). |
-| `mood_entries` | `date`, `mood`, `note`, `created_at_ms`, `updated_at_ms` | Primary key `date` (`YYYY-MM-DD`). Indexed by `updated_at_ms` and `substr(date,1,7)`. |
+| `mood_entries` | `date`, `mood`, `note`, `created_at_ms`, `updated_at_ms`, `note_at_ms` | Primary key `date` (`YYYY-MM-DD`). Indexed by `updated_at_ms` and `substr(date,1,7)`. `note_at_ms` is `MoodEntry.noteAt`; NULL on rows from before schema 5. |
 | `habit_selections` | `date`, `habit_id` | Composite PK `(date, habit_id)`. Index on `date`. |
 | `goals` | `id`, `payload_json`, `updated_at_ms` | Goal metadata without embedded history. |
 | `goal_progress` | `goal_id`, `date`, `value`, `note`, `created_at_ms` | Composite PK `(goal_id, date)`. |
@@ -104,6 +104,7 @@ interface MoodEntry {
   note: string;      // user-provided text (trimmed; clamped at boundary)
   createdAt: number; // unix ms (first creation)
   updatedAt: number; // unix ms (last modification)
+  noteAt?: number;   // unix ms the note's text last changed; 0 = never written (docs/DECISIONS.md § 20)
 }
 ```
 
@@ -114,6 +115,7 @@ interface MoodEntry {
 - `mood` must be one of the valid grades
 - `note` is treated as **sensitive** data; do not log it
 - `createdAt <= updatedAt`
+- `0 <= noteAt <= updatedAt`. A save moves `noteAt` only when it changes the note's text. Reads go through `noteTimeOf` (`src/data/model/entry.js`): an entry without a valid `noteAt` (written before it existed, or an export from before) counts its note as written at `updatedAt`, and an empty note as never written. Loads from disk, validated records and pull merges always carry it.
 
 ### `AppSettings`
 
@@ -138,7 +140,7 @@ interface AppSettings {
   cloudBackupPromptDismissed?: boolean
   /** When true, user skipped cloud sign-in and uses Kairo local-only until they sign in. */
   localOnlyMode?: boolean
-  /** Decision D1: when true, mood entry notes upload with sync. Default false. */
+  /** Decision D1 and § 20: when true, mood entry notes upload with sync. Default false. One choice for the account. */
   syncJournalNotes: boolean
 }
 ```
@@ -149,7 +151,7 @@ interface AppSettings {
 - **`habitsEnabled`**: when true, Today shows habit chips; selections persist per day under **`kairo.habitSelections`**. Source of truth: `src/types/settings.types.js` + `src/lib/constants/habitsCatalog.js` (habit ids).
 - **`todayGoalsEnabled`**: when true, Today shows compact active-goal previews from **`kairo.goals`**.
 - **`todayTodoEnabled`**: when true, Today shows **Reminders** with day-filtered tasks from **`kairo.tasks`**.
-- **`syncJournalNotes`**: `false` by default and for any non-`true` stored value. While false, sync uploads mood entries with `note: ''` and pull keeps the device's note; Account → Sync journal notes changes it through `setSyncJournalNotes`, which re-queues every mood entry so the cloud matches (on uploads notes, off replaces them with `''`). Syncs with the rest of `kairo.settings`, so it applies per account. Goal progress notes and reminder titles are not covered and still sync.
+- **`syncJournalNotes`**: `false` by default and for any non-`true` stored value. One choice for the account (`docs/DECISIONS.md` § 20): it syncs as a `setting_items` row with the time it changed, like the other shared settings. While false, sync uploads no note text (an empty note still goes, with its time). Account → Sync journal notes changes it through `setSyncJournalNotes`, and a pull that brings another phone's change runs the same transition: on queues every mood entry, off queues one removal of every note in the cloud. Every phone keeps its notes. Signing out (and Clear All Data) sets it back to `false` and drops its time, so the next account's own choice applies. Goal progress notes and reminder titles are not covered and still sync.
 - **`todayExtensionsOrder`**: visual stack order for visible Today extension slots; enabling a toggle moves that slot to the bottom.
 
 ### `DayTodoItem`

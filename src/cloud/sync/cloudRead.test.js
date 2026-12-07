@@ -97,7 +97,8 @@ describe('incremental reads', () => {
         cloud.limits.maxRows = 2;
         await cloud.client.from('mood_entries').upsert(moodRows(3), { onConflict: 'user_id,date' });
         const watermark = await readSyncWatermark(cloud.client);
-        await cloud.client.from('mood_entries').upsert(moodRows(5).slice(1), { onConflict: 'user_id,date' });
+        // A write that changes nothing is skipped, as the database's keep-newer trigger skips it.
+        await cloud.client.from('mood_entries').upsert(moodRows(5).slice(1).map((row) => ({ ...row, mood: 'A' })), { onConflict: 'user_id,date' });
         const rows = await selectAllRows(cloud.client, 'mood_entries', { userId: USER_ID, columns: 'date,mood', key: ['date'], since: watermark });
         expect(rows.map((r) => r.date)).toEqual(days(5).slice(1));
     });

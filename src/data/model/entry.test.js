@@ -1,4 +1,4 @@
-import { isValidISODateKey, normalizeNote, validateEntriesRecord, MAX_NOTE_LEN, } from './entry';
+import { isValidISODateKey, normalizeNote, noteTimeOf, validateEntriesRecord, MAX_NOTE_LEN, } from './entry';
 const baseEntry = (over) => ({
     date: '2026-03-01',
     mood: 'B',
@@ -42,9 +42,26 @@ describe('validateEntriesRecord', () => {
         };
         expect(validateEntriesRecord(raw)).toEqual({});
     });
-    it('keeps well-formed rows', () => {
+    it('keeps well-formed rows, each with the time its note last changed', () => {
         const e = baseEntry({ date: '2026-03-01' });
         const raw = { '2026-03-01': e };
-        expect(validateEntriesRecord(raw)).toEqual({ '2026-03-01': e });
+        expect(validateEntriesRecord(raw)).toEqual({ '2026-03-01': { ...e, noteAt: noteTimeOf(e) } });
+    });
+});
+
+// Decision 20: a day's note keeps its own time.
+describe('noteTimeOf', () => {
+    const at = (fields) => noteTimeOf({ note: '', updatedAt: 500, ...fields });
+    it('reads a valid note time', () => {
+        expect(at({ note: 'x', noteAt: 300 })).toBe(300);
+        expect(at({ noteAt: 0 })).toBe(0);
+    });
+    it('reads an entry from before note times as its note written at its own time, and no note as never written', () => {
+        expect(at({ note: 'x' })).toBe(500);
+        expect(at({})).toBe(0);
+    });
+    it('does not trust a note time after the entry itself, or a negative one', () => {
+        expect(at({ note: 'x', noteAt: 900 })).toBe(500);
+        expect(at({ note: 'x', noteAt: -1 })).toBe(500);
     });
 });

@@ -1,12 +1,12 @@
 /**
- * @fileoverview Decision D1, option B (docs/engineering/SYNC_DESIGN.md §5): journal notes upload
- * only while "Sync journal notes" is on. Off is the default.
+ * @fileoverview Sync journal notes (`docs/DECISIONS.md` § 20, decision D1 in
+ * docs/engineering/SYNC_DESIGN.md): note text leaves a phone only while the account's switch is on.
+ * Off is the default. The switch is one setting for the account and syncs like the others.
  * @module data/sync/journalNoteSync
  */
 import { getSettings, setSyncJournalNotesSetting } from '../storage/settingsStorage';
 import { getAllEntries } from '../storage/moodStorage';
-import { notifyMoodEntriesUpserted } from './syncBridge';
-import { clearSyncCursors } from '../../cloud/sync/syncCursors';
+import { notifyJournalNotesRemoved, notifyMoodEntriesUpserted } from './syncBridge';
 
 /** Read by push and pull through the cloud note policy. Throws if settings can't be read. */
 export async function journalNotesSyncEnabled() {
@@ -14,15 +14,21 @@ export async function journalNotesSyncEnabled() {
 }
 
 /**
- * Changes the setting, then queues every mood entry so the cloud matches it: turning it on uploads
- * existing notes, turning it off replaces them in the cloud with ''. The device keeps every note.
+ * Makes the cloud follow a change of the switch, made here or brought by a pull. On: every mood
+ * entry is queued, so each note uploads and the cloud keeps each day's newest. Off: one removal of
+ * every note in the cloud is queued. The phone keeps every note either way.
  */
-export async function setSyncJournalNotes(enabled) {
-    const before = await journalNotesSyncEnabled();
-    await setSyncJournalNotesSetting(enabled);
-    if (before === (enabled === true))
+export async function applyJournalNotesSwitch(before, after) {
+    if (before === after)
         return;
-    // Gate 8: read every mood again, so notes other phones uploaded before this switch arrive.
-    await clearSyncCursors(['mood_entries']);
-    notifyMoodEntriesUpserted(Object.values(await getAllEntries()).filter(Boolean));
+    if (after)
+        notifyMoodEntriesUpserted(Object.values(await getAllEntries()).filter(Boolean));
+    else
+        notifyJournalNotesRemoved();
+}
+
+/** The person turns the switch on or off on this phone. */
+export async function setSyncJournalNotes(enabled) {
+    const { before, after } = await setSyncJournalNotesSetting(enabled);
+    await applyJournalNotesSwitch(before, after);
 }

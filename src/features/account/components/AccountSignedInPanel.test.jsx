@@ -36,11 +36,11 @@ describe('AccountSignedInPanel: Sync journal notes', () => {
         mockSetSyncJournalNotes.mockClear();
     });
 
-    it('is off by default and says notes stay on this device', async () => {
+    it('is off by default and says notes stay on each device', async () => {
         const screen = await renderPanel();
         expect(screen.getByLabelText('Sync journal notes').props.value).toBe(false);
-        expect(screen.getByText(/Notes stay only on this device/)).toBeTruthy();
-        expect(screen.getByText(/Journal notes stay on this device\./)).toBeTruthy();
+        expect(screen.getByText(/Notes stay on each device\. .*every device signed in to this account/)).toBeTruthy();
+        expect(screen.getByText(/Journal notes stay on each device\./)).toBeTruthy();
         expect(screen.queryByText(/journal entries, habits, and goals are stored/)).toBeNull();
     });
 
@@ -48,6 +48,7 @@ describe('AccountSignedInPanel: Sync journal notes', () => {
         const screen = await renderPanel();
         await act(async () => { fireEvent(screen.getByLabelText('Sync journal notes'), 'valueChange', true); });
         expect(mockSetSyncJournalNotes).toHaveBeenCalledWith(true);
-        expect(screen.getByText(/Notes upload with your moods/)).toBeTruthy();
+        // Decision 20: the choice is the account's, so the copy says it covers every device.
+        expect(screen.getByText(/Notes from every device signed in to this account upload with your moods/)).toBeTruthy();
     });
 });

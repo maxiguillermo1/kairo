@@ -45,6 +45,21 @@ describe('sqlite mood entries persistence', () => {
         const backendFlag = await getAsyncStorage().getItem('kairo.entries.backend');
         expect(backendFlag).toBe('sqlite');
     });
+    // Schema 5 (decision 20): a day's note keeps its own time. Rows written before it have none.
+    it("keeps a note's own time, and reads a row from before schema 5 as its note written at the row's time", async () => {
+        const { ensureLocalPersistenceReady } = require('../bootstrap');
+        await ensureLocalPersistenceReady();
+        const { ensureKairoSqliteReady } = require('./database');
+        const { loadAllMoodEntriesFromSqlite, upsertMoodEntrySqlite } = require('./moodEntriesStore');
+        const { readSqlUserVersion } = require('./migrations/runSqlMigrations');
+        const db = await ensureKairoSqliteReady();
+        expect(await readSqlUserVersion(db)).toBe(5);
+        await db.runAsync('INSERT OR REPLACE INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?)', '2026-03-01', 'B', 'old words', 1, 400);
+        await db.runAsync('INSERT OR REPLACE INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?)', '2026-03-02', 'B', '', 1, 400);
+        await upsertMoodEntrySqlite(db, { date: '2026-03-03', mood: 'C', note: 'kept', createdAt: 1, updatedAt: 900, noteAt: 300 });
+        const loaded = await loadAllMoodEntriesFromSqlite(db);
+        expect(Object.fromEntries(Object.entries(loaded).map(([date, e]) => [date, e.noteAt]))).toEqual({ '2026-03-01': 400, '2026-03-02': 0, '2026-03-03': 300 });
+    });
     it('upsert and delete single rows without rewriting full blob', async () => {
         const { ensureLocalPersistenceReady } = require('../bootstrap');
         await ensureLocalPersistenceReady();

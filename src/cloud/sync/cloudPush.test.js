@@ -33,8 +33,9 @@ const mockFrom = jest.fn((table) => ({
         return mockReads.client.from(table).select(columns, options);
     },
 }));
+const mockRpc = jest.fn(async () => ({ data: null, error: null }));
 jest.mock('../supabase/client', () => ({
-    getSupabaseClient: () => ({ from: mockFrom }),
+    getSupabaseClient: () => ({ from: mockFrom, rpc: mockRpc }),
 }));
 function getAsyncStorage() {
     const mod = require('@react-native-async-storage/async-storage');
@@ -136,6 +137,44 @@ describe('pushOutboxToCloud', () => {
         await pushOutboxToCloud({ id: 'user-1' });
         expect(mockUpsert).toHaveBeenCalled();
         expect(mockDelete).not.toHaveBeenCalled();
+    });
+    // Decision 20: a note uploads with its own time while note sync is on. While it is off, note text
+    // stays on the phone, but an empty note, which has none, still goes.
+    describe('journal notes', () => {
+        const notePolicy = require('./notePolicy');
+        const setOn = (on) => notePolicy.registerJournalNotePolicy(async () => on);
+        afterEach(() => notePolicy.registerJournalNotePolicy(null));
+        const queue = (note, noteAt) => enqueueSyncOperationsBatch([{ kind: 'mood_upsert', entry: { date: '2026-05-01', mood: 'A', note, createdAt: 1, updatedAt: 5, noteAt } }]);
+        const sent = () => mockUpsert.mock.calls.map(([row]) => row);
+        it('with note sync on, a note uploads with the time it last changed', async () => {
+            setOn(true);
+            await queue('mine', 3);
+            await pushOutboxToCloud({ id: 'user-1' });
+            expect(sent()).toEqual([expect.objectContaining({ note: 'mine', note_at_ms: 3, updated_at_ms: 5 })]);
+        });
+        it('with note sync off, note text stays on the phone and an empty note still goes', async () => {
+            setOn(false);
+            await queue('mine', 3);
+            await pushOutboxToCloud({ id: 'user-1' });
+            await queue('', 4);
+            await pushOutboxToCloud({ id: 'user-1' });
+            const [withText, empty] = sent();
+            expect(withText).not.toHaveProperty('note');
+            expect(withText).not.toHaveProperty('note_at_ms');
+            expect(empty).toMatchObject({ note: '', note_at_ms: 4 });
+        });
+        it('a removal of every note runs only while note sync is still off, and leaves the outbox either way', async () => {
+            setOn(true);
+            await enqueueSyncOperationsBatch([{ kind: 'notes_removal', at: 1 }]);
+            await pushOutboxToCloud({ id: 'user-1' });
+            expect(mockRpc).not.toHaveBeenCalled();
+            expect(await peekOutbox()).toEqual([]);
+            setOn(false);
+            await enqueueSyncOperationsBatch([{ kind: 'notes_removal', at: 2 }]);
+            await pushOutboxToCloud({ id: 'user-1' });
+            expect(mockRpc.mock.calls).toEqual([['remove_journal_notes']]);
+            expect(await peekOutbox()).toEqual([]);
+        });
     });
     it('retains failed ops in outbox', async () => {
         mockUpsert.mockResolvedValueOnce({ error: { message: 'network down' } });

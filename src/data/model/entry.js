@@ -25,6 +25,17 @@ export function normalizeNote(note) {
     const collapsed = s.replace(/\s+/g, ' ').trim();
     return collapsed.slice(0, MAX_NOTE_LEN);
 }
+/**
+ * When the entry's note last changed (`docs/DECISIONS.md` § 20). A day's grade and note each keep
+ * their own time. An entry without a valid `noteAt` (written before notes had their own time) counts
+ * its note as written at the entry's time, and an empty one as never written (0).
+ */
+export function noteTimeOf(entry) {
+    const at = entry.noteAt;
+    if (Number.isFinite(at) && at >= 0 && at <= entry.updatedAt)
+        return at;
+    return entry.note ? entry.updatedAt : 0;
+}
 export function isValidMoodEntry(v) {
     const e = v;
     return (!!e &&
@@ -75,7 +86,7 @@ export function validateEntriesRecord(raw) {
         const e = v;
         if (e.date !== k)
             continue;
-        out[k] = e;
+        out[k] = { ...e, noteAt: noteTimeOf(e) };
     }
     return out;
 }
