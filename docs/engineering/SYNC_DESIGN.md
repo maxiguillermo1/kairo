@@ -278,7 +278,7 @@ A screen shows what it loaded and doesn't hear about a pull. The Habits screen a
 
 - **One change, applied to what the phone holds now.** A tap sends the state the screen showed, flipped (`setHabitChecked`). A switch sends one habit (`setHabitTracked`). A new goal goes through `createGoal`, and goal changes go by id. Each writes nothing when nothing changes.
 - **Lint holds the line.** UI code can't import `toggleHabitForDate`, `setTrackedHabitIds` or `upsertGoal` (`eslint.config.cjs`; `scripts/eslint/staleCopyWrites.test.js` plants each import and checks lint fails). Storage, sync and tests still use them.
-- **What checks it.** Two two-phone tests where B's screen loaded before A's change, screen tests for the Habits screen and Today's strip, storage tests for both calls and for changes that change nothing, and the lint guard test. Plants W1 to W8 each fail a test.
+- **What checks it.** Two two-phone tests where B's screen loaded before A's change, screen tests for the Habits screen and Today's strip, storage tests for both calls and for changes that change nothing, and the lint guard test. The check-off property also loads days into a screen at random and taps from it however stale it has grown, and every check-off still ends as its last change left it; with the flip planted back it fails within a few hundred runs (measured). Plants W1 to W8 each fail a test.
 - **Still open.** The tracked list still syncs as one row, so when neither phone has pulled, the last to upload wins. Open screens now reload when a pull lands (§20).
 
 ### 20. The other phone's changes show up: row 67

@@ -1248,7 +1248,11 @@ describe('two phones, one account: settings', () => {
 
 const HABITS = require('../../lib/constants/habitsCatalog').HABIT_IDS.slice(0, 2);
 const habit = fc.constantFrom(...HABITS);
-/** Checking a habit off or clearing it, the same with syncs, and a toggle made during a sync. */
+/**
+ * Checking a habit off or clearing it, the same with syncs, and a toggle made during a sync. Row 66:
+ * a screen loads a day (`look`) and a tap there (`tap`) sends what it showed, flipped, however old
+ * that is by the time of the tap.
+ */
 const habitCommand = fc.oneof(
     fault,
     account,
@@ -1256,6 +1260,8 @@ const habitCommand = fc.oneof(
     fc.record({ type: fc.constant('sync'), device }),
     fc.record({ type: fc.constant('toggleWhileSyncing'), device, date, habit }),
     fc.record({ type: fc.constant('syncBoth') }),
+    fc.record({ type: fc.constant('look'), device, date }),
+    fc.record({ type: fc.constant('tap'), device, date, habit }),
 );
 
 const checkOff = (day, id) => `${day} ${id}`;
@@ -1274,14 +1280,37 @@ const cloudCheckOffs = () => (mockCloud.tables.habit_selections ?? [])
     .map((row) => checkOff(row.date, row.habit_id))
     .sort();
 
-/** Runs the habit commands and returns each toggle with its time and whether it left the habit checked. */
+/**
+ * Runs the habit commands and returns each change with its time and whether it left the habit
+ * checked. A tap that asks for the state the phone already holds changes nothing, so it adds none.
+ */
 async function runHabitCommands(commands, s) {
     const toggles = [];
+    const shown = { A: new Map(), B: new Map() };
+    const look = async (device, day) => {
+        shown[device].set(day, new Set(await phones[device].habits.getHabitSelectionsForDate(day)));
+    };
     for (const c of commands) {
         if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
-        if (c.type === 'sync') {
+        if (c.type === 'look') {
+            await look(c.device, c.date);
+        }
+        else if (c.type === 'tap') {
+            if (!shown[c.device].has(c.date))
+                await look(c.device, c.date);
+            const want = !shown[c.device].get(c.date).has(c.habit);
+            const had = (await phone.habits.getHabitSelectionsForDate(c.date)).includes(c.habit);
+            const at = tick();
+            const { habitIdsForDate } = await phone.habits.setHabitChecked(c.date, c.habit, want);
+            await settle();
+            shown[c.device].set(c.date, new Set(habitIdsForDate));
+            expect(habitIdsForDate.includes(c.habit)).toBe(want);
+            if (had !== want)
+                toggles.push({ key: checkOff(c.date, c.habit), checked: want, at });
+        }
+        else if (c.type === 'sync') {
             await sync(phone);
         }
         else if (c.type === 'syncBoth') {

@@ -419,7 +419,7 @@ const PLANTS = [
       file: "src/data/storage/habitSelectionsStorage.js",
       from: "    return writeHabitCheck(date, habitId, () => checked === true);",
       to: "    return writeHabitCheck(date, habitId, (had) => !had);",
-      tests: [PROPERTIES, "src/data/storage/habitSelectionsStorage.test.js", "src/hooks/useTodayHabitStripModel.test.jsx"], match: "row 66|as asked|even when a sync" },
+      tests: [PROPERTIES, "src/data/storage/habitSelectionsStorage.test.js", "src/hooks/useTodayHabitStripModel.test.jsx"], match: "row 66|every check-off|as asked|even when a sync" },
     { id: "W2", row: "66", what: "a check-off already so writes again",
       file: "src/data/storage/habitSelectionsStorage.js",
       from: "        if (checked === had)\n            return { habitIdsForDate: orderHabitIdsForPersist(base), markedDayCounts: deriveMarkedDayCountsFromSelections(all.selections) };\n",
