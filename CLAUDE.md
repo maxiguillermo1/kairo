@@ -30,11 +30,11 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
 | Agent docs still match the code | `npm run check:agent-docs` |
 | Each fixed sync bug, planted back, fails a test (gate 1, about 25 minutes; CI runs it weekly). Other test runs fail while a bug is planted | `npm run check:planted-bugs` |
-| Every flip of a comparison or operator in pull's merge modules fails a unit test, unless `scripts/check-merge-mutants.mjs` lists it as equivalent with its reason (gate 1, about three minutes, part of `validate:ci`) | `npm run check:mutants` |
+| Every flip of a comparison or operator in pull's merge modules fails a unit test, unless `scripts/check-merge-mutants.mjs` lists it as equivalent with its reason (gate 1, a few minutes; CI runs it on every push in its own job) | `npm run check:mutants` |
 | Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |
 | Cold launch to Today, 3 runs, Release build in a booted Simulator (gate 3) | `npm run measure:launch` |
 | Pre-commit gate (lint, agent docs, tests) | `npm run validate` |
-| CI gate (adds storage stress, merge mutants, deps, iOS and Android bundles, notices) | `npm run validate:ci` |
+| CI gate (adds storage stress, deps, iOS and Android bundles, notices) | `npm run validate:ci` |
 | Release gate (adds online `expo-doctor`) | `npm run validate:release` |
 | Production dependency audit, failing on anything not reviewed in `scripts/audit-exceptions.json` (iOS release gate) | `npm run audit:prod` |
 | Open source notices for Settings → Acknowledgements, from both bundles' source maps; run after any dependency change (gate 6) | `npm run notices` |

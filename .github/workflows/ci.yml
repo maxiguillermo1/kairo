@@ -6,6 +6,8 @@
 # row-level security against it (audit row 37; gates 1 and 4 in docs/engineering/SHIP_BAR.md).
 # `planted-bugs` puts each fixed sync bug back and checks a test fails (gate 1). It takes about 25
 # minutes, so it runs on the weekly schedule and on demand, with expo-drift.
+# `mutants` flips each comparison and operator in pull's merge modules and needs a unit test to fail
+# for each (gate 1). It runs beside `quality` on every push and PR, so neither waits on the other.
 name: CI
 
 on:
@@ -45,6 +47,30 @@ jobs:
 
       - name: Deterministic gate
         run: npm run validate:ci
+
+  mutants:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: America/Los_Angeles
+      NODE_ENV: development
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Each merge rule fails a unit test when flipped (gate 1)
+        run: npm run check:mutants
 
   supabase-local:
     if: github.event_name == 'push' || github.event_name == 'pull_request'

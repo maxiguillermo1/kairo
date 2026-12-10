@@ -26,7 +26,7 @@
     "notices": "npm run export:bundles-check && node scripts/third-party-notices.mjs --write",
     "check:notices": "node scripts/third-party-notices.mjs",
     "validate": "NODE_ENV=development npm run lint && npm run check:agent-docs && npm run test",
-    "validate:ci": "NODE_ENV=development npm run validate && npm run test:storage-stress && npm run check:mutants && npm run check:deps && npm run export:bundles-check && npm run check:notices",
+    "validate:ci": "NODE_ENV=development npm run validate && npm run test:storage-stress && npm run check:deps && npm run export:bundles-check && npm run check:notices",
     "validate:ios-release": "NODE_ENV=development npm run lint && npm run test && npm run test:storage-stress && npm run doctor && npm run export:ios-check && npm run check:notices && npm run audit:prod",
     "audit:prod": "node scripts/check-audit.mjs",
     "validate:release": "NODE_ENV=development npm run validate && npm run test:storage-stress && npm run doctor && npm run export:bundles-check && npm run check:notices",
