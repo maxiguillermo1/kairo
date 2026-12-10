@@ -19,9 +19,10 @@ Kairo has no analytics, crash reporting, ads, remote config or over-the-air upda
 | `auth:exchangeCodeForSession` | `src/cloud/auth/oauthCallback.js` | That one-time code. | The browser hands it back. | Returns a session. |
 | `auth:setSession` | `src/cloud/auth/oauthCallback.js` | The access and refresh tokens the redirect carried. | A redirect carries tokens instead of a code. | Sets the session and checks it with Supabase. |
 | `auth:getSession` | `src/cloud/auth/authService.js` | The stored refresh token, only when the access token has expired. | A sync or a screen needs the session. | Renews the access token. |
+| `auth:refreshSession` | `src/cloud/auth/authService.js` | The stored refresh token. | The database turned a sync's access token away as expired or not valid, at most once a sync (audit row 87). A phone whose clock runs behind sends a token the server has expired, since the auth client judges expiry by the phone's clock. | Renews the access token, as `getSession` does when the phone's clock says it has expired. |
 | `auth:onAuthStateChange` | `src/cloud/auth/authService.js` | Nothing by itself. While the app is open, Supabase's client renews the access token with the refresh token before it expires. | Always, while signed in. | Keeps the session alive. |
 | `auth:signOut` | `src/cloud/auth/authService.js` | The session. | They sign out. | Revokes the refresh token on the server. The phone's data is then wiped (`clearLocalUserDataOnLogout`). |
-| `rpc:delete_own_account` | `src/cloud/auth/authService.js` | The session. | Account → Delete account. | Deletes the account and every row it owns. Signed-out callers are refused by its grant (audit row 55). |
+| `rpc:delete_own_account` | `src/cloud/auth/authService.js` | The session. | Account → Delete account, and once more with a new token if the database turned the first away (audit row 87). | Deletes the account and every row it owns. Signed-out callers are refused by its grant (audit row 55). |
 
 ## Sync
 

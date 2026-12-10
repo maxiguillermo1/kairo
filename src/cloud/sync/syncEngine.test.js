@@ -3,7 +3,7 @@
  */
 import { runSyncCycle, runInitialCloudRestore, resetSyncEngineForTests, registerCloudPullApplier } from './syncEngine';
 import { getSyncStatus } from './syncStatusStore';
-import { restoreAuthSession } from '../auth/authService';
+import { refreshAuthSession, restoreAuthSession } from '../auth/authService';
 import { pullCloudDataToLocal } from './cloudPull';
 import { pushOutboxToCloud } from './cloudPush';
 import { subscribePullApplied } from './pullApplied';
@@ -12,6 +12,7 @@ jest.mock('../supabase/client', () => ({
 }));
 jest.mock('../auth/authService', () => ({
     restoreAuthSession: jest.fn(),
+    refreshAuthSession: jest.fn(),
 }));
 jest.mock('./cloudPull', () => ({
     pullCloudDataToLocal: jest.fn(async () => undefined),
@@ -45,6 +46,57 @@ describe('syncEngine', () => {
         jest.runOnlyPendingTimers();
         jest.useRealTimers();
         jest.useFakeTimers();
+    });
+    // Row 87: the auth client judges a token's expiry by the phone's clock, so a phone whose clock runs
+    // behind sends a token the server has expired, and every cycle failed until its clock caught up.
+    describe('when the database turns the access token away', () => {
+        const expired = () => Object.assign(new Error('JWT expired'), { code: 'PGRST303' });
+        it('gets a new token and runs the cycle again', async () => {
+            pullCloudDataToLocal.mockRejectedValueOnce(expired());
+            refreshAuthSession.mockResolvedValueOnce({ user: { id: 'user-1' }, access_token: 'renewed' });
+            pushOutboxToCloud.mockResolvedValueOnce({ remaining: 0 });
+            await runSyncCycle({ user: { id: 'user-1' } });
+            expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+            expect(pullCloudDataToLocal).toHaveBeenCalledTimes(2);
+            expect(pushOutboxToCloud).toHaveBeenCalledTimes(1);
+            expect(getSyncStatus().status).toBe('saved');
+        });
+        it('takes a token the server calls not valid the same way', async () => {
+            pullCloudDataToLocal.mockRejectedValueOnce(Object.assign(new Error('JWSError'), { code: 'PGRST301' }));
+            refreshAuthSession.mockResolvedValueOnce({ user: { id: 'user-1' } });
+            pushOutboxToCloud.mockResolvedValueOnce({ remaining: 0 });
+            await runSyncCycle({ user: { id: 'user-1' } });
+            expect(pullCloudDataToLocal).toHaveBeenCalledTimes(2);
+        });
+        it('refreshes once a cycle, and waits for the next try when that token is turned away too', async () => {
+            pullCloudDataToLocal.mockRejectedValueOnce(expired()).mockRejectedValueOnce(expired());
+            refreshAuthSession.mockResolvedValue({ user: { id: 'user-1' } });
+            await runSyncCycle({ user: { id: 'user-1' } });
+            expect(refreshAuthSession).toHaveBeenCalledTimes(1);
+            expect(pullCloudDataToLocal).toHaveBeenCalledTimes(2);
+            expect(pushOutboxToCloud).not.toHaveBeenCalled();
+            expect(getSyncStatus().status).toBe('offline');
+        });
+        it('stops when the server refuses the refresh, as for a revoked login', async () => {
+            pullCloudDataToLocal.mockRejectedValueOnce(expired());
+            refreshAuthSession.mockResolvedValueOnce(null);
+            await runSyncCycle({ user: { id: 'user-1' } });
+            expect(pullCloudDataToLocal).toHaveBeenCalledTimes(1);
+            expect(getSyncStatus().status).toBe('offline');
+        });
+        it("doesn't sync again for a token another account holds", async () => {
+            pullCloudDataToLocal.mockRejectedValueOnce(expired());
+            refreshAuthSession.mockResolvedValueOnce({ user: { id: 'user-2' } });
+            await runSyncCycle({ user: { id: 'user-1' } });
+            expect(pullCloudDataToLocal).toHaveBeenCalledTimes(1);
+            expect(pushOutboxToCloud).not.toHaveBeenCalled();
+        });
+        it("doesn't refresh for any other failure", async () => {
+            pullCloudDataToLocal.mockRejectedValueOnce(Object.assign(new Error('offline'), { code: '08006' }));
+            await runSyncCycle({ user: { id: 'user-1' } });
+            expect(refreshAuthSession).not.toHaveBeenCalled();
+            expect(getSyncStatus().status).toBe('offline');
+        });
     });
     // Row 67: an open screen reloads when told a pull landed, so it shows the other phone's changes.
     it('tells open screens once its pull has landed, before the upload, and not after a failed pull', async () => {

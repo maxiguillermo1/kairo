@@ -8,6 +8,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { getAuthRedirectUri, getSupabaseConfig } from '../config';
 import { getSupabaseClient, isSupabaseConfigured } from '../supabase/client';
+import { isLoginRejected } from '../supabase/loginRejected';
 import { clearSupabaseSessionStorage } from '../supabase/sessionStorage';
 import { createSessionFromOAuthCallbackUrl } from './oauthCallback';
 import { clearCachedAuthSession, setCachedAuthSession } from './authSessionCache';
@@ -56,6 +57,23 @@ export async function restoreAuthSession() {
         return null;
     const { data, error } = await client.auth.getSession();
     if (error)
+        return null;
+    setCachedAuthSession(data.session);
+    return data.session;
+}
+/**
+ * A new access token from the saved refresh token, whatever the phone's clock says about the old one
+ * (audit row 87). Null when there is no client, or when the server refuses, as for a revoked login,
+ * which the auth client then reports as signed out.
+ */
+export async function refreshAuthSession() {
+    if (!isSupabaseConfigured())
+        return null;
+    const client = getSupabaseClient();
+    if (!client)
+        return null;
+    const { data, error } = await client.auth.refreshSession();
+    if (error || !data.session)
         return null;
     setCachedAuthSession(data.session);
     return data.session;
@@ -194,7 +212,10 @@ export async function signOut() {
 export async function deleteCloudAccount() {
     try {
         const client = requireClient();
-        const { error } = await client.rpc('delete_own_account');
+        let { error } = await client.rpc('delete_own_account');
+        // Row 87: a phone whose clock runs behind can hold a token the server has expired.
+        if (isLoginRejected(error) && (await refreshAuthSession()))
+            ({ error } = await client.rpc('delete_own_account'));
         if (error)
             return { ok: false, message: error.message };
         await signOut();

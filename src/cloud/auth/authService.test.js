@@ -8,6 +8,8 @@ const mockSignUp = jest.fn();
 const mockAppleSignIn = jest.fn();
 const mockIsAppleAvailable = jest.fn();
 const mockOpenAuthSession = jest.fn();
+const mockRefreshSession = jest.fn();
+const mockRpc = jest.fn();
 jest.mock('expo-apple-authentication', () => ({
     isAvailableAsync: (...args) => mockIsAppleAvailable(...args),
     signInAsync: (...args) => mockAppleSignIn(...args),
@@ -44,7 +46,10 @@ jest.mock('../supabase/client', () => ({
             signInWithOAuth: mockSignInWithOAuth,
             signUp: mockSignUp,
             updateUser: jest.fn().mockResolvedValue({}),
+            refreshSession: mockRefreshSession,
+            signOut: jest.fn().mockResolvedValue({ error: null }),
         },
+        rpc: mockRpc,
     }),
     isSupabaseConfigured: () => true,
 }));
@@ -55,7 +60,8 @@ jest.mock('../config', () => ({
 jest.mock('react-native', () => ({
     Platform: { OS: 'ios' },
 }));
-import { signInWithApple, signUpWithEmail, signInWithGoogle, resetAuthServiceSessionStateForTests } from './authService';
+import { deleteCloudAccount, refreshAuthSession, signInWithApple, signUpWithEmail, signInWithGoogle, resetAuthServiceSessionStateForTests } from './authService';
+import { getCachedAuthSession } from './authSessionCache';
 describe('signInWithApple', () => {
     beforeEach(() => {
         jest.clearAllMocks();
@@ -116,5 +122,46 @@ describe('signInWithGoogle', () => {
     it('returns cancel when the browser session is dismissed', async () => {
         const result = await signInWithGoogle();
         expect(result).toEqual({ ok: false, message: 'Sign in cancelled.' });
+    });
+});
+// Row 87: the auth client judges a token's expiry by the phone's clock, so a phone whose clock runs
+// behind can hold a token the server has expired.
+describe('a token the database turned away', () => {
+    const expired = { code: 'PGRST303', details: null, hint: null, message: 'JWT expired' };
+    const renewed = { access_token: 'renewed', refresh_token: 'r2', user: { id: 'user-1' } };
+    beforeEach(() => {
+        jest.clearAllMocks();
+        // Answers a test queued and didn't use would otherwise reach the next test.
+        mockRpc.mockReset();
+        mockRefreshSession.mockReset();
+        resetAuthServiceSessionStateForTests();
+    });
+    it('is replaced from the refresh token, which the phone then holds', async () => {
+        mockRefreshSession.mockResolvedValueOnce({ data: { session: renewed, user: renewed.user }, error: null });
+        expect(await refreshAuthSession()).toBe(renewed);
+        expect(getCachedAuthSession()).toBe(renewed);
+    });
+    it('leaves the phone without a new token when the server refuses the refresh', async () => {
+        mockRefreshSession.mockResolvedValueOnce({ data: { session: null, user: null }, error: { message: 'Invalid Refresh Token' } });
+        expect(await refreshAuthSession()).toBeNull();
+        expect(getCachedAuthSession()).toBeNull();
+    });
+    it('doesn\'t stop an account deletion: it gets a new token and deletes once', async () => {
+        mockRpc.mockResolvedValueOnce({ data: null, error: expired }).mockResolvedValueOnce({ data: null, error: null });
+        mockRefreshSession.mockResolvedValueOnce({ data: { session: renewed, user: renewed.user }, error: null });
+        expect(await deleteCloudAccount()).toEqual({ ok: true });
+        expect(mockRpc).toHaveBeenCalledTimes(2);
+        expect(mockRpc).toHaveBeenNthCalledWith(2, 'delete_own_account');
+    });
+    it('ends an account deletion with the error when the refresh is refused', async () => {
+        mockRpc.mockResolvedValueOnce({ data: null, error: expired });
+        mockRefreshSession.mockResolvedValueOnce({ data: { session: null, user: null }, error: { message: 'Invalid Refresh Token' } });
+        expect(await deleteCloudAccount()).toEqual({ ok: false, message: 'JWT expired' });
+        expect(mockRpc).toHaveBeenCalledTimes(1);
+    });
+    it('asks for no new token when an account deletion fails another way', async () => {
+        mockRpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'permission denied' } });
+        expect(await deleteCloudAccount()).toEqual({ ok: false, message: 'permission denied' });
+        expect(mockRefreshSession).not.toHaveBeenCalled();
     });
 });

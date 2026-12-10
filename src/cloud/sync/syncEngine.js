@@ -3,7 +3,8 @@
  * @module cloud/sync/syncEngine
  */
 import { logger } from '../../lib/security/logger';
-import { restoreAuthSession } from '../auth/authService';
+import { refreshAuthSession, restoreAuthSession } from '../auth/authService';
+import { isLoginRejected } from '../supabase/loginRejected';
 import { getCachedAuthSession } from '../auth/authSessionCache';
 import { isSupabaseConfigured } from '../supabase/client';
 import { pullCloudDataToLocal } from './cloudPull';
@@ -59,23 +60,19 @@ export async function runSyncCycle(session) {
     syncInFlight = (async () => {
         setSyncStatus('syncing');
         try {
-            await requeueLocalMoodsOnce(applier);
-            await pullCloudDataToLocal(session.user, applier);
-            notifyPullApplied();
-            const { remaining } = await pushOutboxToCloud(session.user);
-            if (remaining > 0) {
-                setSyncStatus('offline', 'Some changes will sync when connection improves.');
-                scheduleRetry();
+            try {
+                await syncOnce(session);
             }
-            else {
-                setSyncStatus('saved');
-                setTimeout(() => setSyncStatus('idle'), 2000);
+            catch (e) {
+                // Row 87: the database turned the access token away. A new one from the refresh token,
+                // once a cycle, then the same cycle again.
+                if (!isLoginRejected(e))
+                    throw e;
+                const renewed = await refreshAuthSession();
+                if (renewed?.user?.id !== session.user.id)
+                    throw e;
+                await syncOnce(renewed);
             }
-            logger.perf('cloud.sync.completed', {
-                phase: 'warm',
-                source: 'network',
-                remaining,
-            });
         }
         catch (e) {
             logger.warn('cloud.sync.failed', { error: e });
@@ -87,6 +84,26 @@ export async function runSyncCycle(session) {
         }
     })();
     return syncInFlight;
+}
+/** One pull, then one upload of the outbox, for `session`'s account. */
+async function syncOnce(session) {
+    await requeueLocalMoodsOnce(applier);
+    await pullCloudDataToLocal(session.user, applier);
+    notifyPullApplied();
+    const { remaining } = await pushOutboxToCloud(session.user);
+    if (remaining > 0) {
+        setSyncStatus('offline', 'Some changes will sync when connection improves.');
+        scheduleRetry();
+    }
+    else {
+        setSyncStatus('saved');
+        setTimeout(() => setSyncStatus('idle'), 2000);
+    }
+    logger.perf('cloud.sync.completed', {
+        phase: 'warm',
+        source: 'network',
+        remaining,
+    });
 }
 /** Full cloud restore after sign-in or reinstall — cloud wins, then push any newer local outbox. */
 export async function runInitialCloudRestore(user) {
