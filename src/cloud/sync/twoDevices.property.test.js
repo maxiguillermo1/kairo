@@ -1206,6 +1206,29 @@ describe('two phones, one account: journal notes', () => {
     // Row 71: A changes the grade, then deletes the day, before either reaches the cloud. B missed both
     // and writes a note. The note is the newest change, so the day comes back, with the newest grade
     // either phone chose for it: the delete carries the grade it removed.
+    // Row 85: an editor opened before its phone deleted the day saves only a new note. The day comes
+    // back with the newest grade the person chose before the delete, not an older one.
+    for (const notesOn of [false, true]) {
+        it(`row 85: a note saved from an editor opened before the delete keeps the grade chosen last (note sync ${notesOn ? 'on' : 'off'})`, async () => {
+            phones = twoPhones();
+            await switchNotes(phones.A, notesOn);
+            await save(phones.A, day, 'B', 'slept well');
+            await syncUntilQuiet(phones);
+            await save(phones.B, day, 'F', 'slept well');
+            const opened = await editorOpens(phones.B, day);
+            tick();
+            await phones.B.mood.deleteEntry(day);
+            await settle();
+            tick();
+            await phones.B.mood.upsertEntry({ date: day, mood: 'F', note: 'long day', baseMood: opened.mood, baseNote: opened.note });
+            await settle();
+            await syncUntilQuiet(phones);
+            const grades = (view) => Object.fromEntries(Object.entries(view).map(([date, d]) => [date, d.mood]));
+            expect({ A: grades(await phoneView(phones.A)), B: grades(await phoneView(phones.B)), cloud: grades(cloudView()) })
+                .toEqual({ A: { [day]: 'F' }, B: { [day]: 'F' }, cloud: { [day]: 'F' } });
+        });
+    }
+
     it('row 71: a note written after the other phone deleted the day brings it back with the newest grade', async () => {
         phones = twoPhones();
         await switchNotes(phones.A, true);

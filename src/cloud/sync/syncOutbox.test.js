@@ -37,6 +37,26 @@ describe('syncOutbox', () => {
         await enqueueSyncOperation({ kind: 'mood_upsert', entry: { date, mood: 'B', note: 'new words', createdAt: 30, updatedAt: 50, noteAt: 50 } });
         expect((await peekOutbox()).map((op) => op.entry.note)).toEqual(['new words']);
     });
+    // Row 85: a delete carries the grade it removed (row 71). A save queued after it with an older grade
+    // time, such as a note saved from an editor opened before the delete, keeps that grade, as the cloud
+    // would had both gone up. A grade at least as new in the later save stays.
+    it('a save queued after a delete keeps the grade the delete removed when that is newer', async () => {
+        const date = '2026-05-04';
+        const grade = { mood: 'F', createdAt: 5, moodAt: 10 };
+        const later = (mood, moodAt) => ({ kind: 'mood_upsert', entry: { date, mood, note: 'long day', createdAt: 30, updatedAt: 30, noteAt: 30, moodAt } });
+        await enqueueSyncOperation({ kind: 'mood_delete', date, deletedAt: 20, grade });
+        await enqueueSyncOperation(later('B', 1));
+        expect((await peekOutbox()).map((op) => op.entry)).toEqual([{ ...later('F', 10).entry }]);
+        await clearOutbox();
+        await enqueueSyncOperation({ kind: 'mood_delete', date, deletedAt: 20, grade });
+        await enqueueSyncOperation(later('B', 10));
+        expect((await peekOutbox()).map((op) => op.entry.mood)).toEqual(['B']);
+        await clearOutbox();
+        await enqueueSyncOperation({ kind: 'mood_upsert', entry: { date, mood: 'A', note: '', createdAt: 5, updatedAt: 12, noteAt: 0, moodAt: 12 } });
+        await enqueueSyncOperation(later('B', 1));
+        expect((await peekOutbox()).map((op) => [op.entry.mood, op.entry.moodAt])).toEqual([['A', 12]]);
+    });
+
     // Row 44: habits queue one change per check-off, and the latest change to each one stays.
     it('keeps only the latest change to each check-off, and changes to different ones apart', async () => {
         await enqueueSyncOperation({ kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: true, at: 1 });

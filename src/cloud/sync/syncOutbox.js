@@ -4,7 +4,7 @@
  */
 import { storage } from '../../data/storage/asyncStorage';
 import { logger } from '../../lib/security/logger';
-import { noteTimeOf } from '../../data/model/entry';
+import { moodTimeOf, noteTimeOf } from '../../data/model/entry';
 
 const OUTBOX_KEY = 'kairo.sync.outbox';
 const OUTBOX_CORRUPT_PREFIX = 'kairo.sync.outbox.corrupt.';
@@ -104,19 +104,27 @@ function carryRemovals(previous, next) {
 }
 
 /**
- * A later op for a day replaces the queued one, but keeps the queued one's note when that is newer
- * (decision 20). That happens after a delete: it cleared the note as of its time, and a save queued
- * after it that didn't change the note, or a copy of that save queued again, must keep the clearing.
+ * A later op for a day replaces the queued one, but keeps the queued one's note and grade where they
+ * are newer, as the cloud would had both gone up. That happens after a delete. It cleared the note as
+ * of its time (decision 20), and it carries the grade it removed (row 71). A save queued after it
+ * that didn't change them, such as a note saved from an editor opened before the delete (row 85), or a
+ * copy of that save queued again, must keep the clearing and the grade.
  */
 function laterMoodOp(previous, op) {
     if (op.kind === 'mood_delete')
         return op;
-    const earlier = previous.kind === 'mood_delete'
+    const earlierNote = previous.kind === 'mood_delete'
         ? { note: '', at: moodDeleteTime(previous) }
         : { note: previous.entry.note, at: noteTimeOf(previous.entry) };
-    if (noteTimeOf(op.entry) >= earlier.at)
-        return op;
-    return { ...op, entry: { ...op.entry, note: earlier.note, noteAt: earlier.at } };
+    const earlierGrade = previous.kind === 'mood_delete'
+        ? previous.grade && { mood: previous.grade.mood, at: previous.grade.moodAt ?? 0 }
+        : { mood: previous.entry.mood, at: moodTimeOf(previous.entry) };
+    let entry = op.entry;
+    if (noteTimeOf(entry) < earlierNote.at)
+        entry = { ...entry, note: earlierNote.note, noteAt: earlierNote.at };
+    if (earlierGrade && moodTimeOf(entry) < earlierGrade.at)
+        entry = { ...entry, mood: earlierGrade.mood, moodAt: earlierGrade.at };
+    return entry === op.entry ? op : { ...op, entry };
 }
 
 /** Coalesce mood ops for the same date, and habit and reminder changes to the same record: the latest stays. */
