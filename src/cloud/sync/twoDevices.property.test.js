@@ -2656,6 +2656,9 @@ const duringSignIn = fc.oneof(
     fc.record({ type: fc.constant('save'), date, mood }),
     fc.record({ type: fc.constant('toggle'), date, habit }),
     fc.record({ type: fc.constant('add'), date }),
+    fc.record({ type: fc.constant('deleteReminder'), date, k: fc.nat(3) }),
+    fc.record({ type: fc.constant('logGoal'), date, k: fc.nat(3) }),
+    fc.record({ type: fc.constant('deleteGoal'), k: fc.nat(3) }),
 );
 
 /** Makes the change on phone B and returns what it left: it is the newest change anywhere. */
@@ -2670,8 +2673,41 @@ async function changeDuringSignIn(c) {
         const { habitIdsForDate } = await phones.B.habits.toggleHabitForDate(c.date, c.habit);
         return { ...c, checked: habitIdsForDate.includes(c.habit) };
     }
-    const items = await phones.B.reminders.addTaskForDate(c.date, 'Added during sign-in');
-    return { ...c, id: items.find((item) => item.title === 'Added during sign-in').id };
+    if (c.type === 'add') {
+        const items = await phones.B.reminders.addTaskForDate(c.date, 'Added during sign-in');
+        return { ...c, id: items.find((item) => item.title === 'Added during sign-in').id };
+    }
+    if (c.type === 'deleteReminder') {
+        const items = await phones.B.reminders.getTasksForDate(c.date);
+        if (items.length === 0)
+            return null;
+        const { id } = items[c.k % items.length];
+        await phones.B.reminders.deleteTaskForDate(c.date, id);
+        return { ...c, id };
+    }
+    const goals = await phones.B.goals.getGoals();
+    if (goals.length === 0)
+        return null;
+    const { id } = goals[c.k % goals.length];
+    if (c.type === 'deleteGoal')
+        await phones.B.goals.deleteGoal(id);
+    else
+        await phones.B.goals.addGoalProgress(id, c.date, 1);
+    return { ...c, id };
+}
+
+/** Phone B shows the change made during its sign-in once the sign-in ends: it reads its own write. */
+async function expectChangeShown(c) {
+    const b = phones.B;
+    const shown = {
+        save: async () => (c.gradeChanged ? (await b.mood.getEntry(c.date))?.mood === c.mood : true),
+        toggle: async () => (await phoneCheckOffs(b)).includes(checkOff(c.date, c.habit)) === c.checked,
+        add: async () => (await b.reminders.getTasksForDate(c.date)).some((item) => item.id === c.id),
+        deleteReminder: async () => !(await b.reminders.getTasksForDate(c.date)).some((item) => item.id === c.id),
+        logGoal: async () => (await b.goals.getGoalById(c.id))?.history.some((h) => h.date === c.date) === true,
+        deleteGoal: async () => (await b.goals.getGoalById(c.id)) === null,
+    }[c.type];
+    expect({ change: c.type, shown: await shown() }).toEqual({ change: c.type, shown: true });
 }
 
 /** Each day's grade with the time it last changed, and the time of the day's last change (row 71). */
@@ -3177,6 +3213,8 @@ describe('two phones, one account: first sign-in', () => {
                     ...(during ? [s.schedule(Promise.resolve(), 'B changes during its sign-in').then(async () => { changed = await changeDuringSignIn(during); })] : []),
                 ]));
                 await settle();
+                if (changed)
+                    await expectChangeShown(changed);
                 await syncUntilQuiet(phones);
 
                 // Row 71: a day stays if its last change on either side is later than A's delete, and keeps the
@@ -3206,11 +3244,20 @@ describe('two phones, one account: first sign-in', () => {
                 }
                 if (changed?.type === 'add')
                     expectedReminders[changed.date] = [...(expectedReminders[changed.date] ?? []), `${changed.id} open -`].sort();
+                if (changed?.type === 'deleteReminder') {
+                    expectedReminders[changed.date] = (expectedReminders[changed.date] ?? []).filter((item) => !item.startsWith(`${changed.id} `));
+                    if (expectedReminders[changed.date].length === 0)
+                        delete expectedReminders[changed.date];
+                }
+                // A goal deleted during the sign-in is gone; one made on A while B wasn't looking stays.
+                const goalIdsAfter = changed?.type === 'deleteGoal' ? expectedGoalIds.filter((id) => id !== changed.id) : expectedGoalIds;
                 for (const phone of [phones.A, phones.B]) {
                     expect(gradesOnly(await phoneView(phone))).toEqual(expectedMoods);
                     expect(await phoneCheckOffs(phone)).toEqual(expectedCheckOffs);
                     expect(await reminderView(phone)).toEqual(expectedReminders);
-                    expect((await goalIds(phone)).sort()).toEqual(expectedGoalIds);
+                    expect((await goalIds(phone)).sort()).toEqual(goalIdsAfter);
+                    if (changed?.type === 'logGoal')
+                        expect({ phone: phone.name, logged: (await phone.goals.getGoalById(changed.id))?.history.some((h) => h.date === changed.date) }).toEqual({ phone: phone.name, logged: true });
                     expect(await phone.outbox.peekOutbox()).toEqual([]);
                 }
             }
