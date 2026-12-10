@@ -91,6 +91,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - Do not change flows, layouts, spacing, animation or navigation unless the task asks for it.
 - A new persisted key or migration updates `src/data/DATA_CONTRACT.md` in the same change. Migrations are forward-only and back up first (`docs/DATA_SAFETY.md`).
 - Changes to date math, persistence, recurrence or calendar navigation ship with tests.
+- A change's sync time comes from `nextChangeTime()` (`src/data/sync/changeClock.js`), never `Date.now()`, so it orders after every change the phone has stamped or pulled whatever its clock reads (audit row 86). A new time that a merge orders by is also taken in on pull (`src/cloud/sync/pulledChangeTimes.js`).
 - Deferred loads run through `afterCurrentWork` (`src/utils`): the next `setImmediate`, which does not wait for animations or touches, as `InteractionManager` didn't on React Native 0.81. Don't rely on it to protect transitions. To run work after layout, use `afterNextFrame`. Add no synchronous work to calendar or journal scroll handlers.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - A screen that loads on focus also reloads when a sync pull lands, with `useReloadAfterPull` (row 67). Its reload compares a cache generation first, a heavy one checks focus, and an editor reloads only while the person hasn't touched it.

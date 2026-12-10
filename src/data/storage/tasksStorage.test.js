@@ -43,13 +43,17 @@ describe('tasksStorage foundation', () => {
             now += 1000;
             await tasks.setTaskDoneForDate(day, first.id, true);
             await tasks.setTaskReminderForDate(day, first.id, 540);
-            expect((await tasks.getTasksForDate(day)).find((i) => i.id === first.id)).toMatchObject({ done: true, doneAt: 1_004_000, reminderMinutes: 540, remindAt: 1_004_000 });
+            const chosenAgain = (await tasks.getTasksForDate(day)).find((i) => i.id === first.id);
+            expect(chosenAgain).toMatchObject({ done: true, doneAt: 1_004_000, reminderMinutes: 540 });
+            // Chosen after the first in the same millisecond, the time takes a later one (row 86).
+            expect(chosenAgain.remindAt).toBeGreaterThan(1_004_000);
+            expect(chosenAgain.remindAt).toBeLessThan(1_005_000);
             now += 1000;
             await tasks.setTaskDoneForDate(day, first.id, false);
             now += 1000;
             await tasks.reorderOpenTasksForDate(day, [second.id, first.id]);
             const byId = Object.fromEntries((await tasks.getTasksForDate(day)).map((i) => [i.id, i]));
-            expect(byId[first.id]).toMatchObject({ done: false, doneAt: 1_005_000, reminderMinutes: 540, remindAt: 1_004_000, sortIndex: 1, orderAt: 1_006_000 });
+            expect(byId[first.id]).toMatchObject({ done: false, doneAt: 1_005_000, reminderMinutes: 540, remindAt: chosenAgain.remindAt, sortIndex: 1, orderAt: 1_006_000 });
             expect(byId[second.id]).toMatchObject({ sortIndex: 0, orderAt: 1_006_000 });
             expect(byId[second.id]).not.toHaveProperty('doneAt');
         }

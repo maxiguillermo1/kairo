@@ -203,11 +203,12 @@ describe('settingsStorage change times', () => {
         await settings.setSyncJournalNotesSetting(true);
         await settings.setLocalOnlyMode(true);
         await settings.setHabitsEnabled(true);
+        // Each change in the same millisecond takes the next one (row 86); one change's settings share its time.
         expect(queued()).toEqual([
             { key: 'appearance', value: 'dark', at: 1000 },
-            { key: 'syncJournalNotes', value: true, at: 1000 },
-            { key: 'habitsEnabled', value: true, at: 1000 },
-            { key: 'todayExtensionsOrder', value: ['goals', 'todo', 'habits'], at: 1000 },
+            { key: 'syncJournalNotes', value: true, at: 1001 },
+            { key: 'habitsEnabled', value: true, at: 1003 },
+            { key: 'todayExtensionsOrder', value: ['goals', 'todo', 'habits'], at: 1003 },
         ]);
     });
     it('keeps the times through a cold start', async () => {

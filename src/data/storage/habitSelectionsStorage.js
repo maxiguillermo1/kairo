@@ -29,6 +29,7 @@ import { isValidISODateKey } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { clearHabitSelectionsOnDisk, loadHabitSelectionsJsonFromDisk, persistHabitSelectionsJsonToDisk, quarantineRawHabitSelectionsJson, } from './habitSelectionsBackend';
 import { forgetQueuedChangeTimes, notifyHabitChanges, queuedChangeTimes } from '../sync/syncBridge';
+import { nextChangeTime } from '../sync/changeClock';
 const STORAGE_KEY = 'kairo.habitSelections';
 const STORAGE_VERSION = 3;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
@@ -307,7 +308,7 @@ async function writeHabitCheck(date, habitId, decide) {
             all.selections[date] = next;
         const markedDayCounts = deriveMarkedDayCountsFromSelections(all.selections);
         try {
-            await persistBundle(all, [{ date, habitId, checked, at: Date.now() }]);
+            await persistBundle(all, [{ date, habitId, checked, at: nextChangeTime() }]);
         }
         catch (error) {
             logger.error('storage.habitSelections.toggle.failed', { error });

@@ -8,6 +8,7 @@ import { logger } from '../../lib/security/logger';
 import { isValidISODateKey } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { forgetQueuedChangeTimes, notifyReminderChanges, notifyTasksRecordChanged, queuedChangeTimes } from '../sync/syncBridge';
+import { nextChangeTime } from '../sync/changeClock';
 import { REMINDER_PARTS } from '../../lib/todos/reminderParts';
 import { storage } from './asyncStorage';
 import { createDayTask, dayTodoItemToTask, nextRecurrenceDate, taskReminderForDay, taskToDayTodoItem } from '../../lib/todos/taskModel';
@@ -164,7 +165,7 @@ async function persistDayShard(date, items) {
     const before = dayShardCache.has(date) ? dayShardCache.get(date) : await getDayShardItems(date);
     await persistDayShardData(date, items);
     await ensureDateInDayIndex(date);
-    const at = Date.now();
+    const at = nextChangeTime();
     notifyReminderChanges(reminderChanges(date, before, dayShardCache.get(date), at));
 }
 function normalizeSubtask(raw, fallbackSort, createdAt) {
@@ -754,7 +755,7 @@ export async function setTaskDoneForDate(date, id, done) {
     return withWriteLock(async () => {
         const current = await getDayShardItems(date);
         let changed = false;
-        const now = Date.now();
+        const now = nextChangeTime();
         // Row 74: a change moves only this part's time. Row 78: the tap is the person's choice as of
         // now, so it takes the time even when the phone already holds it, from a pull the screen
         // hadn't shown, and the other phone's older change can't win over it.
@@ -776,7 +777,7 @@ export async function setTaskReminderForDate(date, id, minutes) {
         const current = await getDayShardItems(date);
         let changed = false;
         const reminder = taskReminderForDay(date, minutes)[0]?.minutesFromMidnight ?? null;
-        const now = Date.now();
+        const now = nextChangeTime();
         const next = current.map((item) => {
             if (item.id !== id)
                 return item;
@@ -831,7 +832,7 @@ export async function reorderOpenTasksForDate(date, openIdsInOrder) {
         }
         // Row 81: a reorder is the person's choice of the whole day's order, so every open reminder
         // takes its time, moved or not. Another phone's earlier reorder then can't keep one in place.
-        const now = Date.now();
+        const now = nextChangeTime();
         const byId = new Map(current.map((item) => [item.id, item]));
         openIdsInOrder.forEach((id, idx) => {
             Object.assign(byId.get(id), { sortIndex: idx, orderAt: now });

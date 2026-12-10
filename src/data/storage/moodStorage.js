@@ -17,6 +17,7 @@ import { isValidISODateKey, moodTimeOf, normalizeNote, noteTimeOf, validateEntri
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { clearMoodEntriesOnDisk, deleteMoodEntryRow, loadMoodEntriesFromDisk, moodEntriesUsesSqlite, MOOD_ENTRIES_STORAGE_KEY, persistMoodEntriesBlob, persistMoodEntryRow, quarantineRawMoodEntriesJson, readRawMoodEntriesJson, } from './moodEntriesBackend';
 import { notifyMoodEntryDeleted, notifyMoodEntryUpserted } from '../sync/syncBridge';
+import { nextChangeTime } from '../sync/changeClock';
 const STORAGE_KEY = MOOD_ENTRIES_STORAGE_KEY;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
 // In-memory cache for the session (performance-only; does not change semantics).
@@ -413,7 +414,7 @@ export async function upsertEntry({ baseNote, baseMood, ...entry }) {
                 logger.warn('storage.entries.upsert.invalidMood', { mood: entry.mood });
                 throw new Error(`[moodStorage.upsertEntry] Invalid mood grade: ${String(entry.mood)}`);
             }
-            const now = Date.now();
+            const now = nextChangeTime();
             const prev = await loadEntriesCacheIfNeeded();
             const existing = prev[entry.date];
             const safeNote = normalizeNote(entry.note);

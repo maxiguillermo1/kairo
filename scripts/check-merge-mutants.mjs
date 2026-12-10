@@ -35,6 +35,9 @@ const MODULES = [
     ['src/data/model/goal.js', 'src/data/model/goal.test.js'],
     ['src/data/sync/firstSignInMerge.js', 'src/data/sync/firstSignInMerge.test.js'],
     ['src/cloud/sync/cloudPush.js', 'src/cloud/sync/cloudPush.test.js'],
+    // Row 86: the clock every change's time comes from, and the times a pull takes in.
+    ['src/data/sync/changeClock.js', 'src/data/sync/changeClock.test.js'],
+    ['src/cloud/sync/pulledChangeTimes.js', 'src/cloud/sync/pulledChangeTimes.test.js'],
 ];
 
 const OPERATORS = [

@@ -4,6 +4,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resetPersistenceBootstrapForTests } from '../persistence/bootstrap';
+import { resetChangeClockForTests } from '../sync/changeClock';
 import { clearAllHabitSelections, getHabitMarkedDayCounts, getHabitSelectionsForDate, resetHabitSelectionsStorageSessionStateForTests, setHabitChecked, toggleHabitForDate, } from './habitSelectionsStorage';
 const KEY = 'kairo.habitSelections';
 describe('habitSelectionsStorage', () => {
@@ -12,6 +13,7 @@ describe('habitSelectionsStorage', () => {
         await AsyncStorage.clear();
         resetPersistenceBootstrapForTests();
         resetHabitSelectionsStorageSessionStateForTests();
+        resetChangeClockForTests();
     });
     it('dedupes duplicate ids in the same day and normalizes catalog order on read', async () => {
         await AsyncStorage.setItem(KEY, JSON.stringify({
@@ -39,15 +41,16 @@ describe('habitSelectionsStorage', () => {
     it('setHabitChecked to what the day already holds keeps the day and hands sync the tap with its time', async () => {
         const bridge = require('../sync/syncBridge');
         const notified = jest.spyOn(bridge, 'notifyHabitChanges');
-        const at = jest.spyOn(Date, 'now');
+        const at = jest.spyOn(Date, 'now').mockReturnValue(6000);
         try {
             await setHabitChecked('2026-06-06', 'workout', true);
             at.mockReturnValue(7000);
             expect((await setHabitChecked('2026-06-06', 'workout', true)).habitIdsForDate).toEqual(['workout']);
             expect((await setHabitChecked('2026-06-06', 'read_book', false)).habitIdsForDate).toEqual(['workout']);
+            // The second tap, in the same millisecond, takes the next one (row 86).
             expect(notified.mock.calls.slice(-2).map(([changes]) => changes)).toEqual([
                 [{ date: '2026-06-06', habitId: 'workout', checked: true, at: 7000 }],
-                [{ date: '2026-06-06', habitId: 'read_book', checked: false, at: 7000 }],
+                [{ date: '2026-06-06', habitId: 'read_book', checked: false, at: 7001 }],
             ]);
         }
         finally {

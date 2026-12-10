@@ -177,10 +177,23 @@ async function newPhone() {
     return phones.C;
 }
 
+/**
+ * How far each phone's clock reads from the real time, for a phone whose time was set by hand (row 86).
+ * The phone syncs on that clock too. Empty unless a test sets it.
+ */
+const clockOffsets = new Map();
+
 async function sync(device) {
     tick();
-    await device.engine.runSyncCycle(SESSION);
-    await settle();
+    const offset = clockOffsets.get(device.name) ?? 0;
+    jest.setSystemTime(clock + offset);
+    try {
+        await device.engine.runSyncCycle(SESSION);
+        await settle();
+    }
+    finally {
+        jest.setSystemTime(clock);
+    }
 }
 
 /** Enough rounds for every write to reach the other phone if sync is correct, with the network working. */
@@ -208,12 +221,28 @@ async function editorOpens(device, date) {
 async function save(device, date, mood, note) {
     const opened = await editorOpens(device, date);
     const at = tick();
-    await device.mood.upsertEntry({ date, mood, note, baseMood: opened.mood, baseNote: opened.note });
+    const saved = await device.mood.upsertEntry({ date, mood, note, baseMood: opened.mood, baseNote: opened.note });
     await settle();
     // Rows 54 and 64: a part the person left as the editor showed it is no change. The grade the day
     // is left with is theirs if they changed it, or the one the phone held.
     const gradeChanged = mood !== opened.mood;
-    return { at, gradeChanged, noteChanged: note !== opened.note, mood: gradeChanged ? mood : opened.mood };
+    // The grade's time as the phone stamped it, which a phone whose clock was set wrong puts past its clock (row 86).
+    return { at: gradeChanged ? saved.moodAt : at, gradeChanged, noteChanged: note !== opened.note, mood: gradeChanged ? mood : opened.mood };
+}
+
+/**
+ * The time a save gave the grade it changed, as the phone stamped it: the clock, or a millisecond past a
+ * change it stamped or pulled in the same one (row 86). `at` when the save left the grade alone.
+ */
+function stampedGradeTime(saved, gradeChanged, at) {
+    return gradeChanged ? stampedTime(saved.moodAt, at) : at;
+}
+
+/** `time`, which a change made at `at` stamped: within the command's second, since every command ticks 1 s. */
+function stampedTime(time, at) {
+    expect(time).toBeGreaterThanOrEqual(at);
+    expect(time).toBeLessThan(at + 1000);
+    return time;
 }
 
 /** Grade and note by day, as a person would see them on that phone. */
@@ -250,6 +279,7 @@ beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
     clock = START;
     jest.setSystemTime(clock);
+    clockOffsets.clear();
     mockCloud.reset();
 });
 
@@ -1420,6 +1450,259 @@ describe('two phones, one account: journal notes', () => {
     });
 });
 
+/**
+ * Runs `action` on a phone whose clock reads `offset` ms from the real time, as a phone whose time
+ * was set by hand does. The clock reads the real time again afterwards.
+ */
+async function withClockOffset(offset, action) {
+    clock += offset;
+    try {
+        return await action();
+    }
+    finally {
+        clock -= offset;
+        jest.setSystemTime(clock);
+    }
+}
+
+describe('two phones, one account: a phone clock set wrong', () => {
+    // A change orders by the time the phone stamps on it. A phone whose clock runs behind stamped its
+    // change before the change it had just pulled, so the next sync undid the person's latest choice.
+    // B's clock runs behind for its syncs as well as its changes.
+    const BEHIND = -60 * 60 * 1000;
+    const day = DATES[0];
+    beforeEach(() => {
+        clockOffsets.set('B', BEHIND);
+    });
+
+    it("a grade picked on a phone whose clock runs an hour behind, after it got the other phone's grade, stays", async () => {
+        phones = createPhones();
+        await save(phones.A, day, 'C', '');
+        await syncUntilQuiet(phones);
+        // Two hours later A changes the day, so the day's first save can't stand in for the change's time.
+        clock += 2 * 60 * 60 * 1000;
+        await save(phones.A, day, 'B', 'slept well');
+        await syncUntilQuiet(phones);
+        expect(await phoneView(phones.B)).toEqual({ [day]: { mood: 'B', note: 'slept well' } });
+        await withClockOffset(BEHIND, () => save(phones.B, day, 'D', 'long day'));
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'D', note: 'long day' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: latest, B: latest, cloud: latest });
+    });
+
+    it("a day deleted on a phone whose clock runs behind, after it got the other phone's save, stays deleted", async () => {
+        phones = createPhones();
+        await save(phones.A, day, 'B', '');
+        await syncUntilQuiet(phones);
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await phones.B.mood.deleteEntry(day);
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: {}, B: {}, cloud: {} });
+    });
+
+    it("Sync journal notes turned off on a phone whose clock runs behind, after it got the other phone's on, stays off", async () => {
+        phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
+        tick();
+        await phones.A.journalNotes.setSyncJournalNotes(true);
+        await settle();
+        await syncUntilQuiet(phones);
+        expect((await phones.B.settings.getSettings()).syncJournalNotes).toBe(true);
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await phones.B.journalNotes.setSyncJournalNotes(false);
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        await save(phones.B, day, 'B', 'private words');
+        await syncUntilQuiet(phones);
+        const notesInCloud = (mockCloud.tables.mood_entries ?? []).filter((row) => row.note).map((row) => row.note);
+        expect({ A: (await phones.A.settings.getSettings()).syncJournalNotes, B: (await phones.B.settings.getSettings()).syncJournalNotes, cloud: notesInCloud })
+            .toEqual({ A: false, B: false, cloud: [] });
+    });
+
+    it("a check-off cleared on a phone whose clock runs behind, after it got the other phone's check, stays cleared", async () => {
+        phones = createPhones();
+        const [habitId] = HABITS;
+        tick();
+        await phones.A.habits.setHabitChecked(day, habitId, true);
+        await settle();
+        await syncUntilQuiet(phones);
+        expect(await phones.B.habits.getHabitSelectionsForDate(day)).toContain(habitId);
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await phones.B.habits.setHabitChecked(day, habitId, false);
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        const checked = async (phone) => (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId);
+        expect({ A: await checked(phones.A), B: await checked(phones.B) }).toEqual({ A: false, B: false });
+    });
+
+    it("a goal paused on a phone whose clock runs behind, after it got the other phone's goal, stays paused", async () => {
+        phones = createPhones();
+        tick();
+        await phones.A.goals.createGoal({ type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: 7 });
+        await settle();
+        const id = (await phones.A.goals.getGoals())[0].id;
+        await syncUntilQuiet(phones);
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await phones.B.goals.archiveGoal(id);
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, status: (await phone.goals.getGoalById(id))?.status }).toEqual({ phone: phone.name, status: 'archived' });
+    });
+
+    it("a reminder deleted on a phone whose clock runs behind, after it got the other phone's reminder, stays deleted", async () => {
+        phones = createPhones();
+        tick();
+        await phones.A.reminders.addTaskForDate(day, 'Call the bank');
+        await settle();
+        await syncUntilQuiet(phones);
+        const [item] = await phones.B.reminders.getTasksForDate(day);
+        expect(item).toMatchObject({ title: 'Call the bank' });
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await phones.B.reminders.deleteTaskForDate(day, item.id);
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        expect({ A: await phones.A.reminders.getTasksForDate(day), B: await phones.B.reminders.getTasksForDate(day) }).toEqual({ A: [], B: [] });
+    });
+
+    // Each kind of change on B, an hour behind, made after B got A's change of the same thing.
+    const goal = { id: 'goal-run', type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null };
+    const seedGoal = (phone) => phone.goals.upsertGoal(goal);
+    const seedReminders = async (phone) => {
+        await phone.reminders.addTaskForDate(day, 'First');
+        tick();
+        await phone.reminders.addTaskForDate(day, 'Second');
+    };
+    const rename = async (phone, title) => phone.goals.upsertGoal({ ...(await phone.goals.getGoalById(goal.id)), title });
+    const item = async (phone, title) => (await phone.reminders.getTasksForDate(day)).find((i) => i.title === title);
+    const order = async (phone, titles) => phone.reminders.reorderOpenTasksForDate(day, await Promise.all(titles.map(async (title) => (await item(phone, title)).id)));
+    it.each([
+        { what: 'a habit tracked again', seed: null, a: (p) => p.tracked.setHabitTracked(HABITS[0], false), b: (p) => p.tracked.setHabitTracked(HABITS[0], true), read: async (p) => (await p.tracked.getTrackedHabitIds()).includes(HABITS[0]), want: true },
+        { what: "a goal's new name", seed: seedGoal, a: (p) => rename(p, 'Run 5k'), b: (p) => rename(p, 'Walk'), read: async (p) => (await p.goals.getGoalById(goal.id))?.title, want: 'Walk' },
+        { what: 'a day logged on a goal', seed: seedGoal, a: (p) => p.goals.addGoalProgress(goal.id, day, 1), b: (p) => p.goals.addGoalProgress(goal.id, day, 3), read: async (p) => (await p.goals.getGoalById(goal.id))?.history.find((h) => h.date === day)?.value, want: 3 },
+        { what: 'a goal deleted', seed: seedGoal, a: (p) => rename(p, 'Run 5k'), b: (p) => p.goals.deleteGoal(goal.id), read: async (p) => (await p.goals.getGoalById(goal.id))?.title ?? null, want: null },
+        { what: 'a reminder marked open again', seed: seedReminders, a: async (p) => p.reminders.setTaskDoneForDate(day, (await item(p, 'First')).id, true), b: async (p) => p.reminders.setTaskDoneForDate(day, (await item(p, 'First')).id, false), read: async (p) => (await item(p, 'First'))?.done, want: false },
+        { what: "a reminder's time", seed: seedReminders, a: async (p) => p.reminders.setTaskReminderForDate(day, (await item(p, 'First')).id, 540), b: async (p) => p.reminders.setTaskReminderForDate(day, (await item(p, 'First')).id, 1200), read: async (p) => (await item(p, 'First'))?.reminderMinutes, want: 1200 },
+        { what: "the day's reminders put back in order", seed: seedReminders, a: (p) => order(p, ['Second', 'First']), b: (p) => order(p, ['First', 'Second']), read: async (p) => (await p.reminders.getTasksForDate(day)).map((i) => i.title), want: ['First', 'Second'] },
+    ])("$what on a phone whose clock runs behind, after it got the other phone's change, stays", async ({ seed, a, b, read, want }) => {
+        phones = createPhones();
+        if (seed) {
+            tick();
+            await seed(phones.A);
+            await settle();
+        }
+        await syncUntilQuiet(phones);
+        tick();
+        await a(phones.A);
+        await settle();
+        await syncUntilQuiet(phones);
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await b(phones.B);
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        expect({ A: await read(phones.A), B: await read(phones.B) }).toEqual({ A: want, B: want });
+    });
+
+    // A pull lets goals from the cloud in only if the phone changed none since the pull began. A pull
+    // that began at the clock's time, behind a change time the phone took in from a clock a day ahead,
+    // found every later change of the phone's own newer and let no goal in again.
+    it("a goal changed on the other phone still arrives after this phone took in a time from a clock a day ahead", async () => {
+        phones = createPhones();
+        clockOffsets.delete('B');
+        tick();
+        await seedGoal(phones.A);
+        await settle();
+        await syncUntilQuiet(phones);
+        clockOffsets.set('A', 24 * 60 * 60 * 1000);
+        await withClockOffset(clockOffsets.get('A'), async () => {
+            tick();
+            await rename(phones.A, 'Run 5k');
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.B.goals.setGoalLength(goal.id, 30);
+        await settle();
+        await syncUntilQuiet(phones);
+        // A's clock is set right, and A renames the goal again.
+        clockOffsets.delete('A');
+        tick();
+        await rename(phones.A, 'Walk');
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, goal: await phone.goals.getGoalById(goal.id) }).toMatchObject({ phone: phone.name, goal: { title: 'Walk', durationDays: 30 } });
+    });
+
+    // Design §8: what a phone made before its first sign-in uploads as changed now, so it wins over the
+    // account's. A phone whose clock runs behind gave it an earlier time than the account's change.
+    it('a check-off made before the first sign-in, on a phone whose clock runs behind, wins over the account\'s earlier clear', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await phones.B.habits.setHabitChecked(day, habitId, true);
+            await settle();
+        });
+        for (const checked of [true, false]) {
+            tick();
+            await phones.A.habits.setHabitChecked(day, habitId, checked);
+            await settle();
+        }
+        tick();
+        await phones.A.tracked.setHabitTracked(habitId, false);
+        await settle();
+        await syncUntilQuiet(phones);
+        await withClockOffset(BEHIND, async () => {
+            tick();
+            await phones.B.signIn();
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B]) {
+            expect({ phone: phone.name, checked: (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId), tracked: (await phone.tracked.getTrackedHabitIds()).includes(habitId) })
+                .toEqual({ phone: phone.name, checked: true, tracked: true });
+        }
+    });
+
+    // The same phone: its clock ran a day ahead for one change, then was set right. Its later change
+    // stamped an earlier time than its own earlier change, which the cloud kept, and the next pull
+    // brought that back over the person's latest choice.
+    it('a check-off cleared after a phone clock set a day ahead was set right stays cleared', async () => {
+        phones = createPhones();
+        const [habitId] = HABITS;
+        clockOffsets.set('A', 24 * 60 * 60 * 1000);
+        await withClockOffset(clockOffsets.get('A'), async () => {
+            tick();
+            await phones.A.habits.setHabitChecked(day, habitId, true);
+            await settle();
+        });
+        await syncUntilQuiet(phones);
+        // A's clock is set right.
+        clockOffsets.delete('A');
+        tick();
+        await phones.A.habits.setHabitChecked(day, habitId, false);
+        await settle();
+        await syncUntilQuiet(phones);
+        const checked = async (phone) => (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId);
+        expect({ A: await checked(phones.A), B: await checked(phones.B) }).toEqual({ A: false, B: false });
+    });
+});
+
 const device = fc.constantFrom('A', 'B');
 const date = fc.constantFrom(...DATES);
 /** The next read or write of a table fails, as on a dropped connection. Each property mixes these in. */
@@ -1548,13 +1831,13 @@ async function runCommands(commands, s) {
             const gradeChanged = c.mood !== opened.mood;
             const noteChanged = c.note !== opened.note;
             const at = tick();
-            await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note });
+            const saved = await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note });
             await settle();
             if (gradeChanged || noteChanged) {
                 // The save is the newest change anywhere, so the phone shows what it changed.
                 const shown = await phone.mood.getEntry(c.date);
                 expect(shown).toMatchObject({ ...(gradeChanged ? { mood: c.mood } : {}), ...(noteChanged ? { note: c.note } : {}) });
-                writes.push({ type: 'save', device: c.device, date: c.date, note: c.note, at, gradeChanged, noteChanged, mood: shown.mood });
+                writes.push({ type: 'save', device: c.device, date: c.date, note: c.note, at: stampedGradeTime(saved, gradeChanged, at), gradeChanged, noteChanged, mood: shown.mood });
             }
             continue;
         }
@@ -1576,10 +1859,11 @@ async function runCommands(commands, s) {
             // so the sync can bring the other phone's newer note while it is open (row 54).
             const opened = await editorOpens(phone, c.date);
             const at = tick();
+            let saved;
             await scheduled(s, () => Promise.all([
                 phone.engine.runSyncCycle(SESSION),
                 s.schedule(Promise.resolve(), `${c.device} saves ${c.date}`)
-                    .then(() => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note })),
+                    .then(async () => (saved = await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note }))),
             ]));
             await settle();
             const gradeChanged = c.mood !== opened.mood;
@@ -1590,7 +1874,7 @@ async function runCommands(commands, s) {
                 // which a sync may have brought while the editor was open.
                 const shown = await phone.mood.getEntry(c.date);
                 expect(shown).toMatchObject({ ...(gradeChanged ? { mood: c.mood } : {}), ...(noteChanged ? { note: c.note } : {}) });
-                writes.push({ ...c, type: 'save', at, gradeChanged, noteChanged, mood: shown.mood });
+                writes.push({ ...c, type: 'save', at: stampedGradeTime(saved, gradeChanged, at), gradeChanged, noteChanged, mood: shown.mood });
             }
         }
         else if (c.type === 'save') {
@@ -1635,8 +1919,8 @@ async function runCommands(commands, s) {
             // Nothing else writes the day between the two, so each leaves the grade it changed, or the held one.
             let held = opened.mood;
             for (const change of [
-                { mood: c.mood, note: c.note, at: first.at, gradeChanged: c.mood !== opened.mood, noteChanged: c.note !== opened.note },
-                { mood: c.mood2, note: c.note2, at: second.at, gradeChanged: c.mood2 !== c.mood, noteChanged: c.note2 !== c.note },
+                { mood: c.mood, note: c.note, at: stampedGradeTime(first.result, c.mood !== opened.mood, first.at), gradeChanged: c.mood !== opened.mood, noteChanged: c.note !== opened.note },
+                { mood: c.mood2, note: c.note2, at: stampedGradeTime(second.result, c.mood2 !== c.mood, second.at), gradeChanged: c.mood2 !== c.mood, noteChanged: c.note2 !== c.note },
             ]) {
                 if (!change.gradeChanged && !change.noteChanged)
                     continue;
@@ -2224,18 +2508,18 @@ const goalCommand = fc.oneof(
     fc.record({ type: fc.constant('setLength'), device, goalId, days: fc.constantFrom(1, 2, 7, 30, null) }),
 );
 
+/** The goal as named, or null when naming it is no change. */
 async function nameGoal(phone, id, title, created) {
     const existing = await phone.goals.getGoalById(id);
     if (!existing && created.has(id))
-        return false;
+        return null;
     // Row 77: keeping the title the phone shows is an editor's save with nothing changed, so no save.
     if (existing?.title === title)
-        return false;
+        return null;
     created.add(id);
-    await phone.goals.upsertGoal(existing
+    return phone.goals.upsertGoal(existing
         ? { ...existing, title }
         : { id, type: 'habit', title, progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
-    return true;
 }
 
 /** What a phone shows: each goal's title and its logged value by day. */
@@ -2328,14 +2612,15 @@ async function runGoalCommands(commands, s, created = new Set()) {
             const names = await quickTwice(phone, s, () => nameGoal(phone, c.goalId, c.title, created), () => nameGoal(phone, c.goalId, c.title2, created));
             for (const [i, title] of [c.title, c.title2].entries()) {
                 if (names[i].result)
-                    events.push({ type: 'name', device: c.device, goalId: c.goalId, title, at: names[i].at });
+                    events.push({ type: 'name', device: c.device, goalId: c.goalId, title, at: stampedTime(names[i].result.detailsAt, names[i].at) });
             }
             continue;
         }
         const at = tick();
         if (c.type === 'name') {
-            if (await nameGoal(phone, c.goalId, c.title, created))
-                events.push({ ...c, at });
+            const named = await nameGoal(phone, c.goalId, c.title, created);
+            if (named)
+                events.push({ ...c, at: stampedTime(named.detailsAt, at) });
         }
         else if (c.type === 'deleteGoal') {
             if (!(await phone.goals.getGoalById(c.goalId)))
@@ -2358,7 +2643,7 @@ async function runGoalCommands(commands, s, created = new Set()) {
             const completes = logs && typeof goal.durationDays === 'number' && goal.durationDays > 0 && days >= goal.durationDays;
             expect({ status: after.status, completes }).toEqual({ status: completes ? 'completed' : goal.status, completes });
             if (completes)
-                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: 'completed', at });
+                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: 'completed', at: stampedTime(after.statusAt, at) });
         }
         else if (c.type === 'pause' || c.type === 'resume' || c.type === 'setLength') {
             // Row 77: a change to the goal's status or length, by id, as the Goals screen makes it.
@@ -2376,14 +2661,14 @@ async function runGoalCommands(commands, s, created = new Set()) {
                 await phone.goals.setGoalLength(c.goalId, c.days);
             const after = await phone.goals.getGoalById(c.goalId);
             if (after.status !== goal.status)
-                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: after.status, at });
+                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: after.status, at: stampedTime(after.statusAt, at) });
             // A length set is the person's choice even when the goal already has it (row 78).
             if (c.type === 'setLength' || after.durationDays !== goal.durationDays)
-                events.push({ type: 'length', device: c.device, goalId: c.goalId, days: after.durationDays, at });
+                events.push({ type: 'length', device: c.device, goalId: c.goalId, days: after.durationDays, at: stampedTime(after.lengthAt, at) });
         }
         else {
             let logged = null;
-            let completed = false;
+            let completed = null;
             await scheduled(s, () => Promise.all([
                 phone.engine.runSyncCycle(SESSION),
                 s.schedule(Promise.resolve(), `${c.device} logs ${c.goalId} on ${c.date}`).then(async () => {
@@ -2393,12 +2678,13 @@ async function runGoalCommands(commands, s, created = new Set()) {
                     const result = goal ? await phone.goals.addGoalProgress(c.goalId, c.date, c.value) : null;
                     if (result?.history.find((h) => h.date === c.date)?.value === c.value && shown !== c.value)
                         logged = goal.title;
-                    // A pull can land before the log takes the lock, so the status time tells whether this log completed the goal.
-                    completed = result?.status === 'completed' && result.statusAt === at;
+                    // A pull can land before the log takes the lock, so the status time tells whether this log
+                    // completed the goal: a completion pulled from the other phone has an earlier command's time.
+                    completed = result?.status === 'completed' && result.statusAt >= at ? result.statusAt : null;
                 }),
             ]));
-            if (completed)
-                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: 'completed', at });
+            if (completed !== null)
+                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: 'completed', at: stampedTime(completed, at) });
             if (logged !== null) {
                 events.push({ ...c, type: 'log', title: logged, at });
                 // Row 39 for goals: the log is the newest change anywhere, so the phone must still show it.
@@ -2419,11 +2705,12 @@ async function runGoalCommands(commands, s, created = new Set()) {
  */
 async function seedGoal(length) {
     const created = new Set();
-    const events = [{ type: 'name', device: 'A', goalId: GOAL_IDS[0], title: 'Run', at: tick() }];
-    await nameGoal(phones.A, GOAL_IDS[0], 'Run', created);
+    const named = tick();
+    const events = [{ type: 'name', device: 'A', goalId: GOAL_IDS[0], title: 'Run', at: stampedTime((await nameGoal(phones.A, GOAL_IDS[0], 'Run', created)).detailsAt, named) }];
     if (length !== null) {
-        events.push({ type: 'length', device: 'A', goalId: GOAL_IDS[0], days: length, at: tick() });
-        await phones.A.goals.setGoalLength(GOAL_IDS[0], length);
+        const at = tick();
+        const lengthened = await phones.A.goals.setGoalLength(GOAL_IDS[0], length);
+        events.push({ type: 'length', device: 'A', goalId: GOAL_IDS[0], days: length, at: stampedTime(lengthened.lengthAt, at) });
     }
     await settle();
     await syncUntilQuiet(phones);
@@ -3336,5 +3623,146 @@ describe('two phones, one account: first sign-in', () => {
                 phones = null;
             }
         }), { numRuns: Math.round((RUNS * 2) / 3), ...REPLAY });
+    }, RUN_TIMEOUT);
+});
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const CLOCK_REMINDERS = ['Call the bank', 'Water the plants'];
+/**
+ * Row 86: a change on a phone whose clock reads up to a day off, a different amount each time, so the
+ * same phone can run ahead for one change and behind for the next. Each kind of change sync orders by
+ * time: a day's grade and note, a deleted day, a check-off, a tracked habit, a goal's name, status and
+ * length, a day logged on it, a reminder's done state and time, the day's order, a deleted reminder,
+ * and a shared setting.
+ */
+const clockChange = fc.record({
+    device,
+    offset: fc.constantFrom(-DAY, -HOUR, -MINUTE, -1000, 0, 1000, MINUTE, HOUR, DAY),
+    change: fc.oneof(
+        fc.record({ kind: fc.constant('save'), date, mood: fc.constantFrom(...GRADES), note: fc.constantFrom(...NOTES) }),
+        fc.record({ kind: fc.constant('deleteDay'), date }),
+        fc.record({ kind: fc.constant('check'), date, habit, checked: fc.boolean() }),
+        fc.record({ kind: fc.constant('track'), habit, on: fc.boolean() }),
+        fc.record({ kind: fc.constant('goalStatus'), pause: fc.boolean() }),
+        fc.record({ kind: fc.constant('goalLength'), days: fc.constantFrom(7, 30, null) }),
+        fc.record({ kind: fc.constant('goalName'), title: fc.constantFrom('Run', 'Run 5k', 'Walk') }),
+        fc.record({ kind: fc.constant('goalLog'), date, value: fc.constantFrom(1, 2, 3) }),
+        fc.record({ kind: fc.constant('reorder') }),
+        fc.record({ kind: fc.constant('reminderDone'), title: fc.constantFrom(...CLOCK_REMINDERS), done: fc.boolean() }),
+        fc.record({ kind: fc.constant('reminderTime'), title: fc.constantFrom(...CLOCK_REMINDERS), minutes: fc.constantFrom(null, 540, 1200) }),
+        fc.record({ kind: fc.constant('deleteReminder'), title: fc.constantFrom(...CLOCK_REMINDERS) }),
+        fc.record({ kind: fc.constant('appearance'), mode: fc.constantFrom('light', 'dark', 'system') }),
+    ),
+});
+
+/** A goal and a day of reminders, made on `phone` before the run's changes. */
+async function seedClockRun(phone) {
+    tick();
+    await phone.goals.upsertGoal({ id: GOAL_IDS[0], type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+    for (const title of CLOCK_REMINDERS) {
+        tick();
+        await phone.reminders.addTaskForDate(DATES[0], title);
+    }
+    await settle();
+}
+
+/** One change, as its screen makes it: a goal is paused only while active and resumed only while not. */
+async function applyClockChange(phone, c) {
+    const reminder = async () => (await phone.reminders.getTasksForDate(DATES[0])).find((item) => item.title === c.title);
+    const goal = () => phone.goals.getGoalById(GOAL_IDS[0]);
+    if (c.kind === 'save') {
+        const opened = await editorOpens(phone, c.date);
+        await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note });
+    }
+    else if (c.kind === 'deleteDay' && (await phone.mood.getEntry(c.date)))
+        await phone.mood.deleteEntry(c.date);
+    else if (c.kind === 'check')
+        await phone.habits.setHabitChecked(c.date, c.habit, c.checked);
+    else if (c.kind === 'track')
+        await phone.tracked.setHabitTracked(c.habit, c.on);
+    else if (c.kind === 'goalStatus') {
+        const status = (await goal())?.status;
+        if (c.pause && status === 'active')
+            await phone.goals.archiveGoal(GOAL_IDS[0]);
+        else if (!c.pause && status && status !== 'active')
+            await phone.goals.resumeGoal(GOAL_IDS[0]);
+    }
+    else if (c.kind === 'goalLength' && (await goal()))
+        await phone.goals.setGoalLength(GOAL_IDS[0], c.days);
+    else if (c.kind === 'goalName' && (await goal()) && (await goal()).title !== c.title)
+        await phone.goals.upsertGoal({ ...(await goal()), title: c.title });
+    else if (c.kind === 'goalLog' && (await goal()))
+        await phone.goals.addGoalProgress(GOAL_IDS[0], c.date, c.value);
+    else if (c.kind === 'reorder') {
+        const open = (await phone.reminders.getTasksForDate(DATES[0])).filter((item) => !item.done);
+        await phone.reminders.reorderOpenTasksForDate(DATES[0], open.map((item) => item.id).reverse());
+    }
+    else if (c.kind === 'reminderDone' && (await reminder()))
+        await phone.reminders.setTaskDoneForDate(DATES[0], (await reminder()).id, c.done);
+    else if (c.kind === 'reminderTime' && (await reminder()))
+        await phone.reminders.setTaskReminderForDate(DATES[0], (await reminder()).id, c.minutes);
+    else if (c.kind === 'deleteReminder' && (await reminder()))
+        await phone.reminders.deleteTaskForDate(DATES[0], (await reminder()).id);
+    else if (c.kind === 'appearance')
+        await phone.settings.setAppearancePreference(c.mode);
+    await settle();
+}
+
+/** What a person sees on `phone` of everything a clock change touches. Reminders by title: each phone makes its own ids. */
+async function clockView(phone) {
+    const goal = await phone.goals.getGoalById(GOAL_IDS[0]);
+    return {
+        moods: await phoneView(phone),
+        checkOffs: await phoneCheckOffs(phone),
+        tracked: [...(await phone.tracked.getTrackedHabitIds())].sort(),
+        goal: goal && { title: goal.title, status: goal.status, length: goal.durationDays, days: Object.fromEntries(goal.history.map((h) => [h.date, h.value])) },
+        // In the order the day shows them.
+        reminders: (await phone.reminders.getTasksForDate(DATES[0])).map((item) => ({ title: item.title, done: item.done, minutes: item.reminderMinutes })),
+        appearance: (await phone.settings.getSettings()).appearance,
+    };
+}
+
+describe('two phones, one account: phone clocks set wrong', () => {
+    // Row 86: each change is made on a phone that has synced everything before it, so it comes after
+    // all of them, whatever the clocks read. The phones and a new one must then end as a single phone
+    // would that made the same changes in the same order on a right clock.
+    it('row 86: with clocks up to a day off, each change made after a full sync wins, as on one phone', async () => {
+        await fc.assert(fc.asyncProperty(fc.array(clockChange, { maxLength: 10 }), async (changes) => {
+            clock = START;
+            jest.setSystemTime(clock);
+            clockOffsets.clear();
+            phones = createPhones();
+            mockCloud.limits.maxRows = 2;
+            try {
+                await seedClockRun(phones.A);
+                await syncUntilQuiet(phones);
+                for (const { device: name, offset, change } of changes) {
+                    // The phone's clock reads `offset` off from now on, for its syncs too.
+                    clockOffsets.set(name, offset);
+                    await withClockOffset(offset, async () => {
+                        tick();
+                        await applyClockChange(phones[name], change);
+                    });
+                    await syncUntilQuiet(phones);
+                }
+                clockOffsets.clear();
+                const restored = await newPhone();
+                phones.R = createDevice('R', { notesOn: true, signedIn: false });
+                await seedClockRun(phones.R);
+                for (const { change } of changes) {
+                    tick();
+                    await applyClockChange(phones.R, change);
+                }
+                const expected = await clockView(phones.R);
+                expect({ A: await clockView(phones.A), B: await clockView(phones.B), C: await clockView(restored) })
+                    .toEqual({ A: expected, B: expected, C: expected });
+            }
+            finally {
+                teardown(phones);
+                phones = null;
+            }
+        }), { numRuns: RUNS, ...REPLAY });
     }, RUN_TIMEOUT);
 });

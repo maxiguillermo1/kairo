@@ -13,6 +13,7 @@ import { getCachedAuthSession, onAuthSessionAvailable, setCachedAuthSession } fr
 import { linkQueuesWrites, loadSyncLink, peekSyncLink } from '../../cloud/sync/syncLink';
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
 import { habitKey } from '../../cloud/sync/habitMerge';
+import { nextChangeTime } from './changeClock';
 let debounceTimer = null;
 function skipSync() {
     return !isSupabaseConfigured();
@@ -105,7 +106,7 @@ export function notifyMoodEntriesUpserted(entries) {
 }
 /** `grade`: the grade the delete removed, `{ mood, createdAt, moodAt }` (row 71). */
 export function notifyMoodEntryDeleted(date, grade) {
-    enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: Date.now(), ...(grade ? { grade } : {}) });
+    enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: nextChangeTime(), ...(grade ? { grade } : {}) });
 }
 /** Each change sets or clears one check-off: `{ date, habitId, checked, at }` (SYNC_DESIGN.md §10). */
 export function notifyHabitChanges(changes) {
@@ -128,7 +129,7 @@ export function notifyGoalsChanged(record, { removedGoals = [] } = {}) {
 }
 /** Sync journal notes turned off here or in a pull: remove every note from the cloud (decision 20). */
 export function notifyJournalNotesRemoved() {
-    enqueueWhenLinked({ kind: 'notes_removal', at: Date.now() });
+    enqueueWhenLinked({ kind: 'notes_removal', at: nextChangeTime() });
 }
 /** Each change sets one shared setting: `{ key, value, at }` (SYNC_DESIGN.md §13, audit row 50). */
 export function notifySettingChanges(changes) {

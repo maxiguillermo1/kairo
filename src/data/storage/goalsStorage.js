@@ -9,6 +9,7 @@ import { isValidISODateKey, normalizeNote } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { loadGoalsJsonFromDisk, persistGoalsRecordToDisk, quarantineRawGoalsJson, } from './goalsBackend';
 import { notifyGoalsChanged, queuedChangeTimes } from '../sync/syncBridge';
+import { nextChangeTime } from '../sync/changeClock';
 import { storage } from './asyncStorage';
 import { GOAL_PARTS, goalPartTime, MAX_GOAL_HISTORY, newId, normalizeGoal } from '../model/goal';
 const STORAGE_KEY = 'kairo.goals';
@@ -173,7 +174,7 @@ async function persistGoalsRecordCore(record, { notify = true, removals } = {}) 
     loadPromise = null;
     cache = safeNext;
     if (notify) {
-        lastLocalChangeAt = Date.now();
+        lastLocalChangeAt = nextChangeTime();
         notifyGoalsChanged(safeNext, removals);
     }
 }
@@ -248,7 +249,7 @@ export async function patchGoalsForSync(apply, keepLocal) {
  * (audit row 65). Days change through `addGoalProgress` and `deleteGoal` only.
  */
 export async function upsertGoal(input) {
-    const now = Date.now();
+    const now = nextChangeTime();
     return withWriteLock(async () => {
         const record = cloneRecord(await getRecord());
         const existing = input.id ? record.goalsById[input.id] : null;
@@ -301,7 +302,7 @@ async function patchGoal(goalId, patch, chosen = []) {
         const goal = record.goalsById[goalId];
         if (!goal)
             return null;
-        const now = Date.now();
+        const now = nextChangeTime();
         const changes = patch(goal, now);
         if (chosen.length === 0 && Object.entries(changes).every(([key, value]) => goal[key] === value))
             return cloneGoal(goal);
@@ -349,7 +350,7 @@ export async function addGoalProgress(goalId, date, value, noteRaw = '') {
             return null;
         if (goal.status !== 'active')
             return cloneGoal(goal);
-        const now = Date.now();
+        const now = nextChangeTime();
         const note = normalizeNote(noteRaw).slice(0, 240);
         const existingHistoryIndex = goal.history.findIndex((item) => item.date === date);
         let nextHistory;
@@ -406,7 +407,7 @@ export async function deleteGoal(goalId) {
         delete record.goalsById[goalId];
         // Row 72: the delete carries the goal's fields as it removed them, so a later change from another
         // phone that brings the goal back brings it with its newest fields.
-        await persistRecord(record, { removedGoals: [{ id: goalId, at: Date.now(), goal: { ...goal, history: undefined } }] });
+        await persistRecord(record, { removedGoals: [{ id: goalId, at: nextChangeTime(), goal: { ...goal, history: undefined } }] });
     });
 }
 export function resetGoalsStorageSessionStateForTests() {

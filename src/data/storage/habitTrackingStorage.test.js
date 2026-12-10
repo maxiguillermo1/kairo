@@ -44,12 +44,14 @@ describe('habitTrackingStorage resilience', () => {
     // and takes the switch's time: it is the person's choice as of now.
     it('setHabitTracked to what the habit already is keeps the list and takes the time', async () => {
         const habitTracking = require('./habitTrackingStorage');
-        await habitTracking.setTrackedHabitIds(['workout']);
-        const at = jest.spyOn(Date, 'now').mockReturnValue(9000);
+        const at = jest.spyOn(Date, 'now').mockReturnValue(8000);
         try {
+            await habitTracking.setTrackedHabitIds(['workout']);
+            at.mockReturnValue(9000);
             expect(await habitTracking.setHabitTracked('workout', true)).toEqual(['workout']);
             expect(await habitTracking.setHabitTracked('read_book', false)).toEqual(['workout']);
-            expect((await habitTracking.getTrackedHabitsForSync()).syncTimes).toMatchObject({ workout: 9000, read_book: 9000 });
+            // The second switch, in the same millisecond, takes the next one (row 86).
+            expect((await habitTracking.getTrackedHabitsForSync()).syncTimes).toMatchObject({ workout: 9000, read_book: 9001 });
         }
         finally {
             at.mockRestore();
@@ -69,7 +71,8 @@ describe('habitTrackingStorage resilience', () => {
             const { ids, syncTimes } = await habitTracking.getTrackedHabitsForSync();
             expect(ids).not.toContain('workout');
             expect(ids).not.toContain('read_book');
-            expect(syncTimes).toEqual({ workout: 5000, read_book: 6000 });
+            // The second switch of read_book, in the same millisecond, took the next one (row 86).
+            expect(syncTimes).toEqual({ workout: 5000, read_book: 6001 });
         }
         finally {
             at.mockRestore();

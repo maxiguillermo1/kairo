@@ -68,8 +68,12 @@ describe('goalsStorage foundation', () => {
         const before = await goals.getGoalById(created.id);
         const at = jest.spyOn(Date, 'now').mockReturnValue(before.updatedAt + 1000);
         try {
-            expect(await goals.setGoalLength(created.id, 30)).toMatchObject({ durationDays: 30, status: 'active', lengthAt: before.updatedAt + 1000, statusAt: before.statusAt });
-            expect(await goals.setGoalLength(created.id, null)).toMatchObject({ durationDays: null, updatedAt: before.updatedAt + 1000 });
+            const same = await goals.setGoalLength(created.id, 30);
+            expect(same).toMatchObject({ durationDays: 30, status: 'active', lengthAt: before.updatedAt + 1000, statusAt: before.statusAt });
+            const never = await goals.setGoalLength(created.id, null);
+            expect(never).toMatchObject({ durationDays: null });
+            // Made after the first in the same millisecond, it takes a later time (row 86).
+            expect(never.lengthAt).toBeGreaterThan(same.lengthAt);
         }
         finally {
             at.mockRestore();

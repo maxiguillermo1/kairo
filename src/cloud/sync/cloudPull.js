@@ -15,6 +15,8 @@ import { journalNotesSyncEnabled } from './notePolicy';
 import { readSyncWatermark, selectAllRows, selectUserRow } from './cloudRead';
 import { loadSyncCursors, saveSyncCursors } from './syncCursors';
 import { MULTI_ROW_TABLES, SINGLE_ROW_TABLES } from './cloudTables';
+import { pulledChangeTimes } from './pulledChangeTimes';
+import { nextChangeTime, noteChangeTimesSeen } from '../../data/sync/changeClock';
 /**
  * Live rows by date, cloud tombstones (date → updated_at_ms), and the grade each tombstone keeps
  * (row 71): the newest grade the day had, with its own time, or none (`mood_at_ms` 0).
@@ -84,7 +86,8 @@ export async function pullCloudDataToLocal(user, applier) {
     if (!client)
         throw new Error('Supabase client unavailable');
     const userId = user.id;
-    const pulledAtMs = Date.now();
+    // On the change clock, as every change is: the goals merge compares the phone's last change with it.
+    const pulledAtMs = nextChangeTime();
     // Gate 8: the watermark comes first, then only rows changed since the last pull's.
     const watermark = await readSyncWatermark(client);
     const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };
@@ -101,6 +104,16 @@ export async function pullCloudDataToLocal(user, applier) {
         one('tasks_records'),
         one('insights_reflection_timing'),
     ]);
+    // Row 86: whatever the phone's clock reads, a change it makes after this pull orders after every
+    // change the pull brought.
+    noteChangeTimesSeen(pulledChangeTimes({
+        mood_entries: moodRows,
+        habit_selections: habitRows,
+        goals: goalRows,
+        goal_progress: progressRows,
+        reminder_items: reminderRows,
+        setting_items: settingRows,
+    }, trackedRow));
     // Row 50: each shared setting merges as a record, under the settings write lock, against the time
     // it last changed on this phone. First, so a change of Sync journal notes from the other phone
     // applies before this pull decides which notes to upload (decision 20).

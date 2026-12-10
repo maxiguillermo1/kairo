@@ -12,10 +12,13 @@ import { readSchemaMeta } from './schemaMeta';
 import { ensureMoodEntriesImportedFromAsyncStorage } from './sqlite/storageBackend';
 import { ensureHabitSelectionsImportedFromAsyncStorage } from './sqlite/habitsStorageBackend';
 import { ensureGoalsImportedFromAsyncStorage } from './sqlite/goalsStorageBackend';
+import { loadChangeClock } from '../sync/changeClock';
 let bootstrapPromise = null;
 let lastBootstrapError = null;
 async function runBootstrap() {
     const store = getDefaultLocalKeyValueStore();
+    // Row 86: a change's time orders after every change this phone stamped or saw in earlier launches.
+    await loadChangeClock();
     await resetCorruptSchemaMeta(store);
     await runLocalMigrations(store);
     await ensureMoodEntriesImportedFromAsyncStorage(store);

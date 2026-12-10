@@ -5,6 +5,7 @@
 import { logger } from '../../lib/security/logger';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { notifySettingChanges } from '../sync/syncBridge';
+import { nextChangeTime } from '../sync/changeClock';
 import { storage } from './asyncStorage';
 const SETTINGS_KEY = 'kairo.settings';
 const CORRUPT_PREFIX = `${SETTINGS_KEY}.corrupt.`;
@@ -309,7 +310,7 @@ async function persistSettingsUnlocked(next, { times } = {}) {
         await ensureLocalPersistenceReady();
         assertLocalPersistenceWritable();
         const safeNext = cloneSettings(normalized);
-        const changes = times ? [] : sharedChanges(settingsCache ?? (await getSettings()), safeNext, Date.now());
+        const changes = times ? [] : sharedChanges(settingsCache ?? (await getSettings()), safeNext, nextChangeTime());
         const nextTimes = times ?? { ...syncTimesCache, ...Object.fromEntries(changes.map((c) => [c.key, c.at])) };
         await storage.setItem(SETTINGS_KEY, JSON.stringify({ ...safeNext, syncTimes: nextTimes }));
         settingsCache = safeNext;

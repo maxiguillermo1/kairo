@@ -11,6 +11,7 @@ import { getTasksRecordSnapshot, getTasksForDate } from '../storage/tasksStorage
 import { insightsReflectionStateStorage } from '../storage/insightsReflectionStateStorage';
 import { enqueueSyncOperationsBatch } from '../../cloud/sync/syncOutbox';
 import { isSupabaseConfigured } from '../../cloud/supabase/client';
+import { nextChangeTime } from './changeClock';
 /**
  * Queues the device's data for upload at its first sign-in. Check-offs and reminders upload as changes
  * made now, so only the ones this phone made go, as it holds them now. `deviceMade` is what it held
@@ -40,7 +41,7 @@ export async function enqueueFullLocalSnapshotForCloud(deviceMade) {
         { kind: 'insights_timing_snapshot', payload: insights },
     ];
     // Rows 44 and 46: the device's own check-offs and reminders upload as changes made now, so they win at sign-in (§8).
-    const now = Date.now();
+    const now = nextChangeTime();
     for (const [date, made] of Object.entries(deviceMade.days)) {
         const ids = new Set(made.map((item) => item.id));
         for (const item of await getTasksForDate(date)) {

@@ -15,6 +15,7 @@ import { getGoals, mergeGoalsForSync } from '../storage/goalsStorage';
 import { GOAL_PARTS, goalFieldsTimeOf, goalPartTime } from '../model/goal';
 import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, mergeTaskDayForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
 import { habitKey } from '../../cloud/sync/habitMerge';
+import { nextChangeTime } from './changeClock';
 
 /** Per date, the account's habit ids, then the device's that the account lacks. */
 export function unionSelections(account, device) {
@@ -147,7 +148,7 @@ export function hasLocalData(captured) {
 export async function mergeCapturedIntoLocal(captured) {
     const checkedHere = [...new Set(Object.values(captured.selections).flat())];
     await mergeHabitSelectionsForSync((selections, changedAt) => unionSelections(selections, withoutChangedSince(captured.selections, changedAt)));
-    const now = Date.now();
+    const now = nextChangeTime();
     await mergeTrackedHabitsForSync((tracked) => trackedAfterFirstSignIn(tracked, checkedHere, now));
     await mergeGoalsForSync((goals, removedAt) => unionGoals(goals, withoutChangedIds(captured.goals, removedAt)));
     await replaceTasksRecordForSync(unionTasksRecord(await getTasksRecordSnapshot(), captured.tasksRecord));

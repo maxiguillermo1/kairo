@@ -14,6 +14,7 @@ import { HABIT_IDS, isHabitId } from '../../lib/constants/habitsCatalog';
 import { logger } from '../../lib/security/logger';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { notifyTrackedHabitsChanged } from '../sync/syncBridge';
+import { nextChangeTime } from '../sync/changeClock';
 import { storage } from './asyncStorage';
 const STORAGE_KEY = 'kairo.trackedHabits';
 const TIMES_KEY = `${STORAGE_KEY}.syncTimes`;
@@ -170,7 +171,7 @@ export async function setTrackedHabitIds(ids) {
     const ordered = orderLikeCatalog(Array.from(new Set(ids)));
     return withWriteLock(async () => {
         try {
-            await persistTracked(switched(cache ? copyState(cache) : await readFromDisk(), ordered, Date.now()));
+            await persistTracked(switched(cache ? copyState(cache) : await readFromDisk(), ordered, nextChangeTime()));
         }
         catch (error) {
             logger.error('storage.trackedHabits.set.failed', { error });
@@ -193,7 +194,7 @@ export async function setHabitTracked(habitId, tracked) {
         const current = cache ? copyState(cache) : await readFromDisk();
         const next = orderLikeCatalog(tracked === true ? [...new Set([...current.ids, habitId])] : current.ids.filter((id) => id !== habitId));
         try {
-            return (await persistTracked({ ids: next, syncTimes: { ...current.syncTimes, [habitId]: Date.now() } })).ids;
+            return (await persistTracked({ ids: next, syncTimes: { ...current.syncTimes, [habitId]: nextChangeTime() } })).ids;
         }
         catch (error) {
             logger.error('storage.trackedHabits.set.failed', { error });
