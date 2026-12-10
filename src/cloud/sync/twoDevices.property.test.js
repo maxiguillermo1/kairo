@@ -2225,6 +2225,8 @@ const reminderCommand = fc.oneof(
     fc.record({ type: fc.constant('syncBoth') }),
     fc.record({ type: fc.constant('setTime'), device, date, k: fc.nat(3), minutes: fc.constantFrom(null, 540, 1200) }),
     fc.record({ type: fc.constant('reorder'), device, date }),
+    fc.record({ type: fc.constant('look'), device, date }),
+    fc.record({ type: fc.constant('tapDone'), device, date, k: fc.nat(3) }),
 );
 
 const reminderView = async (phone) => {
@@ -2269,10 +2271,31 @@ function expectedReminders(events) {
 async function runReminderCommands(commands, s) {
     const events = [];
     let n = 0;
+    // Row 78: what each phone's Reminders screen shows, as of its last look; a pull doesn't redraw it.
+    const screens = { A: new Map(), B: new Map() };
     for (const c of commands) {
         if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
+        if (c.type === 'look') {
+            screens[c.device].set(c.date, await phone.reminders.getTasksForDate(c.date));
+            continue;
+        }
+        if (c.type === 'tapDone') {
+            // The person taps a reminder as its screen shows it, which a pull may have changed since.
+            const shown = screens[c.device].get(c.date) ?? await phone.reminders.getTasksForDate(c.date);
+            if (shown.length === 0)
+                continue;
+            const item = shown[c.k % shown.length];
+            const at = tick();
+            const after = await phone.reminders.setTaskDoneForDate(c.date, item.id, !item.done);
+            await settle();
+            screens[c.device].set(c.date, after);
+            // A reminder a pull removed takes no tap.
+            if (after.some((i) => i.id === item.id))
+                events.push({ type: 'toggleDone', id: item.id, date: c.date, done: !item.done, at });
+            continue;
+        }
         if (c.type === 'sync') {
             await sync(phone);
             continue;
