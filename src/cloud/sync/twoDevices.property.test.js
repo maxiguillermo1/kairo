@@ -1465,6 +1465,8 @@ const command = fc.oneof(
     fc.record({ type: fc.constant('saveUntouchedWhileSyncing'), device, date }),
     fc.record({ type: fc.constant('saveNoteOnly'), device, date, note }),
     fc.record({ type: fc.constant('saveGradeOnly'), device, date, mood }),
+    fc.record({ type: fc.constant('openEditor'), device, date }),
+    fc.record({ type: fc.constant('saveEditor'), device, date, mood, note }),
 );
 
 /**
@@ -1506,10 +1508,33 @@ async function scheduled(s, work) {
 /** Runs the commands in order and returns the writes that happened, each with its time. */
 async function runCommands(commands, s) {
     const writes = [];
+    // Rows 54, 64, 75 and 80: an editor each phone has open on a day, with what it showed then. Syncs and
+    // the other phone's changes can land while it stays open, as they can on Today or in the calendar.
+    const editors = { A: new Map(), B: new Map() };
     for (const c of commands) {
         if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
+        if (c.type === 'openEditor') {
+            editors[c.device].set(c.date, await editorOpens(phone, c.date));
+            continue;
+        }
+        if (c.type === 'saveEditor') {
+            const opened = editors[c.device].get(c.date) ?? await editorOpens(phone, c.date);
+            editors[c.device].delete(c.date);
+            const gradeChanged = c.mood !== opened.mood;
+            const noteChanged = c.note !== opened.note;
+            const at = tick();
+            await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note });
+            await settle();
+            if (gradeChanged || noteChanged) {
+                // The save is the newest change anywhere, so the phone shows what it changed.
+                const shown = await phone.mood.getEntry(c.date);
+                expect(shown).toMatchObject({ ...(gradeChanged ? { mood: c.mood } : {}), ...(noteChanged ? { note: c.note } : {}) });
+                writes.push({ type: 'save', device: c.device, date: c.date, note: c.note, at, gradeChanged, noteChanged, mood: shown.mood });
+            }
+            continue;
+        }
         if (c.type === 'sync') {
             await sync(phone);
         }
