@@ -77,3 +77,28 @@ export const glassDark = {
     highlight: 'rgba(255, 255, 255, 0.22)',
     shadow: 'rgba(0, 0, 0, 0.58)',
 };
+/**
+ * Text colours while iOS's Increase Contrast (or Android's high contrast text) is on (audit row 73).
+ * Kairo draws with fixed colours, so the setting doesn't change them by itself; these replace the text
+ * colours above. The system colours are Apple's published increased-contrast values (Human Interface
+ * Guidelines, "Color", specifications as of the June 9, 2025 update), which reach WCAG 2.2's 4.5:1 on
+ * the white canvas. Apple publishes none for the label colours, so each takes the smallest opacity
+ * that reaches 4.5:1 on all three backgrounds, and secondary stays a step darker than tertiary.
+ */
+export const increasedContrastLight = {
+    secondaryLabel: 'rgba(60, 60, 67, 0.8)',
+    tertiaryLabel: 'rgba(60, 60, 67, 0.74)',
+    blue: '#1E6EF4',
+    red: '#E9152D',
+    green: '#008932',
+    orange: '#C55300',
+    gray: '#6C6C70',
+};
+export const increasedContrastDark = {
+    tertiaryLabel: 'rgba(235, 235, 245, 0.54)',
+    blue: '#5CB8FF',
+    red: '#FF6165',
+    green: '#4AD968',
+    orange: '#FFA056',
+    gray: '#AEAEB2',
+};

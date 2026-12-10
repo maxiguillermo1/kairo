@@ -7,7 +7,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useReloadAfterPull } from '../hooks/useReloadAfterPull';
 import { AccessibilityInfo, Appearance, Platform, useColorScheme, useWindowDimensions, } from 'react-native';
 import { installAccessibilityObservers, getReduceMotionEnabled } from '../system/accessibility';
-import { glassDark, glassLight, systemDark, systemLight } from './systemPalettes';
+import { glassDark, glassLight, increasedContrastDark, increasedContrastLight, systemDark, systemLight } from './systemPalettes';
 import { createSemantic } from './createSemantic';
 import { getSettings, setAppearancePreference as persistAppearancePreference, setMoodGradeColorStyle as persistMoodGradeColorStyle, setHabitsEnabled as persistHabitsEnabled, setTodayGoalsEnabled as persistTodayGoalsEnabled, setTodayTodoEnabled as persistTodayTodoEnabled, bumpTodayExtensionStackOrder as persistBumpTodayExtensionStackOrder, } from '../storage/settings';
 import { ExtensionsPolicyProvider } from './ExtensionsPolicyContext';
@@ -19,11 +19,13 @@ const defaultA11y = {
     boldText: false,
     preferStrongSeparators: false,
 };
+/** Increase Contrast: stronger separators, and text colours that meet WCAG AA's 4.5:1 (audit row 73). */
 function enhanceSystemForA11y(base, isDark, a11y) {
     if (!a11y.preferStrongSeparators && !a11y.darkerSystemColors)
         return base;
     return {
         ...base,
+        ...(isDark ? increasedContrastDark : increasedContrastLight),
         separator: isDark ? 'rgba(99, 99, 102, 0.92)' : 'rgba(60, 60, 67, 0.45)',
         opaqueSeparator: isDark ? '#545456' : '#AEAEB2',
     };
