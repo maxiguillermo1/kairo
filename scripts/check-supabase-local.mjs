@@ -112,7 +112,7 @@ async function main() {
     check(new Set(progress.map(keyOf(['goal_id', 'date']))).size === 2400, 'seven-row pages cross goal ids with , . : ( ) " \\ and a space', `${progress.length} rows`);
     for (const [table, columns] of Object.entries(SINGLE_ROW_TABLES)) {
       const row = await selectUserRow(a.client, table, { userId: a.id, columns });
-      check(row !== null && columns in row, `pull reads the ${table} row`);
+      check(row !== null && columns.split(',').every((column) => column in row), `pull reads the ${table} row`, row ? Object.keys(row).join(',') : 'no row');
     }
 
     console.log('\nRow 43: the cloud keeps the newer change of a day');
