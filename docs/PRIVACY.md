@@ -1,6 +1,6 @@
 # Kairo Privacy Policy
 
-**Last updated:** 2026-12-07  
+**Last updated:** 2026-12-10  
 **Applies to:** Kairo mobile app (iOS / Android), version 0.6.x and later unless superseded.
 
 ## Summary
@@ -34,7 +34,7 @@ When cloud sync is enabled, synced data transits over TLS to Supabase. It is not
 
 ## Your choices
 
-- **Delete all data (local):** Settings → **Clear All Data** permanently removes local mood, habit, goal, and reminder data from this app’s storage (settings may remain until you clear app storage or reinstall).
+- **Delete all data:** Settings → **Clear All Data** permanently removes mood, habit, goal, and reminder data from this device. When you're signed in, it removes them from the cloud too, as its confirmation says; your account and settings stay (settings on the device may remain until you clear app storage or reinstall).
 - **Sign out:** Kairo first tries to upload pending changes and warns if any remain. It then clears this device; the cloud copy is preserved. Journal notes that weren't synced are deleted, so export first to keep them.
 - **Delete account:** Settings → Account → **Delete account** removes your Supabase auth user and all cloud rows (when cloud sync is configured).
 - **Uninstall:** Removing the app deletes local app storage subject to platform behavior.
