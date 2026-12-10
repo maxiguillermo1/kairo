@@ -303,6 +303,10 @@ export function createFakePostgrest() {
     const limits = { maxRows: SUPABASE_DEFAULT_MAX_ROWS };
     const failWriteOnce = new Set();
     const failReadOnce = new Set();
+    /** Phones whose access token the server has expired: their requests are turned away until they refresh (row 87). */
+    const loginExpired = new Set();
+    /** PostgREST's answer to an expired token. */
+    const turnedAway = (from) => loginExpired.has(from) && { code: 'PGRST303', details: null, hint: null, message: 'JWT expired' };
     const reads = {};
     /** Rows served so far, by table: what sync downloaded (gate 8). */
     const rowsServed = {};
@@ -322,6 +326,8 @@ export function createFakePostgrest() {
         if (hold)
             await hold;
         reads[table] = (reads[table] ?? 0) + 1;
+        if (turnedAway(from))
+            return { data: null, count: null, error: turnedAway(from) };
         if (failReadOnce.delete(table))
             return { data: null, count: null, error: new Error(`read of ${table} failed`) };
         const result = compute();
@@ -375,6 +381,8 @@ export function createFakePostgrest() {
         const filters = [];
         let returning = null;
         const run = () => {
+            if (turnedAway(from))
+                return { data: null, error: turnedAway(from) };
             const hit = (row) => filters.every((f) => f(row));
             const removed = rows(table).filter(hit);
             tables[table] = rows(table).filter((row) => !hit(row));
@@ -392,10 +400,18 @@ export function createFakePostgrest() {
         return query;
     }
 
-    const failed = (table) => failWriteOnce.delete(table) && { error: new Error(`write to ${table} failed`) };
+    const failed = (table, from = null) => (turnedAway(from) && { error: turnedAway(from) }) || (failWriteOnce.delete(table) && { error: new Error(`write to ${table} failed`) });
 
     /** A client whose requests name `from` (a device) to the gate. Every client shares the tables. */
     const clientFor = (from = null) => ({
+        auth: {
+            /** A new token from the refresh token, which the server takes again. */
+            refreshSession: async () => {
+                loginExpired.delete(from);
+                const session = { access_token: `renewed-${from}`, refresh_token: `refresh-${from}`, user: { id: 'user-1' } };
+                return { data: { session, user: session.user }, error: null };
+            },
+        },
         rpc: async (name) => {
             if (name === 'remove_journal_notes') {
                 const xid = nextXid++;
@@ -403,7 +419,7 @@ export function createFakePostgrest() {
                 try {
                     if (gate)
                         await gate({ op: 'rpc', table: name, from });
-                    const failure = failed('mood_entries');
+                    const failure = failed('mood_entries', from);
                     if (failure)
                         return failure;
                     const list = rows('mood_entries');
@@ -419,6 +435,8 @@ export function createFakePostgrest() {
             }
             if (gate)
                 await gate({ op: 'rpc', table: name, from });
+            if (turnedAway(from))
+                return { data: null, error: turnedAway(from) };
             if (name !== 'sync_watermark')
                 return { data: null, error: new Error(`fakePostgrest: no function ${name}`) };
             return { data: String(inProgress.size > 0 ? Math.min(...inProgress) : nextXid), error: null };
@@ -431,7 +449,7 @@ export function createFakePostgrest() {
                 try {
                     if (gate)
                         await gate({ op: 'upsert', table, from });
-                    const failure = failed(table);
+                    const failure = failed(table, from);
                     if (failure)
                         return failure;
                     const keys = onConflict.split(',');
@@ -468,7 +486,7 @@ export function createFakePostgrest() {
                 try {
                     if (gate)
                         await gate({ op: 'insert', table, from });
-                    const failure = failed(table);
+                    const failure = failed(table, from);
                     if (failure)
                         return failure;
                     rows(table).push(...newRows.map((r) => ({ ...r, changed_xid: xid })));
@@ -497,6 +515,7 @@ export function createFakePostgrest() {
         limits,
         failWriteOnce,
         failReadOnce,
+        loginExpired,
         /** Reads served so far, by table. */
         reads,
         rowsServed,
@@ -517,6 +536,7 @@ export function createFakePostgrest() {
             }
             failWriteOnce.clear();
             failReadOnce.clear();
+            loginExpired.clear();
             gate = null;
             writeObserver = null;
             nextXid = 1;

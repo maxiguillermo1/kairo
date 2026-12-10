@@ -28,6 +28,8 @@ jest.mock('../auth/authService', () => {
             const saved = mockSignedIn.has(phone) ? { user: { id: 'user-1' }, access_token: 't' } : null;
             return mockSessionReadGate ? mockSessionReadGate(saved, phone) : saved;
         }),
+        // Row 87: a new token from the refresh token, which the fake cloud then takes again.
+        refreshAuthSession: jest.fn(async () => (await mockCloud.clientFor(phone).auth.refreshSession()).data.session),
     };
 });
 jest.mock('../supabase/sessionStorage', () => {
@@ -1677,6 +1679,20 @@ describe('two phones, one account: a phone clock set wrong', () => {
             expect({ phone: phone.name, checked: (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId), tracked: (await phone.tracked.getTrackedHabitIds()).includes(habitId) })
                 .toEqual({ phone: phone.name, checked: true, tracked: true });
         }
+    });
+
+    // Row 87: the auth client judges a token's expiry by the phone's clock, so B, an hour behind, keeps
+    // sending a token the server has expired, and every sync failed until B's clock caught up.
+    it('a phone whose access token the server expired gets a new one and keeps syncing', async () => {
+        phones = createPhones();
+        await syncUntilQuiet(phones);
+        mockCloud.loginExpired.add('B');
+        await withClockOffset(BEHIND, () => save(phones.B, day, 'D', 'long day'));
+        await syncUntilQuiet(phones);
+        expect(mockCloud.loginExpired.has('B')).toBe(false);
+        const latest = { [day]: { mood: 'D', note: 'long day' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: latest, B: latest, cloud: latest });
     });
 
     // The same phone: its clock ran a day ahead for one change, then was set right. Its later change
@@ -3654,6 +3670,8 @@ const clockChange = fc.record({
         fc.record({ kind: fc.constant('reminderTime'), title: fc.constantFrom(...CLOCK_REMINDERS), minutes: fc.constantFrom(null, 540, 1200) }),
         fc.record({ kind: fc.constant('deleteReminder'), title: fc.constantFrom(...CLOCK_REMINDERS) }),
         fc.record({ kind: fc.constant('appearance'), mode: fc.constantFrom('light', 'dark', 'system') }),
+        // Row 87: the server expires the phone's access token, which its clock says is still good.
+        fc.record({ kind: fc.constant('tokenExpires') }),
     ),
 });
 
@@ -3707,6 +3725,8 @@ async function applyClockChange(phone, c) {
         await phone.reminders.deleteTaskForDate(DATES[0], (await reminder()).id);
     else if (c.kind === 'appearance')
         await phone.settings.setAppearancePreference(c.mode);
+    else if (c.kind === 'tokenExpires' && phone.name !== 'R')
+        mockCloud.loginExpired.add(phone.name);
     await settle();
 }
 

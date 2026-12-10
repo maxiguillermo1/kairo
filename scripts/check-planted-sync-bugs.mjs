@@ -783,7 +783,7 @@ const PLANTS = [
       file: "src/cloud/sync/syncEngine.js",
       from: "                if (!isLoginRejected(e))\n                    throw e;\n",
       to: "                throw e;\n",
-      tests: ["src/cloud/sync/syncEngine.test.js"], match: "turns the access token away" },
+      tests: ["src/cloud/sync/syncEngine.test.js", PROPERTIES], match: "turns the access token away|phone clock" },
     { id: "LG2", row: "87", what: "a token the server calls not valid gets no new one",
       file: "src/cloud/supabase/loginRejected.js",
       from: "const REJECTED = new Set(['PGRST301', 'PGRST303']);",
