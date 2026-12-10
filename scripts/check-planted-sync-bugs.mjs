@@ -629,7 +629,7 @@ const PLANTS = [
       file: "src/cloud/sync/testing/fakePostgrest.js",
       from: "    if (newFields < oldFields)\n",
       to: "    if (next.updated_at_ms < stored.updated_at_ms)\n",
-      tests: [PROPERTIES], match: "row 72|row 65|row 45" },
+      tests: [PROPERTIES], match: "length's time|row 72|row 65|row 45" },
     { id: "K5", row: "72", what: "a goal delete forgets the fields it removed",
       file: "src/data/storage/goalsStorage.js",
       from: "removedGoals: [{ id: goalId, at: Date.now(), goal: { ...goal, history: undefined } }]",

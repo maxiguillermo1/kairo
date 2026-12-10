@@ -559,6 +559,21 @@ describe('two phones, one account: a screen loaded before a sync', () => {
         for (const phone of [phones.A, phones.B])
             expect({ phone: phone.name, length: (await phone.goals.getGoalById(id)).durationDays }).toEqual({ phone: phone.name, length: 30 });
     });
+    // Row 72: the goal's fields come from the side whose fields changed last, not whose activity did, so
+    // the stored goal's fields time covers every part's time and a phone reading it keeps them all.
+    it("row 72: a log on a phone that missed the other phone's new length keeps that length's time", async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        const lengthAt = tick();
+        await phones.A.goals.setGoalLength(id, 30);
+        await settle();
+        await sync(phones.A);
+        await logOn(phones.B, id, '2026-03-02');
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, ...(await phone.goals.getGoalById(id)) }).toMatchObject({ phone: phone.name, durationDays: 30, lengthAt });
+    });
     it('row 72: a day logged after the other phone changed and deleted the goal brings it back with that change', async () => {
         phones = createPhones();
         const id = await newGoal(phones.A);
