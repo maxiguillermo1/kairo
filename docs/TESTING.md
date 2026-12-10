@@ -80,6 +80,10 @@ KAIRO_PROPERTY_SEED=458553859 KAIRO_PROPERTY_PATH="1550:3:2:4:10:13:14" npm test
 
 It failed at once with D11 in and passed with it out. A replay holds only while the property's generators stay the same.
 
+### Which planted bugs the properties catch alone (gate 1)
+
+`npm run check:planted-bugs` counts a plant only when a deterministic test catches it. `npm run measure:plant-properties` measures the properties on their own. It puts back each plant in the storage, model and sync layers, runs every two-phone property once at its usual size, and names the property that caught it. One run can miss what the next catches, so it reports and doesn't fail. CI runs it weekly in four shards (`plant-properties`), with each shard's count in the run summary. Compare a change to a property's commands or checks against the run before it.
+
 ### Mutation check of the merge modules (gate 1)
 
 `npm run check:mutants` (`scripts/check-merge-mutants.mjs`) checks that sync's rules are pinned by unit tests: pull's merges, the mood and goal models they read, a first sign-in's merge and push's rows. In a copy of the working tree in the temp folder, it flips each comparison, logical operator, `Math.min` or `Math.max`, boolean and negation in those modules, one at a time, and runs the module's unit tests. A flip no test notices is a rule nothing checks, unless the script lists it as equivalent with the reason no input can show it. It exits 1 on an unexplained survivor or a listed one that no longer exists. CI runs it on every push and PR, in its own job beside `quality`.

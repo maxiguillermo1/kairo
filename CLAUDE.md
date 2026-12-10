@@ -23,14 +23,15 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | All tests (pins `TZ` and `NODE_ENV`) | `npm test` |
 | One test file | `npm test -- src/lib/goals/goalMath.test.js` |
 | Storage stress suite | `npm run test:storage-stress` |
-| The two-phone sync properties at 3,000 cases each instead of 300 (gate 1; CI runs it weekly) | `npm run test:property-soak` |
+| The two-phone sync properties at 3,000 cases each instead of 300 (gate 1, about ten minutes; CI runs it weekly) | `npm run test:property-soak` |
 | Sync reads and row-level security against a local Supabase (CI starts it with `supabase start`) | `npm run test:supabase-local` |
 | Row-level security on every table and client-callable function, with planted holes it must catch (gate 4, about a minute; `DATABASE_URL` is the local `DB_URL`) | `npm run check:rls` |
 | Supabase's advisors (splinter) on every migration, failing on findings not reviewed in `scripts/advisor-exceptions.json`, with planted findings they must catch (gate 4; `DATABASE_URL` is the local `DB_URL`) | `npm run check:advisors` |
 | Database load from sync at 10,000 seeded accounts, with pgbench (gate 8, about five minutes; `docs/engineering/LOAD_TEST.md`) | `npm run load-test` |
 | iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
 | Agent docs still match the code | `npm run check:agent-docs` |
-| Each fixed sync bug, planted back, fails a test (gate 1, about 25 minutes; CI runs it weekly). Other test runs fail while a bug is planted | `npm run check:planted-bugs` |
+| Each fixed sync bug, planted back, fails a test (gate 1, about 20 minutes; CI runs it weekly). Other test runs fail while a bug is planted | `npm run check:planted-bugs` |
+| How many planted sync bugs the two-phone properties catch on their own, one run each (gate 1, a measurement, about a minute a plant; CI runs it weekly in four shards; `--shard k/n`) | `npm run measure:plant-properties` |
 | Every flip of a comparison or operator in sync's merges, models, first sign-in and push rows fails a unit test, unless `scripts/check-merge-mutants.mjs` lists it as equivalent with its reason (gate 1, a few minutes; CI runs it on every push in its own job) | `npm run check:mutants` |
 | Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |
 | Cold launch to Today, 3 runs, Release build in a booted Simulator (gate 3) | `npm run measure:launch` |

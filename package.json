@@ -36,6 +36,7 @@
     "check:secrets": "node scripts/check-secrets-not-committed.mjs",
     "check:agent-docs": "node scripts/check-agent-docs.mjs",
     "check:planted-bugs": "node scripts/check-planted-sync-bugs.mjs",
+    "measure:plant-properties": "node scripts/check-planted-sync-bugs.mjs --properties",
     "check:mutants": "node scripts/check-merge-mutants.mjs",
     "check:deps": "EXPO_OFFLINE=1 npx expo install --check",
     "measure:launch": "node scripts/release-measure/measure-launch.mjs",

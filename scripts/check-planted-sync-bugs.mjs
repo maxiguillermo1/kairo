@@ -13,7 +13,13 @@
  * table added to the set doesn't break them.
  *
  * Usage: node scripts/check-planted-sync-bugs.mjs [--list | --put-back] [id ...]   (npm run check:planted-bugs)
- * Each plant runs its tests at their default size. All of them take about 25 minutes.
+ * Each plant runs its tests at their default size. All of them take about 20 minutes.
+ *
+ * --properties [--shard k/n] [id ...] measures instead how many plants in the storage, model and sync
+ * layers the two-phone properties catch on their own, in one run of their usual size, and which
+ * property caught each (npm run measure:plant-properties). A property can miss on one seed and catch
+ * on the next, so this reports and doesn't fail on a miss. It exits 1 only when a plant no longer
+ * matches the code or the properties didn't run.
  *
  * While a plant is in, .planted-bug.json names it and holds the file's own text. Any other test run
  * fails at once (jest.setup.js), so nothing tests the bug by mistake. Ctrl-C stops after putting the
@@ -981,18 +987,22 @@ function randomizedTitles(file) {
     return randomized.get(file);
 }
 
-function runPlant(plant) {
+/**
+ * Puts `plant` in, runs the tests in `tests` whose names match `match`, and puts the file back.
+ * Returns the tests that failed, or what went wrong.
+ */
+function runPlanted(plant, tests, match) {
     const file = path.join(root, plant.file);
     const original = fs.readFileSync(file, 'utf8');
     const count = original.split(plant.from).length - 1;
     if (count !== 1)
-        return { ok: false, detail: `pattern found ${count} times in ${plant.file}` };
+        return { error: `pattern found ${count} times in ${plant.file}` };
     const out = path.join(os.tmpdir(), `planted-${plant.id}-${process.pid}.json`);
     fs.writeFileSync(MARK, JSON.stringify({ id: plant.id, file: plant.file, pid: process.pid, original }));
     fs.writeFileSync(file, original.replace(plant.from, plant.to));
     let run;
     try {
-        run = spawnSync(path.join(root, 'node_modules/.bin/jest'), ['--runTestsByPath', ...plant.tests, '-t', plant.match, '--json', '--outputFile', out], {
+        run = spawnSync(path.join(root, 'node_modules/.bin/jest'), ['--runTestsByPath', ...tests, '-t', match, '--json', '--outputFile', out], {
             cwd: root,
             encoding: 'utf8',
             env: { ...process.env, NODE_ENV: 'test', TZ: 'America/Los_Angeles', KAIRO_PLANT: plant.id },
@@ -1003,15 +1013,22 @@ function runPlant(plant) {
         fs.rmSync(MARK);
     }
     if (!fs.existsSync(out))
-        return { ok: false, detail: `jest wrote no results (exit ${run.status}): ${(run.error?.message ?? run.stderr).slice(0, 400)}` };
+        return { error: `jest wrote no results (exit ${run.status}): ${(run.error?.message ?? run.stderr).slice(0, 400)}` };
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));
     fs.rmSync(out, { force: true });
     const ran = result.numTotalTests - result.numPendingTests;
     if (ran === 0)
-        return { ok: false, detail: `no test matched "${plant.match}"` };
+        return { error: `no test matched "${match}"` };
     const failed = result.testResults.flatMap((suite) => suite.assertionResults
         .filter((test) => test.status === 'failed')
         .map((test) => ({ title: test.title, randomized: randomizedTitles(suite.name).has(test.title) })));
+    return { ran, failed };
+}
+
+function runPlant(plant) {
+    const { error, ran, failed } = runPlanted(plant, plant.tests, plant.match);
+    if (error)
+        return { ok: false, detail: error };
     if (failed.length === 0)
         return { ok: false, detail: `not caught by any of ${ran} tests` };
     const titles = failed.map((test) => `${test.title}${test.randomized ? ' (randomized)' : ''}`).join('; ');
@@ -1020,8 +1037,26 @@ function runPlant(plant) {
         : { ok: false, detail: `caught only by randomized properties, which can miss on another seed: ${titles}` };
 }
 
+/** The layers the two-phone properties drive: storage, models, sync and the fake cloud. */
+const SYNC_LAYERS = /^src\/(cloud\/sync|data\/(storage|sync|model))\//;
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Puts `plant` in and runs every two-phone property on it, at its usual size. */
+function runProperties(plant) {
+    const titles = [...randomizedTitles(path.join(root, PROPERTIES))];
+    const { error, ran, failed } = runPlanted(plant, [PROPERTIES], `(?:${titles.map(escapeRegex).join('|')})`);
+    if (error)
+        return { error };
+    if (ran !== titles.length)
+        return { error: `${ran} of the ${titles.length} properties ran` };
+    return { caughtBy: failed.map((test) => test.title) };
+}
+
 const where = (plant) => (plant.row.startsWith('gate') ? plant.row : `row ${plant.row}`);
 const args = process.argv.slice(2);
+const properties = args.includes('--properties');
+const shardArg = args.find((arg, i) => args[i - 1] === '--shard');
+const ids = args.filter((arg) => !arg.startsWith('--') && arg !== shardArg);
 if (args.includes('--list')) {
     for (const plant of PLANTS)
         console.log(`${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}`);
@@ -1030,28 +1065,52 @@ if (args.includes('--list')) {
 putBackLeftover();
 if (args.includes('--put-back'))
     process.exit(0);
-const unknown = args.filter((id) => !PLANTS.some((plant) => plant.id === id));
+const unknown = ids.filter((id) => !PLANTS.some((plant) => plant.id === id));
 if (unknown.length > 0) {
     console.error(`Unknown plants: ${unknown.join(', ')}. Run with --list.`);
     process.exit(1);
 }
-const chosen = args.length > 0 ? PLANTS.filter((plant) => args.includes(plant.id)) : PLANTS;
+const [shard, shards] = (shardArg ?? '1/1').split('/').map(Number);
+if (!(shards >= 1 && shard >= 1 && shard <= shards)) {
+    console.error(`--shard takes k/n with 1 <= k <= n, not ${shardArg}.`);
+    process.exit(1);
+}
+const named = ids.length > 0 ? PLANTS.filter((plant) => ids.includes(plant.id)) : PLANTS;
+const chosen = (properties ? named.filter((plant) => SYNC_LAYERS.test(plant.file)) : named).filter((plant, i) => i % shards === shard - 1);
 // With a listener, Ctrl-C no longer kills this process mid-plant: jest gets it and stops, the file
 // goes back, and the check ends at the next plant.
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'])
     process.on(signal, () => { stopping = true; });
 let missed = 0;
+let broken = 0;
 for (const plant of chosen) {
-    const { ok, detail } = runPlant(plant);
+    const outcome = properties ? runProperties(plant) : runPlant(plant);
     await new Promise((resolve) => setImmediate(resolve));
     if (stopping) {
         console.log(`\nStopped at ${plant.id}. Every planted file is back.`);
         process.exit(130);
     }
-    if (!ok)
+    if (properties) {
+        if (outcome.error)
+            broken += 1;
+        else if (outcome.caughtBy.length === 0)
+            missed += 1;
+        const label = outcome.error ? 'BROKEN' : outcome.caughtBy.length > 0 ? 'caught' : 'missed';
+        const detail = outcome.error ?? (outcome.caughtBy.length > 0 ? `by: ${outcome.caughtBy.join('; ')}` : 'by no property');
+        console.log(`${label}  ${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}\n        ${detail}`);
+        continue;
+    }
+    if (!outcome.ok)
         missed += 1;
-    console.log(`${ok ? 'caught' : 'MISSED'}  ${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}\n        ${detail}`);
+    console.log(`${outcome.ok ? 'caught' : 'MISSED'}  ${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}\n        ${outcome.detail}`);
 }
-console.log(`\n${chosen.length - missed} of ${chosen.length} planted bugs caught.`);
+const part = shards > 1 ? ` (shard ${shard} of ${shards})` : '';
+if (properties) {
+    console.log(`\n${chosen.length - missed - broken} of ${chosen.length} sync plants caught by the two-phone properties alone, one run each at their usual size${part}.`);
+    if (broken > 0)
+        console.log(`${broken} plants couldn't be measured.`);
+    process.exit(broken > 0 ? 1 : 0);
+}
+console.log(`\n${chosen.length - missed} of ${chosen.length} planted bugs caught${part}.`);
 process.exit(missed > 0 ? 1 : 0);

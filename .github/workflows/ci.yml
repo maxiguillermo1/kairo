@@ -10,6 +10,8 @@
 # for each (gate 1). It runs beside `quality` on every push and PR, so neither waits on the other.
 # `property-soak` runs the two-phone properties at ten times their size, weekly and on demand, to
 # reach interleavings a run of 300 cases rarely draws. A failure prints the seed that replays it.
+# `plant-properties` measures, in four shards, how many planted sync bugs the properties catch on
+# their own. It fails only when the measurement breaks; each shard's count is in the run summary.
 name: CI
 
 on:
@@ -191,3 +193,30 @@ jobs:
 
       - name: The two-phone properties at 3,000 cases each (gate 1)
         run: npm run test:property-soak
+
+  plant-properties:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Which planted sync bugs the two-phone properties catch alone (gate 1, a measurement)
+        run: |
+          npm run measure:plant-properties -- --shard ${{ matrix.shard }}/4 | tee plant-properties.txt
+          grep "caught by the two-phone properties alone" plant-properties.txt >> "$GITHUB_STEP_SUMMARY"
