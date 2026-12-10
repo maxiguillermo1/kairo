@@ -24,6 +24,80 @@ describe('tasksStorage foundation', () => {
         await tasks.replaceTaskDayShardForSync('2026-09-03', [{ ...added, id: 'restored', title: 'Pack for the trip' }]);
         expect(at()).toBeGreaterThan(generation);
     });
+    // Row 74: a reminder's parts each keep the time they last changed. A change that changes nothing
+    // writes nothing, and a reorder moves only the place of the reminders it moved.
+    it("each change moves only its part's time, and a change that changes nothing writes nothing", async () => {
+        const tasks = require('./tasksStorage');
+        let now = 1_000_000;
+        const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const day = '2026-09-04';
+            await tasks.addTaskForDate(day, 'First');
+            now += 1000;
+            await tasks.addTaskForDate(day, 'Second');
+            const [first, second] = await tasks.getTasksForDate(day);
+            now += 1000;
+            await tasks.setTaskDoneForDate(day, first.id, true);
+            now += 1000;
+            await tasks.setTaskReminderForDate(day, first.id, 540);
+            const generation = tasks.getTasksCacheGeneration();
+            now += 1000;
+            await tasks.setTaskDoneForDate(day, first.id, true);
+            await tasks.setTaskReminderForDate(day, first.id, 540);
+            expect(tasks.getTasksCacheGeneration()).toBe(generation);
+            now += 1000;
+            await tasks.setTaskDoneForDate(day, first.id, false);
+            now += 1000;
+            await tasks.reorderOpenTasksForDate(day, [second.id, first.id]);
+            const byId = Object.fromEntries((await tasks.getTasksForDate(day)).map((i) => [i.id, i]));
+            expect(byId[first.id]).toMatchObject({ done: false, doneAt: 1_005_000, reminderMinutes: 540, remindAt: 1_003_000, sortIndex: 1, orderAt: 1_006_000 });
+            expect(byId[second.id]).toMatchObject({ sortIndex: 0, orderAt: 1_006_000 });
+            expect(byId[second.id]).not.toHaveProperty('doneAt');
+        }
+        finally {
+            at.mockRestore();
+        }
+    });
+    // Row 74: the part times live in the day's record, so a phone that restarts still knows when each
+    // part changed. Without them its next change would upload every part as set when the reminder was
+    // made, and an older change from the other phone would win.
+    it('a restart keeps when each part of a reminder last changed', async () => {
+        const bridge = require('../sync/syncBridge');
+        const notified = jest.spyOn(bridge, 'notifyReminderChanges');
+        const tasks = require('./tasksStorage');
+        let now = 2_000_000;
+        const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const day = '2026-09-06';
+            const [made] = await tasks.addTaskForDate(day, 'Call the bank');
+            now += 1000;
+            await tasks.setTaskDoneForDate(day, made.id, true);
+            tasks.resetTasksStorageSessionStateForTests();
+            now += 1000;
+            await tasks.setTaskReminderForDate(day, made.id, 540);
+            expect(notified.mock.calls.at(-1)[0]).toEqual([expect.objectContaining({ itemId: made.id, item: expect.objectContaining({ done: true, doneAt: 2_001_000, reminderMinutes: 540, remindAt: 2_002_000 }) })]);
+        }
+        finally {
+            at.mockRestore();
+            notified.mockRestore();
+        }
+    });
+    // Row 74: a delete carries the reminder it removed, so a later change from another phone brings it
+    // back with its newest parts.
+    it('a delete hands sync the reminder it removed', async () => {
+        const bridge = require('../sync/syncBridge');
+        const notified = jest.spyOn(bridge, 'notifyReminderChanges');
+        const tasks = require('./tasksStorage');
+        try {
+            const [made] = await tasks.addTaskForDate('2026-09-05', 'Call the bank');
+            await tasks.setTaskDoneForDate('2026-09-05', made.id, true);
+            await tasks.deleteTaskForDate('2026-09-05', made.id);
+            expect(notified.mock.calls.at(-1)[0]).toEqual([expect.objectContaining({ itemId: made.id, deleted: true, item: expect.objectContaining({ id: made.id, done: true, doneAt: expect.any(Number) }) })]);
+        }
+        finally {
+            notified.mockRestore();
+        }
+    });
     it('migrates legacy day todos once and preserves day API behavior', async () => {
         const mod = require('@react-native-async-storage/async-storage');
         const AsyncStorage = mod?.default ?? mod;

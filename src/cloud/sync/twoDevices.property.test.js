@@ -533,6 +533,85 @@ describe('two phones, one account: a screen loaded before a sync', () => {
 });
 
 describe('two phones, one account: a reminder changed on both', () => {
+    // Row 74: a reminder synced as one item with one time, so a change to one part of it on a phone that
+    // missed the other phone's change to another part sent its older copy of that part. A reorder
+    // rewrites every open reminder of the day, so it undid any of them marked done on the other phone.
+    const twoReminders = async (day) => {
+        tick();
+        await phones.A.reminders.addTaskForDate(day, 'First');
+        tick();
+        await phones.A.reminders.addTaskForDate(day, 'Second');
+        await settle();
+        await syncUntilQuiet(phones);
+        const items = await phones.A.reminders.getTasksForDate(day);
+        return [items.find((i) => i.title === 'First'), items.find((i) => i.title === 'Second')];
+    };
+    const shown = async (phone, day, id) => (await phone.reminders.getTasksForDate(day)).find((i) => i.id === id);
+    it('row 74: a reminder marked done on one phone stays done when the other phone reorders the day', async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        const [first, second] = await twoReminders(day);
+        tick();
+        await phones.A.reminders.setTaskDoneForDate(day, first.id, true);
+        await settle();
+        await sync(phones.A);
+        // B hasn't pulled: it drags Second above First, which B still shows open.
+        tick();
+        await phones.B.reminders.reorderOpenTasksForDate(day, [second.id, first.id]);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await shown(phone, day, first.id)).toMatchObject({ done: true });
+    });
+    it("row 74: a reorder on a phone that missed the other phone's delete doesn't bring the reminder back", async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        const [first, second] = await twoReminders(day);
+        tick();
+        await phones.A.reminders.deleteTaskForDate(day, first.id);
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.reminders.reorderOpenTasksForDate(day, [second.id, first.id]);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect((await phone.reminders.getTasksForDate(day)).map((i) => i.id)).toEqual([second.id]);
+    });
+    it('row 74: a time set after the other phone marked a reminder done and deleted it brings it back done', async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        const [first] = await twoReminders(day);
+        tick();
+        await phones.A.reminders.setTaskDoneForDate(day, first.id, true);
+        await settle();
+        tick();
+        await phones.A.reminders.deleteTaskForDate(day, first.id);
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.reminders.setTaskReminderForDate(day, first.id, 540);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await shown(phone, day, first.id)).toMatchObject({ done: true, reminderMinutes: 540 });
+    });
+    it("row 74: a reminder's time set on one phone stays when the other phone marks it done", async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        const [first] = await twoReminders(day);
+        tick();
+        await phones.A.reminders.setTaskReminderForDate(day, first.id, 540);
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.reminders.setTaskDoneForDate(day, first.id, true);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await shown(phone, day, first.id)).toMatchObject({ done: true, reminderMinutes: 540 });
+    });
+
     // Row 46: A's older change to a reminder reaches the cloud after B synced a later one. The
     // keep-newer rule must leave B's row, and A's next pull must bring B's change.
     // Row 45: the keep-newer rule orders two phones' changes to the same goal.
@@ -1721,27 +1800,43 @@ const reminderCommand = fc.oneof(
     fc.record({ type: fc.constant('sync'), device }),
     fc.record({ type: fc.constant('addWhileSyncing'), device, date }),
     fc.record({ type: fc.constant('syncBoth') }),
+    fc.record({ type: fc.constant('setTime'), device, date, k: fc.nat(3), minutes: fc.constantFrom(null, 540, 1200) }),
+    fc.record({ type: fc.constant('reorder'), device, date }),
 );
 
 const reminderView = async (phone) => {
     const out = {};
     for (const day of DATES) {
-        const items = (await phone.reminders.getTasksForDate(day)).map((item) => `${item.id} ${item.done ? 'done' : 'open'}`).sort();
+        const items = (await phone.reminders.getTasksForDate(day)).map((item) => `${item.id} ${item.done ? 'done' : 'open'} ${item.reminderMinutes ?? '-'}`).sort();
         if (items.length > 0)
             out[day] = items;
     }
     return out;
 };
 
-/** Each reminder as its last change left it: present unless deleted last, done as last marked. */
+/**
+ * Each reminder as its changes left it (rows 46 and 74): done as last marked, with the time last set,
+ * present unless a delete came after its last such change. A reorder changes only the order, which
+ * this view leaves out, and doesn't bring a deleted reminder back.
+ */
 function expectedReminders(events) {
-    const last = new Map();
-    for (const e of events)
-        last.set(e.id, e);
+    const byId = new Map();
+    for (const e of events) {
+        const r = byId.get(e.id) ?? { date: e.date, live: false, done: false, minutes: null };
+        if (e.type === 'add')
+            Object.assign(r, { live: true, done: false, minutes: null });
+        else if (e.type === 'toggleDone')
+            Object.assign(r, { live: true, done: e.done });
+        else if (e.type === 'setTime')
+            Object.assign(r, { live: true, minutes: e.minutes });
+        else if (e.type === 'deleteReminder')
+            r.live = false;
+        byId.set(e.id, r);
+    }
     const out = {};
-    for (const e of last.values()) {
-        if (e.type !== 'deleteReminder')
-            (out[e.date] ??= []).push(`${e.id} ${e.done ? 'done' : 'open'}`);
+    for (const [id, r] of byId) {
+        if (r.live)
+            (out[r.date] ??= []).push(`${id} ${r.done ? 'done' : 'open'} ${r.minutes ?? '-'}`);
     }
     for (const items of Object.values(out))
         items.sort();
@@ -1786,8 +1881,22 @@ async function runReminderCommands(commands, s) {
             const items = await phone.reminders.getTasksForDate(c.date);
             if (items.length === 0)
                 continue;
+            if (c.type === 'reorder') {
+                // Row 74: the person drags the open reminders into the reverse order.
+                const open = items.filter((i) => !i.done);
+                if (open.length > 1)
+                    await phone.reminders.reorderOpenTasksForDate(c.date, open.map((i) => i.id).reverse());
+                await settle();
+                continue;
+            }
             const item = items[c.k % items.length];
-            if (c.type === 'toggleDone') {
+            if (c.type === 'setTime') {
+                if (item.reminderMinutes !== c.minutes) {
+                    await phone.reminders.setTaskReminderForDate(c.date, item.id, c.minutes);
+                    events.push({ type: 'setTime', id: item.id, date: c.date, minutes: c.minutes, at });
+                }
+            }
+            else if (c.type === 'toggleDone') {
                 await phone.reminders.setTaskDoneForDate(c.date, item.id, !item.done);
                 events.push({ type: 'toggleDone', id: item.id, date: c.date, done: !item.done, at });
             }
@@ -2023,7 +2132,7 @@ describe('two phones, one account: first sign-in', () => {
         await phones.A.signIn();
         await settle();
         expect({ checkOffs: await phoneCheckOffs(phones.A), reminders: await reminderView(phones.A) })
-            .toEqual({ checkOffs: [checkOff(day, habitId)], reminders: { [day]: [`${item.id} open`] } });
+            .toEqual({ checkOffs: [checkOff(day, habitId)], reminders: { [day]: [`${item.id} open -`] } });
     });
 
     // Gate 8: a pull reads only rows changed at or after the last pull's watermark, the oldest write

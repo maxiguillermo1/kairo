@@ -64,8 +64,41 @@ function mergeGoalRow(stored, incoming) {
         keepStored(GOAL_FIELDS);
     return [...GOAL_DAY, ...GOAL_FIELDS].every((column) => sameValue(next[column], stored[column])) ? null : next;
 }
-/** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. Mood and goal rows keep each part instead (`mergeMoodRow`, `mergeGoalRow`). */
-export const KEEP_NEWER_TABLES = new Set(['habit_selections', 'goal_progress', 'reminder_items', 'setting_items']);
+const REMINDER_PARTS = [['done', 'doneAt'], ['reminderMinutes', 'remindAt'], ['sortIndex', 'orderAt']];
+/** A part's time inside a reminder item; without one, the reminder's creation (row 74). */
+function reminderPartTime(item, at) {
+    const t = Number(item?.[at]);
+    return Number.isFinite(t) && t > 0 ? t : Number(item?.createdAt) || 0;
+}
+/**
+ * `keep_newer_reminder_parts()` (`supabase/migrations/20261210030000_reminder_parts_time.sql`, row 74):
+ * whether the reminder exists keeps its newer value by `updated_at_ms`, the item's other fields come
+ * from that newer side, and each part of the item keeps its newer value by its own time. Equal times
+ * keep the incoming part, and a write that changes nothing is skipped.
+ */
+function mergeReminderRow(stored, incoming) {
+    const next = { ...stored, ...incoming };
+    const oldItem = stored.item_json ?? {};
+    const newItem = incoming.item_json ?? {};
+    const incomingOlder = next.updated_at_ms < stored.updated_at_ms;
+    if (incomingOlder) {
+        next.updated_at_ms = stored.updated_at_ms;
+        next.deleted_at = stored.deleted_at;
+    }
+    const item = incomingOlder ? { ...newItem, ...oldItem } : { ...oldItem, ...newItem };
+    // Each part takes the newer side's value and time, whichever side the other fields came from.
+    for (const [key, at] of REMINDER_PARTS) {
+        const source = key in oldItem && (!(key in newItem) || reminderPartTime(newItem, at) < reminderPartTime(oldItem, at)) ? oldItem : key in newItem ? newItem : null;
+        if (source) {
+            item[key] = source[key];
+            item[at] = source[at] ?? null;
+        }
+    }
+    next.item_json = item;
+    return ['updated_at_ms', 'deleted_at', 'date', 'item_json'].every((column) => sameValue(next[column], stored[column])) ? null : next;
+}
+/** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. Mood, goal and reminder rows keep each part instead (`mergeMoodRow`, `mergeGoalRow`, `mergeReminderRow`). */
+export const KEEP_NEWER_TABLES = new Set(['habit_selections', 'goal_progress', 'setting_items']);
 
 /** PostgREST sends filter values as text, and Postgres compares them as the column's type. */
 function compare(rowValue, value) {
@@ -346,8 +379,9 @@ export function createFakePostgrest() {
                     for (const row of Array.isArray(input) ? input : [input]) {
                         const list = rows(table);
                         const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
-                        if (i >= 0 && (table === 'mood_entries' || table === 'goals')) {
-                            const merged = (table === 'goals' ? mergeGoalRow : mergeMoodRow)(list[i], row);
+                        const partsRule = { mood_entries: mergeMoodRow, goals: mergeGoalRow, reminder_items: mergeReminderRow }[table];
+                        if (i >= 0 && partsRule) {
+                            const merged = partsRule(list[i], row);
                             if (merged)
                                 list[i] = { ...merged, changed_xid: xid };
                             continue;

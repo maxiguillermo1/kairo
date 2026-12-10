@@ -172,8 +172,13 @@ interface DayTodoItem {
    * In-app display/overdue styling only — does **not** schedule OS notifications.
    */
   reminderMinutes: number | null
+  doneAt?: number     // unix ms `done` last changed (audit row 74)
+  remindAt?: number   // unix ms `reminderMinutes` last changed
+  orderAt?: number    // unix ms `sortIndex` last changed
 }
 ```
+
+Each part keeps the time it last changed, so two phones can change different parts of one reminder and keep both (audit row 74, `docs/engineering/SYNC_DESIGN.md` §23). A part without a time reads as set at `createdAt` (`reminderPartTime` in `src/lib/todos/reminderParts.js`). A change that changes nothing writes nothing. The times live in the shard's items, so the shard format keeps its shape.
 
 ### `Task`
 

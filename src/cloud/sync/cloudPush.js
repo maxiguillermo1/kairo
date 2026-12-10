@@ -6,6 +6,7 @@ import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
 import { moodTimeOf, noteTimeOf } from '../../data/model/entry';
 import { goalFieldsTimeOf } from '../../data/model/goal';
+import { reminderLiveAt } from '../../lib/todos/reminderParts';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 function check({ error }) {
@@ -108,14 +109,19 @@ async function pushHabitChanges(userId, ops) {
         deleted_at: op.checked ? null : new Date(op.at).toISOString(),
     })));
 }
-/** Row 46: each queued reminder change is a row with its own time; a deleted reminder is a tombstone. */
+/**
+ * Each queued reminder change is a row, and a deleted reminder is a tombstone (row 46). A reminder's parts
+ * carry their own times inside the item, and the database keeps the newer of each (row 74). The row's time
+ * is when the reminder last changed in a way that keeps it, not a reorder, so a reorder can't bring back a
+ * reminder another phone deleted. A tombstone carries the reminder it removed.
+ */
 async function pushReminderChanges(userId, ops) {
     return upsertOps('reminder_items', 'user_id,id', ops, (part) => part.map((op) => ({
         user_id: userId,
         id: op.itemId,
         date: op.date,
-        item_json: op.deleted ? { id: op.itemId } : op.item,
-        updated_at_ms: op.at,
+        item_json: op.deleted ? { ...(op.item ?? {}), id: op.itemId } : op.item,
+        updated_at_ms: op.deleted ? op.at : reminderLiveAt(op.item),
         deleted_at: op.deleted ? new Date(op.at).toISOString() : null,
     })));
 }

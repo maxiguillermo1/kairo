@@ -149,6 +149,28 @@ async function main() {
     const staleUndelete = await b.client.from('reminder_items').upsert(reminderRow('Pay rent today', 2500, false), { onConflict: 'user_id,id' });
     check(!staleUndelete.error && (await reminderState())?.deleted_at !== null, "an older phone's copy doesn't bring back a reminder deleted later", staleUndelete.error?.message);
 
+    console.log("\nRow 74: a reminder's parts keep their own times");
+    const rem74 = (item, at, deleted = false) => ({ user_id: b.id, id: 'reminder-row-74', date: '2031-02-02', item_json: { id: 'reminder-row-74', title: 'Water plants', createdAt: 1000, ...item }, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });
+    const rem74State = async () => {
+      const row = (await b.client.from('reminder_items').select('item_json,updated_at_ms,deleted_at').eq('user_id', b.id).eq('id', 'reminder-row-74').maybeSingle()).data;
+      const it = row?.item_json ?? {};
+      return row && `${it.done ? 'done' : 'open'} time=${it.reminderMinutes ?? '-'} order=${it.sortIndex} day@${Number(row.updated_at_ms)}${row.deleted_at ? ' deleted' : ''}`;
+    };
+    const expectReminder = async (result, expected, message) => {
+      const state = await rem74State();
+      check(!result.error && state === expected, message, result.error?.message ?? state);
+    };
+    const remUpsert = (row) => b.client.from('reminder_items').upsert(row, { onConflict: 'user_id,id' });
+    await remUpsert(rem74({ done: false, sortIndex: 0, reminderMinutes: null }, 1000));
+    await remUpsert(rem74({ done: true, doneAt: 2000, sortIndex: 0, reminderMinutes: null }, 2000));
+    await expectReminder(await remUpsert(rem74({ done: false, sortIndex: 1, orderAt: 3000, reminderMinutes: null }, 1000)), 'done time=- order=1 day@2000',
+      "a reorder from a phone that missed the newer done keeps the done and takes the order");
+    await remUpsert(rem74({ done: true, doneAt: 2000, sortIndex: 1, orderAt: 3000, reminderMinutes: null }, 3500, true));
+    await expectReminder(await remUpsert(rem74({ done: false, sortIndex: 0, orderAt: 4000, reminderMinutes: null }, 1000)), 'done time=- order=0 day@3500 deleted',
+      "a reorder from a phone that missed the delete doesn't bring the reminder back");
+    await expectReminder(await remUpsert(rem74({ done: false, sortIndex: 0, reminderMinutes: 540, remindAt: 5000 }, 5000)), 'done time=540 order=0 day@5000',
+      'a later time brings it back, with the newest done');
+
     console.log('\nRow 45: goals keep the newer change, and a deleted goal stays deleted');
     // As the app sends them: a change to the goal moves its fields' time, and a tombstone carries none.
     const goalRow = (title, at, deleted) => ({ user_id: b.id, id: 'goal-row-45', payload_json: { id: 'goal-row-45', title }, fields_at_ms: deleted ? 0 : at, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });

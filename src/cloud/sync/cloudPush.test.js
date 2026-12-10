@@ -165,6 +165,20 @@ describe('pushOutboxToCloud', () => {
         expect(sent['2026-05-02']).toMatchObject({ mood: 'C', mood_at_ms: 6, created_at_ms: 2, updated_at_ms: 8, deleted_at: new Date(8).toISOString() });
         expect(sent['2026-05-03']).toMatchObject({ mood_at_ms: 0, updated_at_ms: 7, deleted_at: new Date(7).toISOString() });
     });
+    // Row 74: a reminder's row carries when it last changed in a way that keeps it, not a reorder, and
+    // its parts' times inside the item. A delete carries the reminder it removed.
+    it("a reminder uploads its parts' times, a reorder doesn't move the row's time, and a delete carries the reminder", async () => {
+        const reordered = { id: 'r1', title: 'Call', done: true, doneAt: 20, createdAt: 10, sortIndex: 1, orderAt: 50, reminderMinutes: null };
+        const removed = { id: 'r2', title: 'Pay', done: false, createdAt: 10, sortIndex: 0, reminderMinutes: 540, remindAt: 30 };
+        await enqueueSyncOperationsBatch([
+            { kind: 'reminder_change', itemId: 'r1', date: '2026-05-01', item: reordered, deleted: false, at: 50 },
+            { kind: 'reminder_change', itemId: 'r2', date: '2026-05-01', item: removed, deleted: true, at: 60 },
+        ]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        const rows = Object.fromEntries(mockUpsert.mock.calls.flatMap(([rows]) => rows).filter((row) => row.item_json).map((row) => [row.id, row]));
+        expect(rows.r1).toMatchObject({ item_json: reordered, updated_at_ms: 20, deleted_at: null });
+        expect(rows.r2).toMatchObject({ item_json: removed, updated_at_ms: 60, deleted_at: new Date(60).toISOString() });
+    });
     // Decision 20: a note uploads with its own time while note sync is on. While it is off, note text
     // stays on the phone, but an empty note, which has none, still goes.
     describe('journal notes', () => {

@@ -8,6 +8,7 @@ import { logger } from '../../lib/security/logger';
 import { isValidISODateKey } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { forgetQueuedChangeTimes, notifyReminderChanges, notifyTasksRecordChanged, queuedChangeTimes } from '../sync/syncBridge';
+import { REMINDER_PARTS } from '../../lib/todos/reminderParts';
 import { storage } from './asyncStorage';
 import { createDayTask, dayTodoItemToTask, nextRecurrenceDate, taskReminderForDay, taskToDayTodoItem } from '../../lib/todos/taskModel';
 const STORAGE_KEY = 'kairo.tasks';
@@ -77,7 +78,7 @@ function normalizeDayShardItem(raw, fallbackSort) {
     const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : Date.now();
     const sortIndex = typeof o.sortIndex === 'number' && Number.isFinite(o.sortIndex) ? Math.floor(o.sortIndex) : fallbackSort;
     const rm = typeof o.reminderMinutes === 'number' && Number.isFinite(o.reminderMinutes) ? Math.round(o.reminderMinutes) : null;
-    return {
+    const item = {
         id,
         title,
         done: o.done === true,
@@ -85,6 +86,12 @@ function normalizeDayShardItem(raw, fallbackSort) {
         sortIndex,
         reminderMinutes: rm != null && rm >= 0 && rm < 24 * 60 ? rm : null,
     };
+    // Row 74: each part keeps the time it last changed; one without a time reads as set at creation.
+    for (const part of REMINDER_PARTS) {
+        if (Number.isFinite(o[part.at]) && o[part.at] > 0)
+            item[part.at] = o[part.at];
+    }
+    return item;
 }
 function parseDayShard(json) {
     if (!json)
@@ -134,17 +141,21 @@ async function persistDayShardData(date, items) {
     // A day's reminders changed, here or by a sync: screens that compare the generation reload (row 67).
     cacheGeneration += 1;
 }
-/** The reminders a write added, changed or deleted, each `{ itemId, date, item, deleted, at }`. */
+/**
+ * The reminders a write added, changed or deleted, each `{ itemId, date, item, deleted, at }`. A delete
+ * carries the reminder it removed, with its parts' times, so a later change from another phone that
+ * brings it back brings it with its newest parts (row 74).
+ */
 function reminderChanges(date, before, after, at) {
-    const old = new Map((before ?? []).map((item) => [item.id, JSON.stringify(item)]));
+    const old = new Map((before ?? []).map((item) => [item.id, item]));
     const changes = [];
     for (const item of after ?? []) {
-        if (old.get(item.id) !== JSON.stringify(item))
+        if (JSON.stringify(old.get(item.id)) !== JSON.stringify(item))
             changes.push({ itemId: item.id, date, item: cloneDayItem(item), deleted: false, at });
         old.delete(item.id);
     }
-    for (const itemId of old.keys())
-        changes.push({ itemId, date, item: null, deleted: true, at });
+    for (const [itemId, item] of old)
+        changes.push({ itemId, date, item: cloneDayItem(item), deleted: true, at });
     return changes;
 }
 async function persistDayShard(date, items) {
@@ -742,11 +753,13 @@ export async function setTaskDoneForDate(date, id, done) {
         const current = await getDayShardItems(date);
         let changed = false;
         const now = Date.now();
+        // Row 74: marking a reminder as it already is writes nothing, as a save that changes nothing
+        // (row 64), and a change moves only this part's time.
         const next = current.map((item) => {
-            if (item.id !== id)
+            if (item.id !== id || item.done === done)
                 return item;
             changed = true;
-            return { ...item, done, createdAt: item.createdAt || now };
+            return { ...item, done, doneAt: now, createdAt: item.createdAt || now };
         });
         if (changed)
             await persistDayShard(date, next);
@@ -760,11 +773,12 @@ export async function setTaskReminderForDate(date, id, minutes) {
         const current = await getDayShardItems(date);
         let changed = false;
         const reminder = taskReminderForDay(date, minutes)[0]?.minutesFromMidnight ?? null;
+        const now = Date.now();
         const next = current.map((item) => {
-            if (item.id !== id)
+            if (item.id !== id || item.reminderMinutes === reminder)
                 return item;
             changed = true;
-            return { ...item, reminderMinutes: reminder };
+            return { ...item, reminderMinutes: reminder, remindAt: now };
         });
         if (changed)
             await persistDayShard(date, next);
@@ -812,10 +826,14 @@ export async function reorderOpenTasksForDate(date, openIdsInOrder) {
             }
             seen.add(id);
         }
+        // Row 74: only reminders whose place changed take the reorder's time for their place.
+        const now = Date.now();
         openIdsInOrder.forEach((id, idx) => {
             const item = current.find((x) => x.id === id);
-            if (item)
+            if (item && item.sortIndex !== idx) {
                 item.sortIndex = idx;
+                item.orderAt = now;
+            }
         });
         await persistDayShard(date, current);
         return sortDayItems(current).map(cloneDayItem);
