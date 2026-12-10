@@ -94,7 +94,7 @@ Entry config: `expo/AppEntry.js` → `App.js` (see `package.json` `"main"`).
 
 **Write path:** Screen → `src/storage` repository → validate at data boundary → serialize write lock → SQLite/AsyncStorage → update session cache → optional cloud outbox.
 
-**Read path:** Screen focus → deferred `InteractionManager` read → repository → cache or storage → snapshot to UI state.
+**Read path:** Screen focus → read deferred with `afterCurrentWork` (`src/utils`) → repository → cache or storage → snapshot to UI state.
 
 **Read models:** `dailyActivityRepository`, `insightsRepository`, calendar snapshots compose multiple stores without persisting a parallel copy.
 
@@ -229,9 +229,9 @@ Canonical long-form decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Known limitations
 
 - Pre-1.0 product line — storage and UX still refining toward v1.0.
-- Web is preview-only; native iOS/Android are primary targets.
-- Some AsyncStorage blobs remain (habits, goals) — SQLite migration ongoing.
-- Cloud sync requires user-configured Supabase project (not hosted by Kairo).
+- Kairo doesn't run on the web today; decision 13 keeps web out of 1.0 (`docs/DECISIONS.md`).
+- Reminders and settings still live in AsyncStorage; moods, habits and goals are in SQLite when it is available.
+- Cloud sync runs only in builds that carry `EXPO_PUBLIC_SUPABASE_*`. Those values live in EAS, not the repo.
 
 ---
 

@@ -16,7 +16,7 @@
 | **Domain** | Local-first mental wellness (mood + journal) |
 | **Status** | Pre-1.0 (v0.6.0) — refining foundations |
 | **License** | MIT |
-| **Platforms** | iOS, Android (primary); web preview optional |
+| **Platforms** | iOS, Android; no web today (`docs/DECISIONS.md` § 13) |
 | **Bundle ID** | `com.maxiguillermo.kairo` |
 | **Deep link scheme** | `kairo://` |
 
