@@ -7,6 +7,7 @@
  * row: the latest `createdAt` wins when merging duplicates.
  */
 import { formatDateToISO, getToday } from '../utils/date';
+import { wallClockMs } from '../utils/wallClock';
 function clamp01(n) {
     if (!Number.isFinite(n))
         return 0;
@@ -149,7 +150,7 @@ export function buildGoalInsight(goal, today = getToday()) {
         id: `${goal.id}:insight:${today}`,
         tone: 'encouraging',
         message,
-        createdAt: Date.now(),
+        createdAt: wallClockMs(),
     };
 }
 export function computeGoalProgress(goal, today = getToday()) {
@@ -168,7 +169,7 @@ export function computeGoalProgress(goal, today = getToday()) {
             id: `${goal.id}:insight:${today}`,
             tone: 'encouraging',
             message: insightMessage(goal, streak, rounded),
-            createdAt: Date.now(),
+            createdAt: wallClockMs(),
         },
     };
 }

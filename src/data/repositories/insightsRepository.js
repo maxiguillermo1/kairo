@@ -17,6 +17,7 @@ import { ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { insightsReflectionStateStorage } from '../storage/insightsReflectionStateStorage';
 import { getDayActivityRange } from './dailyActivityRepository';
 import { goalsRepository } from './goalsRepository';
+import { wallClockMs } from '../../lib/utils/wallClock';
 function zeroMetrics() {
     return {
         daysInPeriod: 0,
@@ -40,7 +41,7 @@ export const insightsRepository = {
             const period = { kind: 'week', start: weekStart, end: weekStart };
             return {
                 period,
-                composedAt: Date.now(),
+                composedAt: wallClockMs(),
                 metrics: zeroMetrics(),
                 priorMetrics: null,
                 insights: [],
@@ -62,7 +63,7 @@ export const insightsRepository = {
         const merged = mergeRawInsights(rawEngine, journey ? [journey] : []);
         const qualified = qualifyInsights(merged, { period, metrics, priorMetrics });
         const insights = await applyTimingIfNeeded(qualified, options);
-        return { period, composedAt: Date.now(), metrics, priorMetrics, insights };
+        return { period, composedAt: wallClockMs(), metrics, priorMetrics, insights };
     },
     /**
      * Monthly reflection for the calendar month containing `anyDayInMonth` (local `YYYY-MM-DD`).
@@ -73,7 +74,7 @@ export const insightsRepository = {
             const period = { kind: 'month', start: anyDayInMonth, end: anyDayInMonth };
             return {
                 period,
-                composedAt: Date.now(),
+                composedAt: wallClockMs(),
                 metrics: zeroMetrics(),
                 priorMetrics: null,
                 insights: [],
@@ -90,7 +91,7 @@ export const insightsRepository = {
         const merged = mergeRawInsights(rawEngine, journey ? [journey] : []);
         const qualified = qualifyInsights(merged, { period, metrics, priorMetrics: null });
         const insights = await applyTimingIfNeeded(qualified, options);
-        return { period, composedAt: Date.now(), metrics, priorMetrics: null, insights };
+        return { period, composedAt: wallClockMs(), metrics, priorMetrics: null, insights };
     },
     /**
      * Call when the user actually **saw** these topics (e.g. after rendering an insights strip).
@@ -104,7 +105,7 @@ async function applyTimingIfNeeded(qualified, options) {
     const apply = options?.applyTimingPolicy !== false;
     if (!apply)
         return qualified;
-    const nowMs = typeof options?.nowMs === 'number' && Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+    const nowMs = typeof options?.nowMs === 'number' && Number.isFinite(options.nowMs) ? options.nowMs : wallClockMs();
     const state = await insightsReflectionStateStorage.getTimingState();
     return filterInsightsByCooldowns(qualified, state, nowMs);
 }

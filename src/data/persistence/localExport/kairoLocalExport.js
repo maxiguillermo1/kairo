@@ -6,6 +6,7 @@
  */
 import { logger } from '../../../lib/security/logger';
 import { KAIRO_PRIMARY_SNAPSHOT_KEYS } from '../knownStorageKeys';
+import { wallClockMs } from '../../../lib/utils/wallClock';
 export const KAIRO_LOCAL_EXPORT_KIND = 'kairo.localExport.v1';
 /** Pre-rename export envelope (import-only). */
 export const LEGACY_MOODLY_LOCAL_EXPORT_KIND = 'moodly.localExport.v1';
@@ -61,7 +62,7 @@ export async function buildKairoLocalExportV1(store, options) {
     return {
         kind: KAIRO_LOCAL_EXPORT_KIND,
         formatRevision: KAIRO_LOCAL_EXPORT_FORMAT_REVISION,
-        exportedAtMs: Date.now(),
+        exportedAtMs: wallClockMs(),
         schemaMetaRaw,
         kv,
     };

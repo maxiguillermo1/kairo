@@ -14,6 +14,7 @@
 import { storage } from '../../data/storage/asyncStorage';
 import { logger } from '../../lib/security/logger';
 import { readPersistedAuthUserId } from '../supabase/sessionStorage';
+import { wallClockMs } from '../../lib/utils/wallClock';
 
 export const SYNC_LINK_KEY = 'kairo.sync.link';
 export const NEVER_LINKED = Object.freeze({ state: 'never_linked' });
@@ -120,7 +121,7 @@ export function sessionAction(link, userId) {
  * The link after the session went away. `hasSavedLogin` is supabase-js's stored login: it keeps it
  * when offline and deletes it when the server rejects the refresh token (measured on 2.105.4).
  */
-export function linkAfterSessionLost(link, hasSavedLogin, now = Date.now()) {
+export function linkAfterSessionLost(link, hasSavedLogin, now = wallClockMs()) {
     if (link?.state !== 'linked' || hasSavedLogin)
         return link;
     return { state: 'needs_sign_in', userId: link.userId, since: now };

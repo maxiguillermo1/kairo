@@ -6,6 +6,7 @@
  */
 import { canonicalizeGoalModel } from '../../lib/goals/goalMath';
 import { isValidISODateKey, normalizeNote } from './entry';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const GOAL_TYPES = new Set(['habit', 'target', 'average', 'project']);
 const CATEGORIES = new Set([
     'health',
@@ -23,7 +24,7 @@ const CATEGORIES = new Set([
 export const MAX_GOAL_HISTORY = 5000;
 const MAX_GOAL_MILESTONES = 100;
 export function newId(prefix) {
-    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    return `${prefix}-${wallClockMs().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 function normalizeReminder(raw) {
     if (!raw || typeof raw !== 'object')
@@ -78,7 +79,7 @@ function normalizeHistory(raw) {
         date,
         value,
         note: typeof o.note === 'string' ? normalizeNote(o.note).slice(0, 240) : '',
-        createdAt: finiteNumber(o.createdAt, Date.now()),
+        createdAt: finiteNumber(o.createdAt, wallClockMs()),
     };
 }
 function normalizeDurationDays(raw) {
@@ -129,7 +130,7 @@ export function normalizeGoal(raw) {
     const progressRaw = o.progress;
     const targetValue = finiteNumber(progressRaw?.targetValue, 1);
     const currentValue = finiteNumber(progressRaw?.currentValue, 0);
-    const createdAt = typeof o.createdAt === 'number' ? o.createdAt : Date.now();
+    const createdAt = typeof o.createdAt === 'number' ? o.createdAt : wallClockMs();
     const updatedAt = typeof o.updatedAt === 'number' ? o.updatedAt : createdAt;
     const fieldsAt = goalFieldsTimeOf({ fieldsAt: o.fieldsAt, updatedAt });
     // Row 77: each part's time is written out, so a later change to another part can't move it.

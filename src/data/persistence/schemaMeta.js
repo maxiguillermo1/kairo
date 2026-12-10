@@ -4,6 +4,7 @@
  */
 import { logger } from '../../lib/security/logger';
 import { CURRENT_SCHEMA_VERSION, SCHEMA_META_STORAGE_KEY } from './schemaConstants';
+import { wallClockMs } from '../../lib/utils/wallClock';
 function isSchemaVersionField(n) {
     return typeof n === 'number' && Number.isFinite(n) && n === Math.floor(n) && n >= 1;
 }
@@ -36,12 +37,12 @@ export async function readSchemaMeta(store) {
 export async function writeSchemaMeta(store, meta) {
     const payload = {
         schemaVersion: meta.schemaVersion,
-        migratedAt: meta.migratedAt ?? Date.now(),
+        migratedAt: meta.migratedAt ?? wallClockMs(),
     };
     await store.setItem(SCHEMA_META_STORAGE_KEY, JSON.stringify(payload));
 }
 export async function quarantineSchemaMeta(store, rawJson) {
-    const ts = Date.now();
+    const ts = wallClockMs();
     try {
         await store.setItem(`${SCHEMA_META_STORAGE_KEY}.corrupt.${ts}`, rawJson);
     }

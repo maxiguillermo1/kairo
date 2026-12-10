@@ -9,6 +9,7 @@
  * - Structured + channelized (observability, not debugging noise)
  */
 import { redact } from './redact';
+import { wallClockMs } from '../utils/wallClock';
 const IS_DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 const IS_PROD = !IS_DEV;
 const DEFAULT_ASSERT = {
@@ -156,7 +157,7 @@ const lastWarnByEvent = new Map();
 function shouldRateLimitWarnInProd(event) {
     if (!IS_PROD)
         return false;
-    const now = Date.now();
+    const now = wallClockMs();
     const last = lastWarnByEvent.get(event) ?? 0;
     if (now - last < WARN_RATE_LIMIT_MS)
         return true;
@@ -203,7 +204,7 @@ function emit(level, event, meta) {
 }
 function measureStart() {
     const p = globalThis.performance;
-    return typeof p?.now === 'function' ? p.now() : Date.now();
+    return typeof p?.now === 'function' ? p.now() : wallClockMs();
 }
 async function perfMeasure(event, meta, fn) {
     // PERF is dev-only by contract.

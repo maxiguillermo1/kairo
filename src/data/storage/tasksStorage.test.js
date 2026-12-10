@@ -24,6 +24,16 @@ describe('tasksStorage foundation', () => {
         await tasks.replaceTaskDayShardForSync('2026-09-03', [{ ...added, id: 'restored', title: 'Pack for the trip' }]);
         expect(at()).toBeGreaterThan(generation);
     });
+    // Row 86: a new reminder's created time orders a delete against it (reminderLiveAt), so it comes from
+    // the change clock, after every change the phone has stamped or pulled, whatever its own clock reads.
+    it('stamps a new reminder after every change the phone has seen', async () => {
+        const { noteChangeTimesSeen } = require('../sync/changeClock');
+        const tasks = require('./tasksStorage');
+        const seen = Date.now() + 60 * 60 * 1000;
+        noteChangeTimesSeen([seen]);
+        const [added] = await tasks.addTaskForDate('2026-09-02', 'Call the bank');
+        expect(added.createdAt).toBeGreaterThan(seen);
+    });
     // Row 74: a reminder's parts each keep the time they last changed. Row 78: choosing what a part
     // already is keeps its value and takes the time, since it is the person's latest choice.
     it("each change moves only its part's time, and choosing what a part already is takes the time", async () => {
@@ -311,6 +321,9 @@ describe('tasksStorage foundation', () => {
             migratedLegacyDayTodosAt: 1,
         }));
         const tasks = require('./tasksStorage');
+        // Row 86: an occurrence is a new reminder, so its created time comes from the change clock too.
+        const seen = Date.now() + 60 * 60 * 1000;
+        require('../sync/changeClock').noteChangeTimesSeen([seen]);
         expect(await tasks.generateDueTaskRecurrences('2026-05-13', 1)).toEqual({ processedTemplates: 1, generatedOccurrences: 1 });
         tasks.resetTasksStorageSessionStateForTests();
         expect(await tasks.generateDueTaskRecurrences('2026-05-13', 1)).toEqual({ processedTemplates: 1, generatedOccurrences: 1 });
@@ -319,6 +332,7 @@ describe('tasksStorage foundation', () => {
         const record = JSON.parse((await AsyncStorage.getItem(TASKS_KEY)));
         expect(record.tasksById['recurrence:r1:2026-05-12']).toBeTruthy();
         expect(record.tasksById['recurrence:r1:2026-05-13']).toBeTruthy();
+        expect(record.tasksById['recurrence:r1:2026-05-12'].createdAt).toBeGreaterThan(seen);
         expect(Object.keys(record.tasksById).filter((id) => id.startsWith('recurrence:r1:'))).toHaveLength(2);
     });
 });

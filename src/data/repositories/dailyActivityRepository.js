@@ -19,6 +19,7 @@ import { getAllEntries, getEntry } from '../storage/moodStorage';
 import { getGoals } from '../storage/goalsStorage';
 import { getTasksForDate } from '../storage/tasksStorage';
 import { logger } from '../../lib/security/logger';
+import { wallClockMs } from '../../lib/utils/wallClock';
 /** Hard cap for one `getDayActivityRange` call (protects memory / frame time). */
 export const MAX_DAILY_ACTIVITY_RANGE_DAYS = 4000;
 /**
@@ -62,7 +63,7 @@ function emptySummary() {
 }
 function buildMetadata(date, warnings, rangeTruncated) {
     return {
-        composedAt: Date.now(),
+        composedAt: wallClockMs(),
         date,
         rangeTruncated,
         warnings,

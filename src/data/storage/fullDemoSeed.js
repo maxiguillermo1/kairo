@@ -21,6 +21,7 @@ import { wipeTasksStorageCompletely, bulkWriteDayTodoShardsForDev } from './task
 import { clearAllHabitSelections, setAllHabitSelectionsRecord } from './habitSelectionsStorage';
 import { setTrackedHabitIds } from './habitTrackingStorage';
 import { warmSessionStore } from './sessionStore';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const SEED_RANGE_START = '2020-01-01';
 const DEMO_KEYS = ['kairo.demoSeeded', 'kairo.demoSeedVersion'];
 /** Bump when the synthetic dataset shape changes so dev installs refresh on next launch. */
@@ -41,7 +42,7 @@ function createRebuildRng() {
     if (typeof process !== 'undefined' && process.env.NODE_ENV === 'test') {
         return mulberry32(0x9e3779b9);
     }
-    const s = (Math.floor(Math.random() * 0xffffffff) ^ Date.now()) >>> 0;
+    const s = (Math.floor(Math.random() * 0xffffffff) ^ wallClockMs()) >>> 0;
     return mulberry32(s === 0 ? 0xfeedface : s);
 }
 function pick(arr, rng) {
@@ -710,7 +711,7 @@ export async function runFullDemoRebuild() {
             habitDayMarks += 1;
         }
     }
-    const now = Date.now();
+    const now = wallClockMs();
     const goals = buildSeedGoals(todayKey, now, rng);
     await setAllEntries(validateEntriesRecord(entries));
     await replaceAllGoalsForDev(goals);

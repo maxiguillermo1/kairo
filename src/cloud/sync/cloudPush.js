@@ -9,6 +9,7 @@ import { goalFieldsTimeOf } from '../../data/model/goal';
 import { reminderLiveAt } from '../../lib/todos/reminderParts';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
+import { wallClockMs } from '../../lib/utils/wallClock';
 function check({ error }) {
     if (error)
         throw error;
@@ -61,7 +62,7 @@ function moodRow(userId, op, notesOn) {
         // The tombstone carries the time of the delete, so other devices order it against edits.
         // It clears the note as of the delete too, which uploads no text. It keeps the grade it
         // removed, with that grade's own time (row 71); a delete queued without one writes no grade.
-        const deletedAt = moodDeleteTime(op) || Date.now();
+        const deletedAt = moodDeleteTime(op) || wallClockMs();
         return {
             user_id: userId,
             date: op.date,
@@ -200,7 +201,7 @@ async function pushOperation(userId, op) {
         case 'tracked_habits_snapshot': {
             // Row 76: each habit's switch time, so the database keeps the newer switch per habit. A
             // snapshot queued by a build from before has none and leaves the stored times.
-            const { error } = await client.from('tracked_habits').upsert({ user_id: userId, habit_ids: op.habitIds, ...(op.syncTimes ? { habit_times: op.syncTimes } : {}), updated_at_ms: Date.now() }, { onConflict: 'user_id' });
+            const { error } = await client.from('tracked_habits').upsert({ user_id: userId, habit_ids: op.habitIds, ...(op.syncTimes ? { habit_times: op.syncTimes } : {}), updated_at_ms: wallClockMs() }, { onConflict: 'user_id' });
             if (error)
                 throw error;
             return;
@@ -209,7 +210,7 @@ async function pushOperation(userId, op) {
             await pushGoals(client, userId, Object.values(op.record.goalsById ?? {}), op);
             return;
         case 'tasks_snapshot': {
-            const { error } = await client.from('tasks_records').upsert({ user_id: userId, payload_json: op.record, updated_at_ms: Date.now() }, { onConflict: 'user_id' });
+            const { error } = await client.from('tasks_records').upsert({ user_id: userId, payload_json: op.record, updated_at_ms: wallClockMs() }, { onConflict: 'user_id' });
             if (error)
                 throw error;
             return;
@@ -218,7 +219,7 @@ async function pushOperation(userId, op) {
             const { error } = await client.from('insights_reflection_timing').upsert({
                 user_id: userId,
                 payload_json: op.payload,
-                updated_at_ms: Date.now(),
+                updated_at_ms: wallClockMs(),
             }, { onConflict: 'user_id' });
             if (error)
                 throw error;

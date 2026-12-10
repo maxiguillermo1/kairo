@@ -7,6 +7,7 @@ import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../
 import { notifySettingChanges } from '../sync/syncBridge';
 import { nextChangeTime } from '../sync/changeClock';
 import { storage } from './asyncStorage';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const SETTINGS_KEY = 'kairo.settings';
 const CORRUPT_PREFIX = `${SETTINGS_KEY}.corrupt.`;
 const DEFAULT_SETTINGS = {
@@ -131,7 +132,7 @@ function cloneSettings(settings) {
     };
 }
 async function quarantineCorruptValue(rawJson) {
-    const ts = Date.now();
+    const ts = wallClockMs();
     const backupKey = `${CORRUPT_PREFIX}${ts}`;
     try {
         await storage.setItem(backupKey, rawJson);

@@ -3,6 +3,7 @@
  * @module data/persistence/sqlite/importFromAsyncStorage
  */
 import { validateEntriesRecord } from '../../model/entry';
+import { wallClockMs } from '../../../lib/utils/wallClock';
 /** Lenient parse for one-shot import — drops invalid rows, never throws. */
 export function safeParseEntriesForImport(json) {
     if (!json)
@@ -30,5 +31,5 @@ export async function quarantineUnreadableLegacyBlob(store, key, raw) {
     catch {
         /* unreadable: quarantine below */
     }
-    await store.setItem(`${key}.corrupt.${Date.now()}`, raw);
+    await store.setItem(`${key}.corrupt.${wallClockMs()}`, raw);
 }

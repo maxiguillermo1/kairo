@@ -7,6 +7,7 @@ import { runNarrativeEngine, stampNarrativeBundle } from '../../lib/narrative/na
 import { isValidLocalCalendarDayKey } from '../../lib/utils/date';
 import { ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { getDayActivityRange, MAX_DAILY_ACTIVITY_RANGE_DAYS } from './dailyActivityRepository';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const DEFAULT_RANGE_DAYS = 126;
 export const narrativeRepository = {
     /**
@@ -22,7 +23,7 @@ export const narrativeRepository = {
                 chapters: [],
                 artifacts: [],
                 digest: 'nar1.0',
-            }, Date.now());
+            }, wallClockMs());
         }
         const rawRange = options?.rangeDays ?? DEFAULT_RANGE_DAYS;
         const rangeDays = Math.min(Math.max(Math.floor(rawRange), 14), MAX_DAILY_ACTIVITY_RANGE_DAYS);
@@ -30,6 +31,6 @@ export const narrativeRepository = {
         const window = { start, end: anchorDay };
         const activities = await getDayActivityRange(start, anchorDay);
         const bundle = runNarrativeEngine({ window, activities });
-        return stampNarrativeBundle(bundle, Date.now());
+        return stampNarrativeBundle(bundle, wallClockMs());
     },
 };

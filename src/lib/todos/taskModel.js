@@ -4,13 +4,14 @@
  */
 import { isValidISODateKey, normalizeNote } from '../../data/model/entry';
 import { toLocalDayKey } from '../utils/date';
-export function newTaskId(now = Date.now()) {
+import { wallClockMs } from '../utils/wallClock';
+export function newTaskId(now = wallClockMs()) {
     return `task-${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 export function normalizeTaskTitle(raw) {
     return normalizeNote(raw);
 }
-export function taskReminderForDay(date, minutes, now = Date.now()) {
+export function taskReminderForDay(date, minutes, now = wallClockMs()) {
     if (minutes == null || !Number.isFinite(minutes))
         return [];
     const m = Math.round(minutes);
@@ -19,7 +20,7 @@ export function taskReminderForDay(date, minutes, now = Date.now()) {
     return [{ id: `rem-${date}-${m}`, kind: 'timeOfDay', date, minutesFromMidnight: m, createdAt: now }];
 }
 export function createDayTask(params) {
-    const now = params.now ?? Date.now();
+    const now = params.now ?? wallClockMs();
     const title = normalizeTaskTitle(params.title);
     return {
         id: params.id ?? newTaskId(now),

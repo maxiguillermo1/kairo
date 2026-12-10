@@ -17,6 +17,7 @@
  * - Metadata-only logs. Never include values/payloads.
  */
 import { logger } from '../../lib/security/logger';
+import { wallClockMs } from '../../lib/utils/wallClock';
 function cfg() {
     const dev = typeof __DEV__ !== 'undefined' && __DEV__;
     const isTest = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
@@ -42,7 +43,7 @@ function rngNext01(rng) {
 let rngState = null;
 const lastWarnAtByToken = new Map();
 function warnRateLimited(token, event, meta) {
-    const now = Date.now();
+    const now = wallClockMs();
     const last = lastWarnAtByToken.get(token) ?? 0;
     if (now - last < 750)
         return;

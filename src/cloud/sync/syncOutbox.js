@@ -5,6 +5,7 @@
 import { storage } from '../../data/storage/asyncStorage';
 import { logger } from '../../lib/security/logger';
 import { moodTimeOf, noteTimeOf } from '../../data/model/entry';
+import { wallClockMs } from '../../lib/utils/wallClock';
 
 const OUTBOX_KEY = 'kairo.sync.outbox';
 const OUTBOX_CORRUPT_PREFIX = 'kairo.sync.outbox.corrupt.';
@@ -14,11 +15,11 @@ let loadPromise = null;
 let writeTail = Promise.resolve();
 
 function newOpId() {
-    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    return `${wallClockMs()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 async function quarantineCorruptOutbox(raw) {
-    const backupKey = `${OUTBOX_CORRUPT_PREFIX}${Date.now()}`;
+    const backupKey = `${OUTBOX_CORRUPT_PREFIX}${wallClockMs()}`;
     try {
         if (raw) {
             await storage.setItem(backupKey, raw);
@@ -187,7 +188,7 @@ function toSyncOperation(op) {
     return {
         ...op,
         id: op.id ?? newOpId(),
-        enqueuedAtMs: op.enqueuedAtMs ?? Date.now(),
+        enqueuedAtMs: op.enqueuedAtMs ?? wallClockMs(),
     };
 }
 

@@ -12,6 +12,7 @@ import { nextChangeTime } from '../sync/changeClock';
 import { REMINDER_PARTS } from '../../lib/todos/reminderParts';
 import { storage } from './asyncStorage';
 import { createDayTask, dayTodoItemToTask, nextRecurrenceDate, taskReminderForDay, taskToDayTodoItem } from '../../lib/todos/taskModel';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const STORAGE_KEY = 'kairo.tasks';
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
 const LEGACY_DAY_TODOS_KEY = 'kairo.dayTodos';
@@ -76,7 +77,7 @@ function normalizeDayShardItem(raw, fallbackSort) {
     const title = typeof o.title === 'string' ? o.title.trim() : '';
     if (!id || !title)
         return null;
-    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : Date.now();
+    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : wallClockMs();
     const sortIndex = typeof o.sortIndex === 'number' && Number.isFinite(o.sortIndex) ? Math.floor(o.sortIndex) : fallbackSort;
     const rm = typeof o.reminderMinutes === 'number' && Number.isFinite(o.reminderMinutes) ? Math.round(o.reminderMinutes) : null;
     const item = {
@@ -222,7 +223,7 @@ function normalizeList(raw) {
     const title = typeof o.title === 'string' ? o.title.trim() : '';
     if (!id || !title)
         return null;
-    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : Date.now();
+    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : wallClockMs();
     return {
         id,
         title,
@@ -241,7 +242,7 @@ function normalizeTag(raw) {
     const title = typeof o.title === 'string' ? o.title.trim() : '';
     if (!id || !title)
         return null;
-    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : Date.now();
+    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : wallClockMs();
     return {
         id,
         title,
@@ -269,7 +270,7 @@ function normalizeHistory(raw, taskId) {
         id,
         taskId,
         type,
-        at: typeof o.at === 'number' && Number.isFinite(o.at) ? o.at : Date.now(),
+        at: typeof o.at === 'number' && Number.isFinite(o.at) ? o.at : wallClockMs(),
         note: typeof o.note === 'string' ? o.note.slice(0, 120) : null,
     };
 }
@@ -284,7 +285,7 @@ function normalizeTask(raw) {
         return null;
     const status = o.status === 'completed' || o.status === 'archived' ? o.status : 'open';
     const priority = o.priority === 'low' || o.priority === 'high' || o.priority === 'urgent' ? o.priority : 'medium';
-    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : Date.now();
+    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : wallClockMs();
     const updatedAt = typeof o.updatedAt === 'number' && Number.isFinite(o.updatedAt) ? o.updatedAt : createdAt;
     const sortIndex = typeof o.sortIndex === 'number' && Number.isFinite(o.sortIndex) ? Math.floor(o.sortIndex) : 0;
     const reminders = Array.isArray(o.reminders)
@@ -391,7 +392,7 @@ function normalizeLegacyItem(raw, fallbackSort) {
     const title = typeof o.title === 'string' ? o.title.trim() : '';
     if (!id || !title)
         return null;
-    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : Date.now();
+    const createdAt = typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : wallClockMs();
     const sortIndex = typeof o.sortIndex === 'number' && Number.isFinite(o.sortIndex) ? Math.floor(o.sortIndex) : fallbackSort;
     const rm = typeof o.reminderMinutes === 'number' ? Math.round(o.reminderMinutes) : null;
     return {
@@ -429,7 +430,7 @@ function parseLegacyDayTodos(json) {
 }
 async function quarantine(key, prefix, rawJson) {
     try {
-        await storage.setItem(`${prefix}${Date.now()}`, rawJson);
+        await storage.setItem(`${prefix}${wallClockMs()}`, rawJson);
     }
     catch (error) {
         logger.warn('storage.tasks.corruptBackup.persistFailed', { key, error });
@@ -467,7 +468,7 @@ async function readFromDisk() {
                 }
             }
         }
-        parsed.record.migratedLegacyDayTodosAt = Date.now();
+        parsed.record.migratedLegacyDayTodosAt = wallClockMs();
         await ensureLocalPersistenceReady();
         assertLocalPersistenceWritable();
         await storage.setItem(STORAGE_KEY, JSON.stringify(cloneRecord(parsed.record)));
@@ -522,7 +523,7 @@ export async function wipeTasksStorageCompletely() {
             listsById: {},
             tagsById: {},
             historyByTaskId: {},
-            migratedLegacyDayTodosAt: Date.now(),
+            migratedLegacyDayTodosAt: wallClockMs(),
         };
         await persistRecord(cloneRecord(fresh));
     });
@@ -666,7 +667,7 @@ export async function generateDueTaskRecurrences(throughDate, maxTemplates = 4) 
                     title: task.title,
                     sortIndex: 0,
                     id: occurrenceId,
-                    now: Date.now(),
+                    now: nextChangeTime(),
                 });
                 occurrence.source = 'task';
                 record.tasksById[occurrence.id] = occurrence;
@@ -680,7 +681,7 @@ export async function generateDueTaskRecurrences(throughDate, maxTemplates = 4) 
             const history = record.historyByTaskId[task.id] ?? [];
             const historyId = `hist:${task.recurrence.id}:${nextDate}`;
             if (!history.some((event) => event.id === historyId)) {
-                const event = { id: historyId, taskId: task.id, type: 'recurrenceGenerated', at: Date.now(), note: nextDate };
+                const event = { id: historyId, taskId: task.id, type: 'recurrenceGenerated', at: wallClockMs(), note: nextDate };
                 record.historyByTaskId[task.id] = [
                     ...history,
                     event,
@@ -742,7 +743,7 @@ export async function addTaskForDate(date, titleRaw) {
         if (current.length >= DAY_TODO_MAX_ITEMS_PER_DAY)
             return current.map((item) => ({ ...item }));
         const maxSort = current.reduce((max, item) => Math.max(max, item.sortIndex), -1);
-        const task = createDayTask({ date, title, sortIndex: maxSort + 1 });
+        const task = createDayTask({ date, title, sortIndex: maxSort + 1, now: nextChangeTime() });
         const item = taskToDayTodoItem(task);
         const next = item ? [...current, item] : current;
         await persistDayShard(date, next);

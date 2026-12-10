@@ -18,6 +18,7 @@ import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../
 import { clearMoodEntriesOnDisk, deleteMoodEntryRow, loadMoodEntriesFromDisk, moodEntriesUsesSqlite, MOOD_ENTRIES_STORAGE_KEY, persistMoodEntriesBlob, persistMoodEntryRow, quarantineRawMoodEntriesJson, readRawMoodEntriesJson, } from './moodEntriesBackend';
 import { notifyMoodEntryDeleted, notifyMoodEntryUpserted } from '../sync/syncBridge';
 import { nextChangeTime } from '../sync/changeClock';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const STORAGE_KEY = MOOD_ENTRIES_STORAGE_KEY;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
 // In-memory cache for the session (performance-only; does not change semantics).
@@ -105,7 +106,7 @@ function safeParseEntries(json) {
     }
 }
 async function quarantineCorruptValue(rawJson) {
-    const ts = Date.now();
+    const ts = wallClockMs();
     const backupKey = `${CORRUPT_PREFIX}${ts}`;
     try {
         await quarantineRawMoodEntriesJson(rawJson, backupKey);
@@ -609,7 +610,7 @@ export function createEntry(date, mood, note = '') {
             throw new Error(`[moodStorage.createEntry] Invalid mood grade: ${String(mood)}`);
         }
     }
-    const now = Date.now();
+    const now = wallClockMs();
     return {
         date,
         mood,

@@ -16,6 +16,7 @@ import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../
 import { notifyTrackedHabitsChanged } from '../sync/syncBridge';
 import { nextChangeTime } from '../sync/changeClock';
 import { storage } from './asyncStorage';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const STORAGE_KEY = 'kairo.trackedHabits';
 const TIMES_KEY = `${STORAGE_KEY}.syncTimes`;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
@@ -88,7 +89,7 @@ function parseSyncTimes(json) {
     }
 }
 async function quarantineCorruptValue(rawJson) {
-    const ts = Date.now();
+    const ts = wallClockMs();
     try {
         await storage.setItem(`${CORRUPT_PREFIX}${ts}`, rawJson);
     }

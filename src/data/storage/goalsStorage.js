@@ -12,6 +12,7 @@ import { notifyGoalsChanged, queuedChangeTimes } from '../sync/syncBridge';
 import { nextChangeTime } from '../sync/changeClock';
 import { storage } from './asyncStorage';
 import { GOAL_PARTS, goalPartTime, MAX_GOAL_HISTORY, newId, normalizeGoal } from '../model/goal';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const STORAGE_KEY = 'kairo.goals';
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
 const MIGRATE_BACKUP_PREFIX = `${STORAGE_KEY}.migrate_backup.`;
@@ -88,7 +89,7 @@ function parseRecord(json) {
 }
 async function backupPreMigrationSnapshot(rawJson) {
     try {
-        await storage.setItem(`${MIGRATE_BACKUP_PREFIX}${Date.now()}`, rawJson);
+        await storage.setItem(`${MIGRATE_BACKUP_PREFIX}${wallClockMs()}`, rawJson);
     }
     catch (error) {
         logger.warn('storage.goals.migrateBackup.persistFailed', { error });
@@ -96,7 +97,7 @@ async function backupPreMigrationSnapshot(rawJson) {
 }
 async function quarantineCorruptValue(rawJson) {
     try {
-        await quarantineRawGoalsJson(rawJson, `${CORRUPT_PREFIX}${Date.now()}`, JSON.stringify(DEFAULT_RECORD));
+        await quarantineRawGoalsJson(rawJson, `${CORRUPT_PREFIX}${wallClockMs()}`, JSON.stringify(DEFAULT_RECORD));
     }
     catch (error) {
         logger.warn('storage.goals.corruptBackup.persistFailed', { error });

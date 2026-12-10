@@ -8,6 +8,7 @@ import { timingStateAfterRecording } from '../../lib/insights/reflectionTiming';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { notifyInsightsTimingChanged } from '../sync/syncBridge';
 import { storage } from './asyncStorage';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const STORAGE_KEY = 'kairo.insights.reflectionTiming';
 const emptyState = () => ({ schemaVersion: 1, topicLastSurfacedAtMs: {} });
 let cache = null;
@@ -80,7 +81,7 @@ export const insightsReflectionStateStorage = {
             return;
         await ensureLocalPersistenceReady();
         const prev = await load();
-        const t = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+        const t = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : wallClockMs();
         const next = timingStateAfterRecording(prev, topicIds, t);
         await persist(next);
     },

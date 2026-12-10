@@ -32,6 +32,12 @@ const NO_BARE_CLOUD_SELECT = {
   message:
     'Read Supabase tables with selectAllRows or selectUserRow from src/cloud/sync/cloudRead.js. A bare select returns at most 1,000 rows (the project max_rows) and drops the rest without an error (audit row 37).',
 };
+const NO_RAW_CLOCK = {
+  object: 'Date',
+  property: 'now',
+  message:
+    'Read the clock through a named clock. A time a sync merge orders by comes from nextChangeTime() (src/data/sync/changeClock.js), which orders after every change the phone has stamped or pulled whatever its clock reads (audit row 86). An id, a backup key, or a log or report time comes from wallClockMs() (src/lib/utils/wallClock.js).',
+};
 /**
  * What React Native gives app code at runtime. There is no DOM, so `window`, `document` and
  * `localStorage` stay undefined and fail lint.
@@ -301,6 +307,15 @@ module.exports = [
     ignores: ['src/cloud/sync/cloudRead.js', 'src/cloud/**/*.test.{js,jsx}', 'src/cloud/sync/testing/**'],
     rules: {
       'no-restricted-syntax': ['error', NO_UTC_DATE_KEY, NO_INTERACTION_MANAGER, NO_DEPRECATED_EXTRAPOLATE, NO_BARE_CLOUD_SELECT],
+    },
+  },
+  {
+    // Audit row 86: the data layers read the clock through nextChangeTime() or wallClockMs(), so each
+    // read says whether a merge orders by it.
+    files: ['src/data/**/*.{js,jsx}', 'src/cloud/**/*.{js,jsx}', 'src/lib/**/*.{js,jsx}', 'src/storage/**/*.{js,jsx}'],
+    ignores: ['src/data/sync/changeClock.js', 'src/lib/utils/wallClock.js', 'src/**/*.test.{js,jsx}', 'src/**/testing/**'],
+    rules: {
+      'no-restricted-properties': ['error', NO_RAW_CLOCK],
     },
   },
   {

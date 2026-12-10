@@ -83,6 +83,7 @@ A PostToolUse hook (`.claude/hooks/lint-edited-file.mjs`) lints every JS file yo
 - Calendar day keys are local `YYYY-MM-DD`. Never `toISOString().slice(...)`.
 - Every `Pressable` or `Touchable` has an `accessibilityRole` and a name VoiceOver can read, an `accessibilityLabel` or text inside it, unless it is hidden from VoiceOver (`kairo/pressable-has-name`, `docs/ACCESSIBILITY.md`).
 - A screen writes one change, applied to what the phone holds now: `setHabitChecked` with the state it showed, flipped, `setHabitTracked`, `createGoal`, or a goal change by id. It doesn't hear about a pull, so a flip, a whole list or a whole goal from it undoes the other phone's change. UI code can't import `toggleHabitForDate`, `setTrackedHabitIds` or `upsertGoal`, or call them as a property of any object (audit rows 65 and 66).
+- `src/data`, `src/cloud`, `src/lib` and `src/storage` read the clock through a named clock, never `Date.now()`: `nextChangeTime()` (`src/data/sync/changeClock.js`) for a time a merge orders by, which orders after every change the phone has stamped or pulled whatever its clock reads (audit row 86), and `wallClockMs()` (`src/lib/utils/wallClock.js`) for an id, a backup key, or a log or report time.
 - No `InteractionManager`: React Native 0.87 removes it. Defer work with `afterCurrentWork` from `src/utils` (the next `setImmediate`, the timing the stub gave), or `afterNextFrame` for work that must wait for layout.
 
 When the hook reports an error, fix the code. Do not disable the rule.
@@ -92,7 +93,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - Do not change flows, layouts, spacing, animation or navigation unless the task asks for it.
 - A new persisted key or migration updates `src/data/DATA_CONTRACT.md` in the same change. Migrations are forward-only and back up first (`docs/DATA_SAFETY.md`).
 - Changes to date math, persistence, recurrence or calendar navigation ship with tests.
-- A change's sync time comes from `nextChangeTime()` (`src/data/sync/changeClock.js`), never `Date.now()`, so it orders after every change the phone has stamped or pulled whatever its clock reads (audit row 86). A new time that a merge orders by is also taken in on pull (`src/cloud/sync/pulledChangeTimes.js`).
+- Lint can't tell which clock a time needs. A time a merge orders by, a new reminder's or goal log's created time included, comes from `nextChangeTime()`, and a new one is also taken in on pull (`src/cloud/sync/pulledChangeTimes.js`).
 - Deferred loads run through `afterCurrentWork` (`src/utils`): the next `setImmediate`, which does not wait for animations or touches, as `InteractionManager` didn't on React Native 0.81. Don't rely on it to protect transitions. To run work after layout, use `afterNextFrame`. Add no synchronous work to calendar or journal scroll handlers.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - A screen that loads on focus also reloads when a sync pull lands, with `useReloadAfterPull` (row 67). Its reload compares a cache generation first, a heavy one checks focus, and an editor reloads only while the person hasn't touched it.

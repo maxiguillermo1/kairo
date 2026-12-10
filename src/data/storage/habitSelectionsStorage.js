@@ -30,6 +30,7 @@ import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../
 import { clearHabitSelectionsOnDisk, loadHabitSelectionsJsonFromDisk, persistHabitSelectionsJsonToDisk, quarantineRawHabitSelectionsJson, } from './habitSelectionsBackend';
 import { forgetQueuedChangeTimes, notifyHabitChanges, queuedChangeTimes } from '../sync/syncBridge';
 import { nextChangeTime } from '../sync/changeClock';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const STORAGE_KEY = 'kairo.habitSelections';
 const STORAGE_VERSION = 3;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
@@ -185,7 +186,7 @@ function cloneTrustedBundle(bundle) {
     return { selections, toggleTotals: {} };
 }
 async function quarantineCorruptValue(rawJson) {
-    const ts = Date.now();
+    const ts = wallClockMs();
     try {
         await quarantineRawHabitSelectionsJson(rawJson, `${CORRUPT_PREFIX}${ts}`);
     }

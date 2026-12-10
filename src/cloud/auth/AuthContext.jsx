@@ -21,6 +21,7 @@ import { clearLocalUserDataOnLogout } from '../../data/sync/cloudLogout';
 import { setSyncStatus } from '../sync/syncStatusStore';
 import { getSettings, peekSettingsCache, setLocalOnlyMode } from '../../data/storage/settingsStorage';
 import { primeAppStorage } from '../../storage/prime';
+import { wallClockMs } from '../../lib/utils/wallClock';
 const AuthContext = createContext(null);
 /** iOS waits up to 60 s per request; the user tapping Sign out should wait at most this long. */
 const SIGN_OUT_SYNC_TIMEOUT_MS = 10000;
@@ -77,7 +78,7 @@ async function applyAuthEventToLink(event, session) {
         case 'ask': {
             const choice = await askAccountSwitch();
             if (choice === 'cancel') {
-                await setSyncLink(link.state === 'needs_sign_in' ? link : { state: 'needs_sign_in', userId: link.userId, since: Date.now() });
+                await setSyncLink(link.state === 'needs_sign_in' ? link : { state: 'needs_sign_in', userId: link.userId, since: wallClockMs() });
                 await signOut().catch((e) => logger.warn('auth.accountSwitch.signOut.failed', { error: e }));
                 return { session: null, restore: null };
             }
