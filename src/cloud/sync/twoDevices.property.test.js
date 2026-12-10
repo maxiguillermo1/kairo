@@ -2715,9 +2715,10 @@ async function runGoalCommands(commands, s, created = new Set()) {
 /**
  * Starts goal-run on both phones, lasting `length` days or never ending. A part changed on one phone
  * while the other logs a day (row 72) needs a goal both phones hold, which a run of random commands
- * seldom builds. A short length lets a log complete it. Measured on 2026-12-10 with plants put back,
- * one run of 300 each: before, the property caught none of K2 to K5 and O6. With the seed, the part
- * times checked and lengths of 1 and 2 days, runs caught K2 to K5 in 7 of 8 and O6 in 2 of 2.
+ * seldom builds. A short length lets a log complete it. With the seed, the part times checked and
+ * lengths of 1 and 2 days, CI's measurement caught K2 to K5 and O6 with the properties alone in runs
+ * 48578730761 and 48601242137, and all but K5 in run 48625419692. An earlier local count of the
+ * property without them came from a script that could read a previous run's result, so it isn't relied on.
  */
 async function seedGoal(length) {
     const created = new Set();
@@ -3650,8 +3651,8 @@ const CLOCK_REMINDERS = ['Call the bank', 'Water the plants'];
  * Row 86: a change on a phone whose clock reads up to a day off, a different amount each time, so the
  * same phone can run ahead for one change and behind for the next. Each kind of change sync orders by
  * time: a day's grade and note, a deleted day, a check-off, a tracked habit, a goal's name, status and
- * length, a day logged on it, a reminder's done state and time, the day's order, a deleted reminder,
- * and a shared setting.
+ * length, a day logged on it, a deleted goal, a reminder's done state and time, the day's order, a
+ * deleted reminder, and a shared setting.
  */
 const clockChange = fc.record({
     device,
@@ -3665,6 +3666,7 @@ const clockChange = fc.record({
         fc.record({ kind: fc.constant('goalLength'), days: fc.constantFrom(7, 30, null) }),
         fc.record({ kind: fc.constant('goalName'), title: fc.constantFrom('Run', 'Run 5k', 'Walk') }),
         fc.record({ kind: fc.constant('goalLog'), date, value: fc.constantFrom(1, 2, 3) }),
+        fc.record({ kind: fc.constant('goalDelete') }),
         fc.record({ kind: fc.constant('reorder') }),
         fc.record({ kind: fc.constant('reminderDone'), title: fc.constantFrom(...CLOCK_REMINDERS), done: fc.boolean() }),
         fc.record({ kind: fc.constant('reminderTime'), title: fc.constantFrom(...CLOCK_REMINDERS), minutes: fc.constantFrom(null, 540, 1200) }),
@@ -3713,6 +3715,8 @@ async function applyClockChange(phone, c) {
         await phone.goals.upsertGoal({ ...(await goal()), title: c.title });
     else if (c.kind === 'goalLog' && (await goal()))
         await phone.goals.addGoalProgress(GOAL_IDS[0], c.date, c.value);
+    else if (c.kind === 'goalDelete' && (await goal()))
+        await phone.goals.deleteGoal(GOAL_IDS[0]);
     else if (c.kind === 'reorder') {
         const open = (await phone.reminders.getTasksForDate(DATES[0])).filter((item) => !item.done);
         await phone.reminders.reorderOpenTasksForDate(DATES[0], open.map((item) => item.id).reverse());
@@ -3749,7 +3753,15 @@ describe('two phones, one account: phone clocks set wrong', () => {
     // all of them, whatever the clocks read. The phones and a new one must then end as a single phone
     // would that made the same changes in the same order on a right clock.
     it('row 86: with clocks up to a day off, each change made after a full sync wins, as on one phone', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(clockChange, { maxLength: 10 }), async (changes) => {
+        // Half the runs put every change on one day and one habit, so two changes to the same thing, the
+        // second on a clock behind the first, come up often. Measured on 2026-12-10, runs of 300 with the
+        // bug put back: a save stamped from the phone's clock (CK11) was caught in 4 of 8 runs this way
+        // and 1 of 5 without, a check-off (CK13) in 5 of 5 and 2 of 5, and a goal's delete (CK19), once
+        // deletes were among the changes, in 3 of 3 against 0 of 5.
+        const runs = fc.tuple(fc.array(clockChange, { maxLength: 10 }), fc.boolean()).map(([changes, crowd]) => (crowd
+            ? changes.map((c) => ({ ...c, change: { ...c.change, ...(c.change.date ? { date: DATES[0] } : {}), ...(c.change.habit ? { habit: HABITS[0] } : {}) } }))
+            : changes));
+        await fc.assert(fc.asyncProperty(runs, async (changes) => {
             clock = START;
             jest.setSystemTime(clock);
             clockOffsets.clear();
