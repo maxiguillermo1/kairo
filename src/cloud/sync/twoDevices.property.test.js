@@ -432,6 +432,43 @@ describe('two phones, one account', () => {
     });
 });
 
+describe('one phone: a day deleted under an open editor', () => {
+    // Row 88: the person grades a day A, then C, deletes it, and saves a note from an editor opened while
+    // it showed A. The queue sends grade C, the newest any save chose (row 85), and the day comes back C
+    // on both phones once they sync. Until then this phone shows A, since a delete keeps no grade here.
+    it.failing('shows the newest grade at once when an untouched editor brings the day back', async () => {
+        phones = createPhones();
+        await syncUntilQuiet(phones);
+        await save(phones.B, '2026-03-01', 'A', '');
+        const opened = await editorOpens(phones.B, '2026-03-01');
+        await save(phones.B, '2026-03-01', 'C', '');
+        tick();
+        await phones.B.mood.deleteEntry('2026-03-01');
+        await settle();
+        tick();
+        await phones.B.mood.upsertEntry({ date: '2026-03-01', mood: opened.mood, note: 'slept well', baseMood: opened.mood, baseNote: opened.note });
+        await settle();
+        expect((await phones.B.mood.getEntry('2026-03-01'))?.mood).toBe('C');
+    });
+
+    it('brings the day back with the newest grade on both phones once they sync', async () => {
+        phones = createPhones();
+        await syncUntilQuiet(phones);
+        await save(phones.B, '2026-03-01', 'A', '');
+        const opened = await editorOpens(phones.B, '2026-03-01');
+        await save(phones.B, '2026-03-01', 'C', '');
+        tick();
+        await phones.B.mood.deleteEntry('2026-03-01');
+        await settle();
+        tick();
+        await phones.B.mood.upsertEntry({ date: '2026-03-01', mood: opened.mood, note: 'slept well', baseMood: opened.mood, baseNote: opened.note });
+        await settle();
+        await syncUntilQuiet(phones);
+        const day = { '2026-03-01': { mood: 'C', note: 'slept well' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() }).toEqual({ A: day, B: day, cloud: day });
+    });
+});
+
 describe('two phones, one account: an app killed and opened again', () => {
     // Every phone's app is killed and opened again sooner or later. What it queued before must still
     // reach the other phone, so the queue lives on disk, not only in memory.
@@ -2036,8 +2073,11 @@ async function checkOwnDays(writes, session) {
         const own = (w) => w?.device === phone && w.index >= session[phone];
         const grade = ws.findLast((w) => w.type !== 'delete' && w.gradeChanged);
         const note = ws.findLast((w) => w.type === 'delete' || w.noteChanged);
+        // Row 88 (open): a day a delete removed, brought back by a save that left the grade as its editor
+        // opened, shows that editor's grade until the phone syncs, though the queue sends the newer one.
+        const broughtBack = grade && ws.some((w) => w.type === 'delete' && w.index > grade.index);
         const want = {
-            ...(own(grade) ? { mood: grade.mood } : {}),
+            ...(own(grade) && !broughtBack ? { mood: grade.mood } : {}),
             ...(own(note) ? { note: note.type === 'delete' ? '' : note.note } : {}),
         };
         const shown = Object.fromEntries(Object.keys(want).map((part) => [part, held?.[part] ?? (part === 'note' ? '' : null)]));
