@@ -1786,9 +1786,25 @@ const settingsCommand = fc.oneof(
 );
 
 /** Runs the settings commands and returns every change of the notes choice and of the appearance. */
+/**
+ * Session guarantees (Terry et al., 1994) for shared settings: a phone shows its own change with that
+ * change's time (read your writes), and the time it holds for a setting never goes back (monotonic
+ * reads). A pull that takes an older value, or a change that keeps no time, breaks one of them even
+ * when the phones agree at the end.
+ */
+async function checkSettingsSessions(seen, wrote) {
+    for (const name of ['A', 'B']) {
+        const { times } = await phones[name].settings.getSharedSettingsWithTimes();
+        for (const [key, at] of Object.entries({ ...seen[name], ...(wrote?.device === name ? { [wrote.key]: wrote.at } : {}) }))
+            expect({ phone: name, key, at: times[key] >= at }).toEqual({ phone: name, key, at: true });
+        seen[name] = { ...times };
+    }
+}
+
 async function runSettingsCommands(commands, s) {
     const choices = [];
     const appearances = [];
+    const seen = { A: {}, B: {} };
     let n = 0;
     for (const c of commands) {
         if (applyFault(c))
@@ -1796,15 +1812,18 @@ async function runSettingsCommands(commands, s) {
         const phone = phones[c.device];
         if (c.type === 'sync') {
             await sync(phone);
+            await checkSettingsSessions(seen);
             continue;
         }
         if (c.type === 'syncBoth') {
             tick();
             await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
             await settle();
+            await checkSettingsSessions(seen);
             continue;
         }
         const at = tick();
+        let wrote = null;
         if (c.type === 'notes') {
             // Choosing what the phone already shows changes nothing, as for the appearance.
             if ((await phone.settings.getSettings()).syncJournalNotes !== c.on)
@@ -1813,14 +1832,17 @@ async function runSettingsCommands(commands, s) {
         }
         else if (c.type === 'appearance') {
             // Choosing the appearance the phone already shows changes nothing, as the app intends.
-            if ((await phone.settings.getSettings()).appearance !== c.mode)
+            if ((await phone.settings.getSettings()).appearance !== c.mode) {
                 appearances.push({ mode: c.mode, at });
+                wrote = { device: c.device, key: 'appearance', at };
+            }
             await phone.settings.setAppearancePreference(c.mode);
         }
         else {
             await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: `${c.device} note ${(n += 1)}` });
         }
         await settle();
+        await checkSettingsSessions(seen, wrote);
     }
     return { choices, appearances };
 }
