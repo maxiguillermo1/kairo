@@ -15,18 +15,34 @@ function splitParams(source, params) {
 function placeholderCount(source) {
     return (source.match(/\?/g) ?? []).length;
 }
+/**
+ * The primary key a `CREATE TABLE` statement declares: `PRIMARY KEY (a, b)`, or a column declared
+ * `PRIMARY KEY`. INSERT OR REPLACE replaces the row with the same key, as SQLite does, so the fake
+ * keys each table as the migrations do and can't drift from them.
+ */
+function declaredPrimaryKey(statement) {
+    const composite = statement.match(/PRIMARY KEY\s*\(([^)]+)\)/i);
+    if (composite)
+        return composite[1].split(',').map((column) => column.trim());
+    const column = statement.match(/[(,]\s*(\w+)\s+\w+[^,()]*?\bPRIMARY KEY\b/i);
+    return column ? [column[1]] : null;
+}
 export function createInMemoryKairoDatabase() {
     const tables = new Map();
+    const keys = new Map();
     const meta = new Map();
     const ensureTable = (name) => {
         if (!tables.has(name))
             tables.set(name, []);
         return tables.get(name);
     };
-    const upsertRow = (tableName, row, pkCol) => {
+    const upsertRow = (tableName, row) => {
+        const key = keys.get(tableName);
+        if (!key)
+            throw new Error(`[testInMemoryDatabase] INSERT OR REPLACE into ${tableName}, which no CREATE TABLE gave a primary key`);
         const table = ensureTable(tableName);
-        const pk = String(row[pkCol]);
-        const i = table.findIndex((r) => String(r[pkCol]) === pk);
+        const same = (r) => key.every((column) => String(r[column]) === String(row[column]));
+        const i = table.findIndex(same);
         if (i >= 0)
             table[i] = row;
         else
@@ -50,6 +66,9 @@ export function createInMemoryKairoDatabase() {
                 const create = stmt.match(/CREATE TABLE IF NOT EXISTS\s+(\w+)/i);
                 if (create) {
                     ensureTable(create[1]);
+                    const key = declaredPrimaryKey(stmt);
+                    if (key)
+                        keys.set(create[1], key);
                     continue;
                 }
                 if (/^CREATE INDEX/i.test(stmt))
@@ -70,18 +89,7 @@ export function createInMemoryKairoDatabase() {
                     row[c] = vals[idx];
                 });
                 if (/INSERT OR REPLACE/i.test(normalized)) {
-                    if (tableName === 'habit_selections') {
-                        const table = ensureTable(tableName);
-                        const i = table.findIndex((r) => r.date === row.date && r.habit_id === row.habit_id);
-                        if (i >= 0)
-                            table[i] = row;
-                        else
-                            table.push(row);
-                    }
-                    else {
-                        const pkCol = tableName === 'mood_entries' ? 'date' : tableName === 'goals' ? 'id' : 'key';
-                        upsertRow(tableName, row, pkCol);
-                    }
+                    upsertRow(tableName, row);
                 }
                 else {
                     ensureTable(tableName).push(row);

@@ -30,6 +30,25 @@ describe('sqlite habits and goals persistence', () => {
         await getAsyncStorage().clear();
         resetSqliteTestHarness();
     });
+    // The fake kept one goal_progress row whatever its day, since it keyed that table by a column it doesn't
+    // have. A relaunch in the two-phone properties found it (2026-12-10). It now keys each table as its
+    // CREATE TABLE does, and goal_progress by goal and day.
+    it("keeps every day a goal logged, as the schema's (goal_id, date) key does", async () => {
+        const { ensureKairoSqliteReady } = require('./database');
+        const { persistGoalsRecordToSqlite, loadGoalsRecordFromSqlite } = require('./goalsStore');
+        const db = await ensureKairoSqliteReady();
+        const history = ['2026-03-01', '2026-03-02', '2026-03-03'].map((date, i) => ({ id: `run:${date}`, date, value: i + 1, note: '', createdAt: 100 + i }));
+        const goal = { id: 'run', title: 'Run', updatedAt: 1, history };
+        await persistGoalsRecordToSqlite(db, { version: 2, goalsById: { run: goal } });
+        await persistGoalsRecordToSqlite(db, { version: 2, goalsById: { run: { ...goal, updatedAt: 2, history: [...history.slice(0, 2), { ...history[2], value: 9 }] } } });
+        const loaded = await loadGoalsRecordFromSqlite(db);
+        expect(loaded.goalsById.run.history.map((h) => [h.date, h.value])).toEqual([['2026-03-01', 1], ['2026-03-02', 2], ['2026-03-03', 9]]);
+    });
+    it('refuses an INSERT OR REPLACE into a table no CREATE TABLE keyed', async () => {
+        const { createInMemoryKairoDatabase } = require('./testInMemoryDatabase');
+        const db = createInMemoryKairoDatabase();
+        await expect(db.runAsync('INSERT OR REPLACE INTO nowhere (a) VALUES (?)', 1)).rejects.toThrow('no CREATE TABLE gave a primary key');
+    });
     it('imports legacy habit selections into habit_selections on bootstrap', async () => {
         await getAsyncStorage().setItem('kairo.habitSelections', JSON.stringify({ v: 3, selections: { '2026-05-01': ['workout'] }, toggleTotals: {} }));
         const { ensureLocalPersistenceReady } = require('../bootstrap');

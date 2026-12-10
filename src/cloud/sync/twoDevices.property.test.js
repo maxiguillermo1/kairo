@@ -2738,7 +2738,12 @@ function expectedGoals(events) {
 
 async function runGoalCommands(commands, s, created = new Set()) {
     const events = [];
+    // How many events came before each phone's last sign-out, as for days.
+    const session = { A: 0, B: 0 };
     for (const c of commands) {
+        await checkOwnGoals(events, session);
+        if (c.type === 'signOutAndIn')
+            session[c.device] = events.length;
         if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
@@ -2837,7 +2842,50 @@ async function runGoalCommands(commands, s, created = new Set()) {
         }
         await settle();
     }
+    await checkOwnGoals(events, session);
     return events;
+}
+
+/**
+ * Read your writes for goals, part by part, as for days: the phone that made a goal's newest change
+ * shows the goal, or none after a delete, with the name, status, length or day's value it chose when it
+ * also made that part's newest change. A goal ever deleted is checked without its days, as at the end.
+ */
+async function checkOwnGoals(events, session) {
+    const byId = new Map();
+    events.forEach((e, index) => byId.set(e.goalId, [...(byId.get(e.goalId) ?? []), { ...e, index }]));
+    for (const [goalId, es] of byId) {
+        const last = es[es.length - 1];
+        const phone = last.device;
+        if (last.index < session[phone])
+            continue;
+        const held = (await phoneGoalStates(phones[phone]))[goalId] ?? null;
+        if (last.type === 'deleteGoal') {
+            expect({ phone, goalId, held }).toEqual({ phone, goalId, held: null });
+            continue;
+        }
+        const own = (e) => e?.device === phone && e.index >= session[phone];
+        const want = { live: true };
+        const name = es.findLast((e) => e.type === 'name');
+        if (own(name))
+            want.title = name.title;
+        const status = es.findLast((e) => e.type === 'status');
+        if (own(status))
+            want.status = status.status;
+        const length = es.findLast((e) => e.type === 'length');
+        if (own(length))
+            want.length = length.days;
+        if (!es.some((e) => e.type === 'deleteGoal')) {
+            for (const date of new Set(es.filter((e) => e.type === 'log').map((e) => e.date))) {
+                const log = es.findLast((e) => e.type === 'log' && e.date === date);
+                if (own(log))
+                    want[`day ${date}`] = log.value;
+            }
+        }
+        const shown = Object.fromEntries(Object.keys(want).map((part) => [part,
+            part === 'live' ? held !== null : part.startsWith('day ') ? held?.days[part.slice(4)] ?? null : held?.[part] ?? null]));
+        expect({ phone, goalId, ...shown }).toEqual({ phone, goalId, ...want });
+    }
 }
 
 /**
@@ -2967,7 +3015,7 @@ async function seedReminderDay() {
     for (const title of ['Seeded 1', 'Seeded 2', 'Seeded 3']) {
         const at = tick();
         const items = await phones.A.reminders.addTaskForDate(DATES[0], title);
-        events.push({ type: 'add', id: items.find((i) => i.title === title).id, date: DATES[0], done: false, at });
+        events.push({ type: 'add', id: items.find((i) => i.title === title).id, date: DATES[0], done: false, at, device: 'A' });
     }
     await settle();
     await syncUntilQuiet(phones);
@@ -2979,7 +3027,12 @@ async function runReminderCommands(commands, s) {
     let n = 0;
     // Row 78: what each phone's Reminders screen shows, as of its last look; a pull doesn't redraw it.
     const screens = { A: new Map(), B: new Map() };
+    // How many events came before each phone's last sign-out, as for days.
+    const session = { A: 0, B: 0 };
     for (const c of commands) {
+        await checkOwnReminders(events, session);
+        if (c.type === 'signOutAndIn')
+            session[c.device] = events.length;
         if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
@@ -2999,7 +3052,7 @@ async function runReminderCommands(commands, s) {
             screens[c.device].set(c.date, after);
             // A reminder a pull removed takes no tap.
             if (after.some((i) => i.id === item.id))
-                events.push({ type: 'toggleDone', id: item.id, date: c.date, done: !item.done, at });
+                events.push({ type: 'toggleDone', id: item.id, date: c.date, done: !item.done, at, device: c.device });
             continue;
         }
         if (c.type === 'sync') {
@@ -3022,7 +3075,7 @@ async function runReminderCommands(commands, s) {
             else
                 await scheduled(s, () => Promise.all([phone.engine.runSyncCycle(SESSION), s.schedule(Promise.resolve(), `${c.device} adds on ${c.date}`).then(add)]));
             const item = items.find((i) => i.title === title);
-            events.push({ type: 'add', id: item.id, date: c.date, done: false, at });
+            events.push({ type: 'add', id: item.id, date: c.date, done: false, at, device: c.device });
             if (c.type === 'addWhileSyncing') {
                 await settle();
                 // The add is the newest change anywhere, so the phone must still show it.
@@ -3039,7 +3092,7 @@ async function runReminderCommands(commands, s) {
                 if (open.length > 1) {
                     const ids = ARRANGEMENTS[c.arrangement](open.map((i) => i.id));
                     await phone.reminders.reorderOpenTasksForDate(c.date, ids);
-                    events.push({ type: 'reorder', date: c.date, ids, at });
+                    events.push({ type: 'reorder', date: c.date, ids, at, device: c.device });
                 }
                 await settle();
                 continue;
@@ -3048,21 +3101,60 @@ async function runReminderCommands(commands, s) {
             if (c.type === 'setTime') {
                 if (item.reminderMinutes !== c.minutes) {
                     await phone.reminders.setTaskReminderForDate(c.date, item.id, c.minutes);
-                    events.push({ type: 'setTime', id: item.id, date: c.date, minutes: c.minutes, at });
+                    events.push({ type: 'setTime', id: item.id, date: c.date, minutes: c.minutes, at, device: c.device });
                 }
             }
             else if (c.type === 'toggleDone') {
                 await phone.reminders.setTaskDoneForDate(c.date, item.id, !item.done);
-                events.push({ type: 'toggleDone', id: item.id, date: c.date, done: !item.done, at });
+                events.push({ type: 'toggleDone', id: item.id, date: c.date, done: !item.done, at, device: c.device });
             }
             else {
                 await phone.reminders.deleteTaskForDate(c.date, item.id);
-                events.push({ type: 'deleteReminder', id: item.id, date: c.date, at });
+                events.push({ type: 'deleteReminder', id: item.id, date: c.date, at, device: c.device });
             }
         }
         await settle();
     }
+    await checkOwnReminders(events, session);
     return events;
+}
+
+/**
+ * Read your writes for reminders, part by part, as for days: the phone that made a reminder's newest
+ * change shows it, gone after a delete, and done or not, or with the time of day, as it chose when it
+ * also made that part's newest change. A reorder changes neither.
+ */
+async function checkOwnReminders(events, session) {
+    const byId = new Map();
+    events.forEach((e, index) => {
+        if (e.type !== 'reorder')
+            byId.set(e.id, [...(byId.get(e.id) ?? []), { ...e, index }]);
+    });
+    for (const [id, es] of byId) {
+        const last = es[es.length - 1];
+        const phone = last.device;
+        if (last.index < session[phone])
+            continue;
+        const held = (await phones[phone].reminders.getTasksForDate(last.date)).find((i) => i.id === id) ?? null;
+        if (last.type === 'deleteReminder') {
+            expect({ phone, id, held }).toEqual({ phone, id, held: null });
+            continue;
+        }
+        const own = (e) => e?.device === phone && e.index >= session[phone];
+        const done = es.findLast((e) => e.type === 'add' || e.type === 'toggleDone');
+        const time = es.findLast((e) => e.type === 'add' || e.type === 'setTime');
+        const want = {
+            live: true,
+            ...(own(done) ? { done: done.type === 'toggleDone' && done.done } : {}),
+            ...(own(time) ? { minutes: time.type === 'setTime' ? time.minutes : null } : {}),
+        };
+        const shown = {
+            live: held !== null,
+            ...('done' in want ? { done: held?.done === true } : {}),
+            ...('minutes' in want ? { minutes: held?.reminderMinutes ?? null } : {}),
+        };
+        expect({ phone, id, ...shown }).toEqual({ phone, id, ...want });
+    }
 }
 
 /** Each day's last reorder, which every open reminder it arranged takes its place from (row 81). */
