@@ -2629,6 +2629,29 @@ const beforeSignIn = fc.oneof(
     fc.record({ type: fc.constant('sync'), device: fc.constant('A') }),
 );
 
+/** Rows 48 and 84: one change on phone B while its first sign-in runs, landing where the scheduler puts it. */
+const duringSignIn = fc.oneof(
+    fc.record({ type: fc.constant('save'), date, mood }),
+    fc.record({ type: fc.constant('toggle'), date, habit }),
+    fc.record({ type: fc.constant('add'), date }),
+);
+
+/** Makes the change on phone B and returns what it left: it is the newest change anywhere. */
+async function changeDuringSignIn(c) {
+    tick();
+    if (c.type === 'save') {
+        const opened = await editorOpens(phones.B, c.date);
+        await phones.B.mood.upsertEntry({ date: c.date, mood: c.mood, note: opened.note, baseMood: opened.mood, baseNote: opened.note });
+        return { ...c, gradeChanged: c.mood !== opened.mood };
+    }
+    if (c.type === 'toggle') {
+        const { habitIdsForDate } = await phones.B.habits.toggleHabitForDate(c.date, c.habit);
+        return { ...c, checked: habitIdsForDate.includes(c.habit) };
+    }
+    const items = await phones.B.reminders.addTaskForDate(c.date, 'Added during sign-in');
+    return { ...c, id: items.find((item) => item.title === 'Added during sign-in').id };
+}
+
 /** Each day's grade with the time it last changed, and the time of the day's last change (row 71). */
 async function moodsWithTimes(phone) {
     const out = {};
@@ -2713,6 +2736,106 @@ describe('two phones, one account: first sign-in', () => {
         await syncUntilQuiet(phones);
         const checked = [checkOff(day, habitId)];
         expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: checked, B: checked });
+    });
+
+    /**
+     * Row 84: phone B signs in for the first time, and `change` runs on it as the sign-in's pull starts
+     * reading the account, as a tap made while the sign-in is still working would.
+     */
+    async function signInWhile(change) {
+        let changed = false;
+        mockCloud.setRequestGate(async (r) => {
+            if (!changed && r.from === 'B' && r.op === 'select') {
+                changed = true;
+                tick();
+                await change();
+            }
+        });
+        try {
+            tick();
+            await phones.B.signIn();
+        }
+        finally {
+            mockCloud.setRequestGate(null);
+        }
+        await settle();
+        await syncUntilQuiet(phones);
+    }
+
+    // Row 84: a first sign-in reads what the phone made, pulls the account, then adds back what it read.
+    // A change made in between is the newest anywhere, and the phone must keep it.
+    it('row 84: a check-off cleared while the first sign-in runs stays cleared', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        const day = '2026-03-02';
+        tick();
+        await phones.B.habits.setHabitChecked(day, habitId, true);
+        await settle();
+        await signInWhile(() => phones.B.habits.setHabitChecked(day, habitId, false));
+        expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: [], B: [] });
+    });
+
+    it('row 84: a check-off made while the first sign-in runs stays', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [first, second] = HABITS;
+        const day = '2026-03-02';
+        tick();
+        await phones.B.habits.setHabitChecked(day, first, true);
+        await settle();
+        await signInWhile(() => phones.B.habits.setHabitChecked(day, second, true));
+        const checked = [checkOff(day, first), checkOff(day, second)].sort();
+        expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: checked, B: checked });
+    });
+
+    it('row 84: a reminder added while the first sign-in runs stays', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const day = '2026-03-02';
+        tick();
+        await phones.B.reminders.addTaskForDate(day, 'Before');
+        await settle();
+        await signInWhile(() => phones.B.reminders.addTaskForDate(day, 'During'));
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, titles: (await phone.reminders.getTasksForDate(day)).map((item) => item.title).sort() }).toEqual({ phone: phone.name, titles: ['Before', 'During'] });
+    });
+
+    it('row 84: a day logged on a goal while the first sign-in runs stays', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        tick();
+        const goal = await phones.B.goals.createGoal({ type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        await signInWhile(() => phones.B.goals.addGoalProgress(goal.id, '2026-03-02', 1));
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, days: (await phone.goals.getGoalById(goal.id))?.history.map((h) => h.date) }).toEqual({ phone: phone.name, days: ['2026-03-02'] });
+    });
+
+    it('row 84: a reminder deleted while the first sign-in runs stays deleted', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const day = '2026-03-02';
+        tick();
+        const [made] = await phones.B.reminders.addTaskForDate(day, 'Before');
+        await settle();
+        await signInWhile(() => phones.B.reminders.deleteTaskForDate(day, made.id));
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, titles: (await phone.reminders.getTasksForDate(day)).map((item) => item.title) }).toEqual({ phone: phone.name, titles: [] });
+    });
+
+    it('row 84: a goal deleted while the first sign-in runs stays deleted', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        tick();
+        const goal = await phones.B.goals.createGoal({ type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        await signInWhile(() => phones.B.goals.deleteGoal(goal.id));
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, goals: (await phone.goals.getGoals()).map((g) => g.title) }).toEqual({ phone: phone.name, goals: [] });
+    });
+
+    it('row 84: a mood saved while the first sign-in runs stays', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const day = '2026-03-02';
+        await save(phones.B, day, 'B', '');
+        await signInWhile(() => phones.B.mood.upsertEntry({ date: day, mood: 'D', note: '', baseMood: 'B', baseNote: '' }));
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, mood: (await phone.mood.getEntry(day))?.mood }).toEqual({ phone: phone.name, mood: 'D' });
     });
 
     /** Holds the phone's outbox writes until `release()`: its changes are made but not yet queued. */
@@ -2917,7 +3040,7 @@ describe('two phones, one account: first sign-in', () => {
     });
 
     it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 10 }), async (commands) => {
+        await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 10 }), fc.option(duringSignIn, { nil: null }), fc.scheduler(), async (commands, during, s) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
@@ -2979,7 +3102,11 @@ describe('two phones, one account: first sign-in', () => {
                 mockCloud.failReadOnce.clear();
                 mockCloud.failWriteOnce.clear();
                 tick();
-                await phones.B.signIn();
+                let changed = null;
+                await scheduled(s, () => Promise.all([
+                    phones.B.signIn(),
+                    ...(during ? [s.schedule(Promise.resolve(), 'B changes during its sign-in').then(async () => { changed = await changeDuringSignIn(during); })] : []),
+                ]));
                 await settle();
                 await syncUntilQuiet(phones);
 
@@ -3001,6 +3128,15 @@ describe('two phones, one account: first sign-in', () => {
                     for (const [day, items] of Object.entries(view))
                         expectedReminders[day] = [...(expectedReminders[day] ?? []), ...items].sort();
                 }
+                // The change made during the sign-in is the newest of all, so it decides its record.
+                if (changed?.type === 'save' && changed.gradeChanged)
+                    expectedMoods[changed.date] = changed.mood;
+                if (changed?.type === 'toggle') {
+                    const key = checkOff(changed.date, changed.habit);
+                    expectedCheckOffs.splice(0, expectedCheckOffs.length, ...[...expectedCheckOffs.filter((k) => k !== key), ...(changed.checked ? [key] : [])].sort());
+                }
+                if (changed?.type === 'add')
+                    expectedReminders[changed.date] = [...(expectedReminders[changed.date] ?? []), `${changed.id} open -`].sort();
                 for (const phone of [phones.A, phones.B]) {
                     expect(gradesOnly(await phoneView(phone))).toEqual(expectedMoods);
                     expect(await phoneCheckOffs(phone)).toEqual(expectedCheckOffs);

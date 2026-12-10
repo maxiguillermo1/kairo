@@ -2,12 +2,20 @@
  * @fileoverview The merge rules a first sign-in uses to keep what the device made before it (audit
  * row 41). The whole flow is tested in src/cloud/sync/syncDesign.prototype.test.js, "row 41".
  */
-import { captureLocalBeforeFirstSignIn, hasLocalData, trackedAfterFirstSignIn, unionDayItems, unionGoals, unionIds, unionSelections, unionTasksRecord } from './firstSignInMerge';
+import { captureLocalBeforeFirstSignIn, hasLocalData, trackedAfterFirstSignIn, unionDayItems, unionGoals, unionIds, unionSelections, unionTasksRecord, withoutChangedSince } from './firstSignInMerge';
 
 describe('first sign-in merge rules', () => {
     it("adds the device's check-offs to the account's, per day", () => {
         expect(unionSelections({ '2026-11-01': ['meditate'], '2026-11-05': ['read_book'] }, { '2026-11-05': ['workout', 'read_book'] }))
             .toEqual({ '2026-11-01': ['meditate'], '2026-11-05': ['read_book', 'workout'] });
+    });
+
+    // Row 84: a check-off changed while the sign-in ran is newer than what was read before it.
+    it('leaves out the check-offs changed since they were read, and a day left with none', () => {
+        const read = { '2026-11-01': ['workout', 'read_book'], '2026-11-05': ['meditate'] };
+        const changedAt = new Map([['2026-11-01|read_book', 5], ['2026-11-05|meditate', 6], ['2026-11-09|workout', 7]]);
+        expect(withoutChangedSince(read, changedAt)).toEqual({ '2026-11-01': ['workout'] });
+        expect(withoutChangedSince(read, new Map())).toEqual(read);
     });
 
     it("adds the device's ids after the account's, without duplicates", () => {

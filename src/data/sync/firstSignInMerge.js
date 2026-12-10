@@ -9,11 +9,12 @@
  * @module data/sync/firstSignInMerge
  */
 import { getAllEntries } from '../storage/moodStorage';
-import { getHabitSelectionsRecordSnapshot, setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
+import { getHabitSelectionsRecordSnapshot, mergeHabitSelectionsForSync } from '../storage/habitSelectionsStorage';
 import { mergeTrackedHabitsForSync } from '../storage/habitTrackingStorage';
 import { getGoals, replaceGoalsForSync } from '../storage/goalsStorage';
 import { GOAL_PARTS, goalFieldsTimeOf, goalPartTime } from '../model/goal';
 import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, replaceTaskDayShardForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
+import { habitKey } from '../../cloud/sync/habitMerge';
 
 /** Per date, the account's habit ids, then the device's that the account lacks. */
 export function unionSelections(account, device) {
@@ -21,6 +22,21 @@ export function unionSelections(account, device) {
     for (const [date, ids] of Object.entries(device)) {
         const have = out[date] ?? [];
         out[date] = [...have, ...ids.filter((id) => !have.includes(id))];
+    }
+    return out;
+}
+
+/**
+ * The device's check-offs without those changed since they were read (`changedAt`, the times of the
+ * phone's queued check-off changes). A change made while the sign-in runs is newer than the read, and
+ * the pull kept it, so adding back what was read would undo it (audit row 84).
+ */
+export function withoutChangedSince(selections, changedAt) {
+    const out = {};
+    for (const [date, ids] of Object.entries(selections)) {
+        const kept = ids.filter((id) => !changedAt.has(habitKey(date, id)));
+        if (kept.length > 0)
+            out[date] = kept;
     }
     return out;
 }
@@ -120,13 +136,10 @@ export function hasLocalData(captured) {
 
 /** Adds back what the device held before the pull. The writes queue nothing; the caller uploads. */
 export async function mergeCapturedIntoLocal(captured) {
-    const [selections, goals, tasksRecord] = await Promise.all([
-        getHabitSelectionsRecordSnapshot(),
-        getGoals(),
-        getTasksRecordSnapshot(),
-    ]);
+    const [goals, tasksRecord] = await Promise.all([getGoals(), getTasksRecordSnapshot()]);
     const checkedHere = [...new Set(Object.values(captured.selections).flat())];
-    await setAllHabitSelectionsRecord(unionSelections(selections, captured.selections));
+    // Under the habits write lock, so a check-off tapped now lands before or after the merge (row 84).
+    await mergeHabitSelectionsForSync((selections, changedAt) => unionSelections(selections, withoutChangedSince(captured.selections, changedAt)));
     const now = Date.now();
     await mergeTrackedHabitsForSync((tracked) => trackedAfterFirstSignIn(tracked, checkedHere, now));
     await replaceGoalsForSync(unionGoals(goals, captured.goals));
