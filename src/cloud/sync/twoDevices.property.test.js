@@ -83,8 +83,11 @@ function tick() {
 /** The bridge's enqueue chain is promises only, so one macrotask turn lets it finish. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-/** One phone: its own module registry, database and storage, signed in to the shared account. */
-function createDevice(name, { notesOn, signedIn = true }) {
+/**
+ * One phone: its own module registry, database and storage, signed in to the shared account. `kept`
+ * is the database a relaunched phone opens again.
+ */
+function createDevice(name, { notesOn, signedIn = true, kept = null }) {
     let device;
     mockLoadingPhone = name;
     if (signedIn)
@@ -94,7 +97,9 @@ function createDevice(name, { notesOn, signedIn = true }) {
     jest.isolateModules(() => {
         const database = require('../../data/persistence/sqlite/database');
         const { createInMemoryKairoDatabase } = require('../../data/persistence/sqlite/testInMemoryDatabase');
-        database.__setKairoSqliteDatabaseForTests(createInMemoryKairoDatabase());
+        const sqlite = kept ?? createInMemoryKairoDatabase();
+        database.__setKairoSqliteDatabaseForTests(sqlite);
+        const asyncStorage = require('@react-native-async-storage/async-storage');
         const engine = require('./syncEngine');
         const { kairoCloudPullApplier } = require('../../data/sync/cloudPullApplier');
         // 'settings': the phone's own Sync journal notes switch decides, as in the app.
@@ -125,9 +130,12 @@ function createDevice(name, { notesOn, signedIn = true }) {
                 engine.pauseSync();
                 await syncLink.setSyncLink(next);
             },
-            /** The same person signs in on a waiting phone: AuthContext links it again and resumes sync. */
+            /**
+             * The same person signs in on a waiting phone: AuthContext reads the link it saved, links the
+             * phone again and resumes sync. It reads it from storage, as a relaunched phone holds none in memory.
+             */
             signInAgain: async () => {
-                if (syncLink.peekSyncLink()?.state !== 'needs_sign_in')
+                if ((await syncLink.loadSyncLink()).state !== 'needs_sign_in')
                     return;
                 mockSignedIn.add(name);
                 authCache.setCachedAuthSession(SESSION);
@@ -146,6 +154,9 @@ function createDevice(name, { notesOn, signedIn = true }) {
                 await syncLink.setSyncLink(syncLink.NEVER_LINKED);
             },
             name,
+            notesOn,
+            sqlite,
+            asyncStorage: asyncStorage.default ?? asyncStorage,
             mood: require('../../data/storage/moodStorage'),
             habits: require('../../data/storage/habitSelectionsStorage'),
             tracked: require('../../data/storage/habitTrackingStorage'),
@@ -161,6 +172,19 @@ function createDevice(name, { notesOn, signedIn = true }) {
     });
     mockLoadingPhone = null;
     return device;
+}
+
+/**
+ * The phone's app is killed and opened again. What it kept on disk stays: its AsyncStorage and its
+ * database. What it held in memory goes: caches, the loaded change clock and sync link, queued-change
+ * notes and open screens. Called between commands, with nothing of the phone's still running.
+ */
+async function relaunchDevice(old) {
+    const kept = await old.asyncStorage.multiGet(await old.asyncStorage.getAllKeys());
+    const next = createDevice(old.name, { notesOn: old.notesOn, signedIn: mockSignedIn.has(old.name), kept: old.sqlite });
+    await next.asyncStorage.multiSet(kept.filter(([, value]) => value != null));
+    next.signInAfter = old.signInAfter;
+    return next;
 }
 
 function createPhones({ notesOn = true } = {}) {
@@ -405,6 +429,23 @@ describe('two phones, one account', () => {
         const later = { '2026-03-01': { mood: 'A', note: 'slept well' } };
         expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
             .toEqual({ A: later, B: later, cloud: later });
+    });
+});
+
+describe('two phones, one account: an app killed and opened again', () => {
+    // Every phone's app is killed and opened again sooner or later. What it queued before must still
+    // reach the other phone, so the queue lives on disk, not only in memory.
+    it('a change queued before the app was killed reaches the other phone after it opens again', async () => {
+        phones = createPhones();
+        // Both phones have synced, so a change goes to the queue rather than the first sync's upload.
+        await syncUntilQuiet(phones);
+        await save(phones.A, '2026-03-01', 'B', 'quiet day');
+        expect(await phones.A.outbox.peekOutbox()).not.toEqual([]);
+        phones.A = await relaunchDevice(phones.A);
+        await syncUntilQuiet(phones);
+        const saved = { '2026-03-01': { mood: 'B', note: 'quiet day' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: saved, B: saved, cloud: saved });
     });
 });
 
@@ -1739,9 +1780,14 @@ function applyFault(c) {
  * end). Signing out and back in, which the person does only once Account says every change is
  * uploaded. None of them changes how any record should end.
  */
+/**
+ * What happens to a phone outside its screens: its login is revoked, its person signs out and in again,
+ * or its app is killed and opened again.
+ */
 const account = fc.oneof(
     fc.record({ type: fc.constant('revoke'), device, waitFor: fc.nat(5) }),
     fc.record({ type: fc.constant('signOutAndIn'), device }),
+    fc.record({ type: fc.constant('relaunch'), device }),
 );
 async function applyAccount(c) {
     for (const waiting of [phones.A, phones.B]) {
@@ -1754,6 +1800,9 @@ async function applyAccount(c) {
     if (c.type === 'revoke') {
         await phone.revoke();
         phone.signInAfter = c.waitFor;
+    }
+    else if (c.type === 'relaunch') {
+        phones[c.device] = await relaunchDevice(phone);
     }
     else if (c.type !== 'signOutAndIn')
         return false;
@@ -1834,8 +1883,12 @@ async function runCommands(commands, s) {
     // the other phone's changes can land while it stays open, as they can on Today or in the calendar.
     const editors = { A: new Map(), B: new Map() };
     for (const c of commands) {
-        if (applyFault(c) || (await applyAccount(c)))
+        if (applyFault(c) || (await applyAccount(c))) {
+            // A relaunch closes the phone's screens, and the editors on them.
+            if (c.type === 'relaunch')
+                editors[c.device].clear();
             continue;
+        }
         const phone = phones[c.device];
         if (c.type === 'openEditor') {
             editors[c.device].set(c.date, await editorOpens(phone, c.date));
