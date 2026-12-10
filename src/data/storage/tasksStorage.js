@@ -753,10 +753,11 @@ export async function setTaskDoneForDate(date, id, done) {
         const current = await getDayShardItems(date);
         let changed = false;
         const now = Date.now();
-        // Row 74: marking a reminder as it already is writes nothing, as a save that changes nothing
-        // (row 64), and a change moves only this part's time.
+        // Row 74: a change moves only this part's time. Row 78: the tap is the person's choice as of
+        // now, so it takes the time even when the phone already holds it, from a pull the screen
+        // hadn't shown, and the other phone's older change can't win over it.
         const next = current.map((item) => {
-            if (item.id !== id || item.done === done)
+            if (item.id !== id)
                 return item;
             changed = true;
             return { ...item, done, doneAt: now, createdAt: item.createdAt || now };
@@ -775,7 +776,7 @@ export async function setTaskReminderForDate(date, id, minutes) {
         const reminder = taskReminderForDay(date, minutes)[0]?.minutesFromMidnight ?? null;
         const now = Date.now();
         const next = current.map((item) => {
-            if (item.id !== id || item.reminderMinutes === reminder)
+            if (item.id !== id)
                 return item;
             changed = true;
             return { ...item, reminderMinutes: reminder, remindAt: now };

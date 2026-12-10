@@ -60,13 +60,15 @@ describe('goalsStorage foundation', () => {
         expect(await goals.resumeGoal(shown.id)).toMatchObject({ title: 'Run 5k', durationDays: 30, status: 'active', archivedAt: null, completedAt: null });
         expect((await goals.getGoalById(shown.id)).history.map((h) => h.date)).toEqual(['2026-05-11']);
     });
-    it("a goal's length set to what it already is writes nothing", async () => {
+    // Row 78: setting the length a goal already has, from a screen a pull got ahead of, keeps the goal
+    // as it is and takes the time: it is the person's latest choice.
+    it("a goal's length set to what it already is keeps it and takes the time", async () => {
         const goals = require('./goalsStorage');
         const created = await goals.upsertGoal({ title: 'Read', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: 30 });
         const before = await goals.getGoalById(created.id);
         const at = jest.spyOn(Date, 'now').mockReturnValue(before.updatedAt + 1000);
         try {
-            expect(await goals.setGoalLength(created.id, 30)).toMatchObject({ updatedAt: before.updatedAt });
+            expect(await goals.setGoalLength(created.id, 30)).toMatchObject({ durationDays: 30, status: 'active', lengthAt: before.updatedAt + 1000, statusAt: before.statusAt });
             expect(await goals.setGoalLength(created.id, null)).toMatchObject({ durationDays: null, updatedAt: before.updatedAt + 1000 });
         }
         finally {
@@ -105,8 +107,8 @@ describe('goalsStorage foundation', () => {
         }
     });
     // Row 77: a goal's status and its length each keep the time they last changed. A change moves only
-    // the part it touches, pausing a paused goal writes nothing, a log that completes the goal moves the
-    // status time, and the times survive a restart.
+    // the part it touches, a log that completes the goal moves the status time, and the times survive a
+    // restart.
     it('each change moves only the time of the part it touches, across a restart', async () => {
         const goals = require('./goalsStorage');
         let now = 2_000_000;
@@ -117,9 +119,10 @@ describe('goalsStorage foundation', () => {
             now += 1000;
             expect(await goals.archiveGoal(made.id)).toMatchObject({ status: 'archived', statusAt: 2_001_000, lengthAt: 2_000_000 });
             now += 1000;
-            expect(await goals.archiveGoal(made.id)).toMatchObject({ archivedAt: 2_001_000, statusAt: 2_001_000, updatedAt: 2_001_000 });
+            // Row 78: pausing a goal already paused keeps when it paused and takes the time.
+            expect(await goals.archiveGoal(made.id)).toMatchObject({ status: 'archived', archivedAt: 2_001_000, statusAt: 2_002_000, lengthAt: 2_000_000 });
             now += 1000;
-            expect(await goals.setGoalLength(made.id, 3)).toMatchObject({ statusAt: 2_001_000, lengthAt: 2_003_000 });
+            expect(await goals.setGoalLength(made.id, 3)).toMatchObject({ statusAt: 2_002_000, lengthAt: 2_003_000 });
             now += 1000;
             await goals.resumeGoal(made.id);
             for (const day of ['2026-05-11', '2026-05-12']) {
@@ -350,7 +353,7 @@ describe('goalsStorage foundation', () => {
         expect(g.history[0].value).toBe(30);
         expect(g.progress.currentValue).toBe(30);
     });
-    it('completeGoal marks an active goal completed', async () => {
+    it('completeGoal marks an active goal completed, and a goal that is not active stays as it is', async () => {
         const goals = require('./goalsStorage');
         const g = await goals.upsertGoal({
             title: 'Finish line',
@@ -361,6 +364,13 @@ describe('goalsStorage foundation', () => {
         const list = await goals.getGoals();
         expect(list[0]?.status).toBe('completed');
         expect(list[0]?.completedAt).not.toBeNull();
+        const at = jest.spyOn(Date, 'now').mockReturnValue(list[0].updatedAt + 1000);
+        try {
+            expect(await goals.completeGoal(g.id)).toMatchObject({ updatedAt: list[0].updatedAt, completedAt: list[0].completedAt });
+        }
+        finally {
+            at.mockRestore();
+        }
     });
     it('migrates v1 disk record to v2 and snapshots pre-migration JSON', async () => {
         const mod = require('@react-native-async-storage/async-storage');

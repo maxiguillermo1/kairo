@@ -275,8 +275,9 @@ export async function getHabitMarkedDayCounts() {
 /**
  * Leaves one habit checked or cleared on a day, as the person asked. A screen passes the state it
  * showed, flipped: it doesn't hear about a pull, so flipping what the phone holds could undo a
- * check-off another phone sent since it loaded (audit row 66). Writes nothing when the day already
- * holds that state.
+ * check-off another phone sent since it loaded (audit row 66). The tap is the person's choice as of
+ * now, so it is written with its time even when the day already holds that state, from a pull the
+ * screen hadn't shown: the other phone's older change, uploaded later, can't win over it (row 78).
  */
 export async function setHabitChecked(date, habitId, checked) {
     return writeHabitCheck(date, habitId, () => checked === true);
@@ -297,10 +298,8 @@ async function writeHabitCheck(date, habitId, decide) {
         const base = all.selections[date] ?? [];
         const had = base.includes(habitId);
         const checked = decide(had);
-        if (checked === had)
-            return { habitIdsForDate: orderHabitIdsForPersist(base), markedDayCounts: deriveMarkedDayCountsFromSelections(all.selections) };
         const next = checked
-            ? orderHabitIdsForPersist([...base, habitId])
+            ? orderHabitIdsForPersist(had ? base : [...base, habitId])
             : orderHabitIdsForPersist(base.filter((id) => id !== habitId));
         if (next.length === 0)
             delete all.selections[date];

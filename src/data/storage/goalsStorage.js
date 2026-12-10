@@ -307,7 +307,7 @@ export async function createGoal(fields) {
  * screen loaded earlier is written back (audit row 65). Writes nothing when nothing changes. A change
  * to the goal's fields moves their time (`fieldsAt`, row 72), which a log doesn't.
  */
-async function patchGoal(goalId, patch) {
+async function patchGoal(goalId, patch, chosen = []) {
     return withWriteLock(async () => {
         const record = cloneRecord(await getRecord());
         const goal = record.goalsById[goalId];
@@ -315,10 +315,15 @@ async function patchGoal(goalId, patch) {
             return null;
         const now = Date.now();
         const changes = patch(goal, now);
-        if (Object.entries(changes).every(([key, value]) => goal[key] === value))
+        if (chosen.length === 0 && Object.entries(changes).every(([key, value]) => goal[key] === value))
             return cloneGoal(goal);
         const next = { ...goal, ...changes };
-        record.goalsById[goalId] = canonicalizeGoalModel({ ...next, ...partTimesAfter(goal, next, now), updatedAt: now, fieldsAt: now });
+        // Row 78: a part the person chose takes the time even when it already holds that value, from a
+        // pull the screen hadn't shown, so the other phone's older change can't win over the choice.
+        const times = partTimesAfter(goal, next, now);
+        for (const at of chosen)
+            times[at] = now;
+        record.goalsById[goalId] = canonicalizeGoalModel({ ...next, ...times, updatedAt: now, fieldsAt: now });
         await persistRecord(record);
         return cloneGoal(record.goalsById[goalId]);
     });
@@ -336,11 +341,11 @@ export async function setGoalLength(goalId, durationDays) {
         durationDays,
         status: durationDays === null && goal.status === 'completed' ? 'active' : goal.status,
         completedAt: durationDays === null ? null : goal.completedAt,
-    }));
+    }), ['lengthAt']);
 }
 /** Makes a paused or completed goal active again. */
 export async function resumeGoal(goalId) {
-    return patchGoal(goalId, () => ({ status: 'active', completedAt: null, archivedAt: null }));
+    return patchGoal(goalId, () => ({ status: 'active', completedAt: null, archivedAt: null }), ['statusAt']);
 }
 export async function addGoalProgress(goalId, date, value, noteRaw = '') {
     if (!isValidISODateKey(date) || !Number.isFinite(value) || value < 0)
@@ -396,9 +401,9 @@ export async function addGoalProgress(goalId, date, value, noteRaw = '') {
 export async function completeGoal(goalId) {
     return patchGoal(goalId, (goal, now) => (goal.status === 'active' ? { status: 'completed', completedAt: now } : {}));
 }
-/** Pauses a goal. Pausing a paused goal writes nothing (row 77), as any change that changes nothing. */
+/** Pauses a goal. Pausing a goal a pull already paused keeps when it paused and takes the time (row 78). */
 export async function archiveGoal(goalId) {
-    return patchGoal(goalId, (goal, now) => (goal.status === 'archived' ? {} : { status: 'archived', archivedAt: now }));
+    return patchGoal(goalId, (goal, now) => (goal.status === 'archived' ? {} : { status: 'archived', archivedAt: now }), ['statusAt']);
 }
 export async function deleteGoal(goalId) {
     return withWriteLock(async () => {

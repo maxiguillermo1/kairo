@@ -4,7 +4,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resetPersistenceBootstrapForTests } from '../persistence/bootstrap';
-import { clearAllHabitSelections, getHabitMarkedDayCounts, getHabitSelectionsCacheGeneration, getHabitSelectionsForDate, resetHabitSelectionsStorageSessionStateForTests, setHabitChecked, toggleHabitForDate, } from './habitSelectionsStorage';
+import { clearAllHabitSelections, getHabitMarkedDayCounts, getHabitSelectionsForDate, resetHabitSelectionsStorageSessionStateForTests, setHabitChecked, toggleHabitForDate, } from './habitSelectionsStorage';
 const KEY = 'kairo.habitSelections';
 describe('habitSelectionsStorage', () => {
     beforeEach(async () => {
@@ -33,15 +33,27 @@ describe('habitSelectionsStorage', () => {
         await setHabitChecked('2026-06-05', 'workout', false);
         expect(await getHabitSelectionsForDate('2026-06-05')).toEqual([]);
     });
-    // Every write moves the cache generation, which open screens compare to decide whether to reload.
-    it('setHabitChecked writes nothing when the day already holds that state', async () => {
-        await setHabitChecked('2026-06-06', 'workout', true);
-        const generation = getHabitSelectionsCacheGeneration();
-        expect((await setHabitChecked('2026-06-06', 'workout', true)).habitIdsForDate).toEqual(['workout']);
-        expect((await setHabitChecked('2026-06-06', 'read_book', false)).habitIdsForDate).toEqual(['workout']);
-        expect(getHabitSelectionsCacheGeneration()).toBe(generation);
-        await setHabitChecked('2026-06-06', 'read_book', true);
-        expect(getHabitSelectionsCacheGeneration()).toBe(generation + 1);
+    // Row 78: a tap is the person's choice as of now. When the day already holds it, from a pull the
+    // screen hadn't shown, the day stays as it is and sync gets the tap with its time, so the other
+    // phone's older change, uploaded later, can't win over it.
+    it('setHabitChecked to what the day already holds keeps the day and hands sync the tap with its time', async () => {
+        const bridge = require('../sync/syncBridge');
+        const notified = jest.spyOn(bridge, 'notifyHabitChanges');
+        const at = jest.spyOn(Date, 'now');
+        try {
+            await setHabitChecked('2026-06-06', 'workout', true);
+            at.mockReturnValue(7000);
+            expect((await setHabitChecked('2026-06-06', 'workout', true)).habitIdsForDate).toEqual(['workout']);
+            expect((await setHabitChecked('2026-06-06', 'read_book', false)).habitIdsForDate).toEqual(['workout']);
+            expect(notified.mock.calls.slice(-2).map(([changes]) => changes)).toEqual([
+                [{ date: '2026-06-06', habitId: 'workout', checked: true, at: 7000 }],
+                [{ date: '2026-06-06', habitId: 'read_book', checked: false, at: 7000 }],
+            ]);
+        }
+        finally {
+            at.mockRestore();
+            notified.mockRestore();
+        }
     });
     it('counts one per day across three dates', async () => {
         await toggleHabitForDate('2026-06-10', 'meditate');

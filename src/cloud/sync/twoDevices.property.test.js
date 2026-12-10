@@ -496,6 +496,50 @@ describe('two phones, one account: a screen loaded before a sync', () => {
         for (const phone of [phones.A, phones.B])
             expect(await phone.goals.getGoalById(id)).toMatchObject({ status: 'archived', durationDays: 30 });
     });
+    // Row 78: A's pause lands after a pull gave A a paused goal already, from B's earlier pause, and B
+    // then uploads a resume it made before A's pause. The pause is the person's latest choice.
+    it("row 78: a goal paused on a screen a pull got ahead of stays paused over the other phone's older resume", async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.B.goals.archiveGoal(id);
+        await settle();
+        await sync(phones.B);
+        tick();
+        await phones.B.goals.resumeGoal(id);
+        await settle();
+        await sync(phones.A);
+        expect(await phones.A.goals.getGoalById(id)).toMatchObject({ status: 'archived' });
+        // A's screen still shows the goal active, and the person pauses it.
+        tick();
+        await phones.A.goals.archiveGoal(id);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, status: (await phone.goals.getGoalById(id)).status }).toEqual({ phone: phone.name, status: 'archived' });
+    });
+    it("row 78: a goal's length set on a screen a pull got ahead of stays over the other phone's older length", async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.B.goals.setGoalLength(id, 30);
+        await settle();
+        await sync(phones.B);
+        tick();
+        await phones.B.goals.setGoalLength(id, 7);
+        await settle();
+        await sync(phones.A);
+        expect(await phones.A.goals.getGoalById(id)).toMatchObject({ durationDays: 30 });
+        // A's screen still shows 7 days, and the person sets 30.
+        tick();
+        await phones.A.goals.setGoalLength(id, 30);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, length: (await phone.goals.getGoalById(id)).durationDays }).toEqual({ phone: phone.name, length: 30 });
+    });
     it('row 72: a day logged after the other phone changed and deleted the goal brings it back with that change', async () => {
         phones = createPhones();
         const id = await newGoal(phones.A);
@@ -529,6 +573,32 @@ describe('two phones, one account: a screen loaded before a sync', () => {
         // The person taps the unchecked habit on B's screen to check it.
         tick();
         await phones.B.habits.setHabitChecked(day, habitId, !shown);
+        await settle();
+        await syncUntilQuiet(phones);
+        const checked = async (phone) => (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId);
+        const live = (mockCloud.tables.habit_selections ?? []).filter((r) => r.date === day && r.habit_id === habitId && !r.deleted_at);
+        expect({ A: await checked(phones.A), B: await checked(phones.B), cloud: live.length === 1 })
+            .toEqual({ A: true, B: true, cloud: true });
+    });
+
+    // Row 78: A's tap lands after a pull gave A that check-off already, from B's earlier change, and B
+    // then uploads a change it made before A's tap. The tap is the person's latest choice, so it stays.
+    it("row 78: a check-off tapped on a screen a pull got ahead of still wins over the other phone's older change", async () => {
+        phones = createPhones();
+        const [habitId] = HABITS;
+        const day = '2026-03-02';
+        tick();
+        await phones.B.habits.setHabitChecked(day, habitId, true);
+        await settle();
+        await sync(phones.B);
+        tick();
+        await phones.B.habits.setHabitChecked(day, habitId, false);
+        await settle();
+        await sync(phones.A);
+        expect(await phones.A.habits.getHabitSelectionsForDate(day)).toContain(habitId);
+        // A's screen still shows the habit unchecked, and the person taps it to check it.
+        tick();
+        await phones.A.habits.setHabitChecked(day, habitId, true);
         await settle();
         await syncUntilQuiet(phones);
         const checked = async (phone) => (await phone.habits.getHabitSelectionsForDate(day)).includes(habitId);
@@ -623,6 +693,50 @@ describe('two phones, one account: a reminder changed on both', () => {
         return [items.find((i) => i.title === 'First'), items.find((i) => i.title === 'Second')];
     };
     const shown = async (phone, day, id) => (await phone.reminders.getTasksForDate(day)).find((i) => i.id === id);
+    // Row 78: A's tap lands after a pull gave A that state already, from B's earlier change, and B then
+    // uploads a change it made before A's tap. The tap is the person's latest choice, so it stays.
+    it("row 78: a reminder marked done on a screen a pull got ahead of still wins over the other phone's older change", async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        const [first] = await twoReminders(day);
+        tick();
+        await phones.B.reminders.setTaskDoneForDate(day, first.id, true);
+        await settle();
+        await sync(phones.B);
+        tick();
+        await phones.B.reminders.setTaskDoneForDate(day, first.id, false);
+        await settle();
+        await sync(phones.A);
+        expect(await shown(phones.A, day, first.id)).toMatchObject({ done: true });
+        // A's screen still shows First open, and the person marks it done.
+        tick();
+        await phones.A.reminders.setTaskDoneForDate(day, first.id, true);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, done: (await shown(phone, day, first.id))?.done }).toEqual({ phone: phone.name, done: true });
+    });
+    it("row 78: a reminder's time set on a screen a pull got ahead of still wins over the other phone's older change", async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        const [first] = await twoReminders(day);
+        tick();
+        await phones.B.reminders.setTaskReminderForDate(day, first.id, 540);
+        await settle();
+        await sync(phones.B);
+        tick();
+        await phones.B.reminders.setTaskReminderForDate(day, first.id, null);
+        await settle();
+        await sync(phones.A);
+        expect(await shown(phones.A, day, first.id)).toMatchObject({ reminderMinutes: 540 });
+        // A's screen still shows no time, and the person picks 9:00.
+        tick();
+        await phones.A.reminders.setTaskReminderForDate(day, first.id, 540);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, minutes: (await shown(phone, day, first.id))?.reminderMinutes }).toEqual({ phone: phone.name, minutes: 540 });
+    });
     it('row 74: a reminder marked done on one phone stays done when the other phone reorders the day', async () => {
         phones = createPhones();
         const day = '2026-03-01';
@@ -1650,7 +1764,8 @@ const cloudCheckOffs = () => (mockCloud.tables.habit_selections ?? [])
 
 /**
  * Runs the habit commands and returns each change with its time and whether it left the habit
- * checked. A tap that asks for the state the phone already holds changes nothing, so it adds none.
+ * checked. A tap flips what its screen showed, and is the person's choice as of now even when the
+ * phone already holds that state from a pull the screen hadn't shown, so every tap counts (row 78).
  */
 async function runHabitCommands(commands, s) {
     const toggles = [];
@@ -1669,14 +1784,12 @@ async function runHabitCommands(commands, s) {
             if (!shown[c.device].has(c.date))
                 await look(c.device, c.date);
             const want = !shown[c.device].get(c.date).has(c.habit);
-            const had = (await phone.habits.getHabitSelectionsForDate(c.date)).includes(c.habit);
             const at = tick();
             const { habitIdsForDate } = await phone.habits.setHabitChecked(c.date, c.habit, want);
             await settle();
             shown[c.device].set(c.date, new Set(habitIdsForDate));
             expect(habitIdsForDate.includes(c.habit)).toBe(want);
-            if (had !== want)
-                toggles.push({ key: checkOff(c.date, c.habit), checked: want, at });
+            toggles.push({ key: checkOff(c.date, c.habit), checked: want, at });
         }
         else if (c.type === 'sync') {
             await sync(phone);
@@ -1985,6 +2098,9 @@ async function runGoalCommands(commands, s) {
             const goal = await phone.goals.getGoalById(c.goalId);
             if (!goal)
                 continue;
+            // The Goals screen offers Pause on an active goal and Resume on a paused one.
+            if ((c.type === 'pause' && goal.status !== 'active') || (c.type === 'resume' && goal.status === 'active'))
+                continue;
             if (c.type === 'pause')
                 await phone.goals.archiveGoal(c.goalId);
             else if (c.type === 'resume')
@@ -1994,7 +2110,8 @@ async function runGoalCommands(commands, s) {
             const after = await phone.goals.getGoalById(c.goalId);
             if (after.status !== goal.status)
                 events.push({ type: 'status', device: c.device, goalId: c.goalId, status: after.status, at });
-            if (after.durationDays !== goal.durationDays)
+            // A length set is the person's choice even when the goal already has it (row 78).
+            if (c.type === 'setLength' || after.durationDays !== goal.durationDays)
                 events.push({ type: 'length', device: c.device, goalId: c.goalId, days: after.durationDays, at });
         }
         else {

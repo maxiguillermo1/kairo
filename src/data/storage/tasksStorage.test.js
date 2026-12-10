@@ -24,9 +24,10 @@ describe('tasksStorage foundation', () => {
         await tasks.replaceTaskDayShardForSync('2026-09-03', [{ ...added, id: 'restored', title: 'Pack for the trip' }]);
         expect(at()).toBeGreaterThan(generation);
     });
-    // Row 74: a reminder's parts each keep the time they last changed. A change that changes nothing
-    // writes nothing, and a reorder moves only the place of the reminders it moved.
-    it("each change moves only its part's time, and a change that changes nothing writes nothing", async () => {
+    // Row 74: a reminder's parts each keep the time they last changed, and a reorder moves only the
+    // place of the reminders it moved. Row 78: choosing what a part already is keeps its value and takes
+    // the time, since it is the person's latest choice.
+    it("each change moves only its part's time, and choosing what a part already is takes the time", async () => {
         const tasks = require('./tasksStorage');
         let now = 1_000_000;
         const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
@@ -40,17 +41,16 @@ describe('tasksStorage foundation', () => {
             await tasks.setTaskDoneForDate(day, first.id, true);
             now += 1000;
             await tasks.setTaskReminderForDate(day, first.id, 540);
-            const generation = tasks.getTasksCacheGeneration();
             now += 1000;
             await tasks.setTaskDoneForDate(day, first.id, true);
             await tasks.setTaskReminderForDate(day, first.id, 540);
-            expect(tasks.getTasksCacheGeneration()).toBe(generation);
+            expect((await tasks.getTasksForDate(day)).find((i) => i.id === first.id)).toMatchObject({ done: true, doneAt: 1_004_000, reminderMinutes: 540, remindAt: 1_004_000 });
             now += 1000;
             await tasks.setTaskDoneForDate(day, first.id, false);
             now += 1000;
             await tasks.reorderOpenTasksForDate(day, [second.id, first.id]);
             const byId = Object.fromEntries((await tasks.getTasksForDate(day)).map((i) => [i.id, i]));
-            expect(byId[first.id]).toMatchObject({ done: false, doneAt: 1_005_000, reminderMinutes: 540, remindAt: 1_003_000, sortIndex: 1, orderAt: 1_006_000 });
+            expect(byId[first.id]).toMatchObject({ done: false, doneAt: 1_005_000, reminderMinutes: 540, remindAt: 1_004_000, sortIndex: 1, orderAt: 1_006_000 });
             expect(byId[second.id]).toMatchObject({ sortIndex: 0, orderAt: 1_006_000 });
             expect(byId[second.id]).not.toHaveProperty('doneAt');
         }
