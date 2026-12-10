@@ -1617,18 +1617,57 @@ function lastChanges(writes) {
     return view;
 }
 
+/**
+ * When each day's grade last changed, for the days that end live: the time of its last save that
+ * changed the grade, whatever deletes came between (row 71). A grade with the right value and the
+ * wrong time loses to an older one the next time the phones disagree.
+ */
+function gradeTimes(writes) {
+    const days = {};
+    for (const w of writes) {
+        const day = days[w.date] ?? { live: false, at: null };
+        days[w.date] = w.type === 'delete' ? { ...day, live: false } : { live: true, at: w.gradeChanged ? w.at : day.at };
+    }
+    return Object.fromEntries(Object.entries(days).filter(([, day]) => day.live).map(([date, day]) => [date, day.at]));
+}
+
+async function phoneGradeTimes(device) {
+    return Object.fromEntries(Object.entries(await device.mood.getAllEntries()).map(([date, entry]) => [date, entry.moodAt]));
+}
+
+function cloudGradeTimes() {
+    return Object.fromEntries((mockCloud.tables.mood_entries ?? []).filter((row) => row.user_id === USER.id && !row.deleted_at).map((row) => [row.date, row.mood_at_ms]));
+}
+
+/**
+ * A run's commands, on all three dates or crowded onto the first. Conflicts between the phones happen
+ * on a shared day, and one date makes every change land on the same one.
+ */
+function commandsInScope(arbitrary) {
+    return fc.tuple(fc.array(arbitrary, { maxLength: 10 }), fc.constantFrom(1, DATES.length))
+        .map(([commands, scope]) => commands.map((c) => (c.date ? { ...c, date: DATES[DATES.indexOf(c.date) % scope] } : c)));
+}
+
 /** One fresh pair of phones and an empty cloud per generated run. */
 function property(notesOn, check) {
-    return fc.asyncProperty(fc.array(command, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
+    return fc.asyncProperty(commandsInScope(command), fc.scheduler(), async (commands, s) => {
         clock = START;
         jest.setSystemTime(clock);
         phones = createPhones({ notesOn });
         // Row 37: tiny pages, so every read pages under every interleaving.
         mockCloud.limits.maxRows = 2;
         try {
-            const writes = await runCommands(commands, s);
+            // The first day starts on both phones, so a run's first command can change a day the other
+            // phone holds, which most conflicts need (row 71).
+            const seeded = await save(phones.A, DATES[0], 'B', 'slept well');
+            await syncUntilQuiet(phones);
+            const writes = [{ type: 'save', device: 'A', date: DATES[0], note: 'slept well', ...seeded }, ...(await runCommands(commands, s))];
             await syncUntilQuiet(phones);
             await check(lastChanges(writes));
+            const times = gradeTimes(writes);
+            expect(await phoneGradeTimes(phones.A)).toEqual(times);
+            expect(await phoneGradeTimes(phones.B)).toEqual(times);
+            expect(cloudGradeTimes()).toEqual(times);
             expect(await phones.A.outbox.peekOutbox()).toEqual([]);
             expect(await phones.B.outbox.peekOutbox()).toEqual([]);
         }
