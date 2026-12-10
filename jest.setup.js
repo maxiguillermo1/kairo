@@ -13,3 +13,11 @@ jest.mock('react-native-worklets', () => require('react-native-worklets/lib/modu
 // global after each file's tests finish, and the getter's first read then logs from a torn-down
 // environment, which fails the run. Reading it here, while the environment is live, resolves it.
 void globalThis.fetch;
+// A planted-bug check (scripts/check-planted-sync-bugs.mjs) puts a fixed bug back in one file and
+// names it in .planted-bug.json. Any other run while it is in would test that bug, so it stops here.
+const plantMark = require('path').join(__dirname, '.planted-bug.json');
+if (require('fs').existsSync(plantMark)) {
+    const plant = JSON.parse(require('fs').readFileSync(plantMark, 'utf8'));
+    if (process.env.KAIRO_PLANT !== plant.id)
+        throw new Error(`Planted bug ${plant.id} is in ${plant.file}. A planted-bug check is running, or one was killed before it put the file back. Wait for it, or run node scripts/check-planted-sync-bugs.mjs --put-back.`);
+}

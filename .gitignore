@@ -36,6 +36,9 @@ skills-lock.json
 # Local dev runtime (kairo CLI logs/pids)
 .runtime/
 
+# Names the plant a running planted-bug check has in (scripts/check-planted-sync-bugs.mjs)
+.planted-bug.json
+
 # Bundled Expo Go app (large binary; install via Expo instead)
 Expo-Go-*.tar.app/
 

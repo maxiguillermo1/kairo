@@ -10,8 +10,12 @@
  * Patterns that remove a table from the fake cloud's keep-newer set name only that table, so a new
  * table added to the set doesn't break them.
  *
- * Usage: node scripts/check-planted-sync-bugs.mjs [--list] [id ...]   (npm run check:planted-bugs)
+ * Usage: node scripts/check-planted-sync-bugs.mjs [--list | --put-back] [id ...]   (npm run check:planted-bugs)
  * Each plant runs its tests at their default size. All of them take about 25 minutes.
+ *
+ * While a plant is in, .planted-bug.json names it and holds the file's own text. Any other test run
+ * fails at once (jest.setup.js), so nothing tests the bug by mistake. Ctrl-C stops after putting the
+ * file back. If the check was killed outright, the next start (or --put-back) puts the file back.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,6 +25,7 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const PROPERTIES = 'src/cloud/sync/twoDevices.property.test.js';
 const PROTOTYPE = 'src/cloud/sync/syncDesign.prototype.test.js';
+const MARK = path.join(root, '.planted-bug.json');
 
 /** `row` is the audit row the fix belongs to (docs/engineering/AUDIT_2026-11.md), or the ship bar gate. */
 const PLANTS = [
@@ -932,6 +937,30 @@ const PLANTS = [
       tests: [PROTOTYPE], match: "gate 8" },
 ];
 
+function isRunning(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    }
+    catch (error) {
+        return error.code === 'EPERM';
+    }
+}
+
+/** Puts back a file that a killed check left with its plant in. */
+function putBackLeftover() {
+    if (!fs.existsSync(MARK))
+        return;
+    const mark = JSON.parse(fs.readFileSync(MARK, 'utf8'));
+    if (isRunning(mark.pid)) {
+        console.error(`Plant ${mark.id} is in ${mark.file} for a check that is still running (pid ${mark.pid}). Wait for it to finish.`);
+        process.exit(1);
+    }
+    fs.writeFileSync(path.join(root, mark.file), mark.original);
+    fs.rmSync(MARK);
+    console.log(`Put back ${mark.file}, which a check that was stopped left with plant ${mark.id}.`);
+}
+
 function runPlant(plant) {
     const file = path.join(root, plant.file);
     const original = fs.readFileSync(file, 'utf8');
@@ -939,17 +968,19 @@ function runPlant(plant) {
     if (count !== 1)
         return { ok: false, detail: `pattern found ${count} times in ${plant.file}` };
     const out = path.join(os.tmpdir(), `planted-${plant.id}-${process.pid}.json`);
+    fs.writeFileSync(MARK, JSON.stringify({ id: plant.id, file: plant.file, pid: process.pid, original }));
     fs.writeFileSync(file, original.replace(plant.from, plant.to));
     let run;
     try {
         run = spawnSync(path.join(root, 'node_modules/.bin/jest'), ['--runTestsByPath', ...plant.tests, '-t', plant.match, '--json', '--outputFile', out], {
             cwd: root,
             encoding: 'utf8',
-            env: { ...process.env, NODE_ENV: 'test', TZ: 'America/Los_Angeles' },
+            env: { ...process.env, NODE_ENV: 'test', TZ: 'America/Los_Angeles', KAIRO_PLANT: plant.id },
         });
     }
     finally {
         fs.writeFileSync(file, original);
+        fs.rmSync(MARK);
     }
     if (!fs.existsSync(out))
         return { ok: false, detail: `jest wrote no results (exit ${run.status}): ${(run.error?.message ?? run.stderr).slice(0, 400)}` };
@@ -974,15 +1005,28 @@ if (args.includes('--list')) {
         console.log(`${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}`);
     process.exit(0);
 }
+putBackLeftover();
+if (args.includes('--put-back'))
+    process.exit(0);
 const unknown = args.filter((id) => !PLANTS.some((plant) => plant.id === id));
 if (unknown.length > 0) {
     console.error(`Unknown plants: ${unknown.join(', ')}. Run with --list.`);
     process.exit(1);
 }
 const chosen = args.length > 0 ? PLANTS.filter((plant) => args.includes(plant.id)) : PLANTS;
+// With a listener, Ctrl-C no longer kills this process mid-plant: jest gets it and stops, the file
+// goes back, and the check ends at the next plant.
+let stopping = false;
+for (const signal of ['SIGINT', 'SIGTERM'])
+    process.on(signal, () => { stopping = true; });
 let missed = 0;
 for (const plant of chosen) {
     const { ok, detail } = runPlant(plant);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (stopping) {
+        console.log(`\nStopped at ${plant.id}. Every planted file is back.`);
+        process.exit(130);
+    }
     if (!ok)
         missed += 1;
     console.log(`${ok ? 'caught' : 'MISSED'}  ${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}\n        ${detail}`);
