@@ -135,7 +135,9 @@ async function ensureDateInDayIndex(date) {
 async function persistDayShardData(date, items) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
-    const safeItems = sortDayItems(items).slice(0, DAY_TODO_MAX_ITEMS_PER_DAY).map(cloneDayItem);
+    // Row 83: a write is checked as a load from disk checks it, so a day a pull writes shows what a
+    // restart would show, not a reminder another phone sent without a title or with a time past midnight.
+    const safeItems = sortDayItems(items.map((item, index) => normalizeDayShardItem(item, index)).filter((item) => !!item)).slice(0, DAY_TODO_MAX_ITEMS_PER_DAY);
     await storage.setItem(`${DAY_SHARD_PREFIX}${date}`, JSON.stringify(safeItems));
     dayShardCache.set(date, safeItems);
     // A day's reminders changed, here or by a sync: screens that compare the generation reload (row 67).

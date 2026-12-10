@@ -85,6 +85,56 @@ describe('tasksStorage foundation', () => {
             at.mockRestore();
         }
     });
+    // A day's reminders are checked as they load from disk, and as a sync writes them (row 83): what the
+    // phone shows after a pull is what it would show after a restart.
+    describe('a stored or pulled day of reminders', () => {
+        const day = '2026-09-07';
+        const kept = { id: 'r1', title: 'Pay rent', done: true, createdAt: 10, sortIndex: 0, reminderMinutes: 0, doneAt: 20, remindAt: 30, orderAt: 40 };
+        const cold = async (raw) => {
+            const AsyncStorage = require('@react-native-async-storage/async-storage');
+            await (AsyncStorage?.default ?? AsyncStorage).setItem(dayShardKey(day), JSON.stringify(raw));
+            return require('./tasksStorage').getTasksForDate(day);
+        };
+        it('keeps every field of a well-formed reminder', async () => {
+            expect(await cold([kept, { ...kept, id: 'r2', title: 'Water plants', done: false, sortIndex: 1, reminderMinutes: 1439 }]))
+                .toEqual([kept, { ...kept, id: 'r2', title: 'Water plants', done: false, sortIndex: 1, reminderMinutes: 1439 }]);
+        });
+        it('checks each field at its edges', async () => {
+            const at = jest.spyOn(Date, 'now').mockImplementation(() => 5_000);
+            try {
+                const items = await cold([
+                    { id: 'a', title: '  Trimmed  ', createdAt: 1, sortIndex: 2.7, reminderMinutes: 540.4, done: 'yes', doneAt: 0, remindAt: -5, orderAt: NaN },
+                    { id: 'b', title: 'No time', createdAt: 2, sortIndex: 3, reminderMinutes: 1440 },
+                    { id: 'c', title: 'Negative', createdAt: 3, sortIndex: 4, reminderMinutes: -1 },
+                    { id: 'd', title: 'Text time', sortIndex: 5, reminderMinutes: '540' },
+                    { id: 'e', title: 'No place' },
+                    { id: '', title: 'No id' },
+                    { id: 'f', title: '   ' },
+                    null,
+                ]);
+                expect(items).toEqual([
+                    { id: 'a', title: 'Trimmed', done: false, createdAt: 1, sortIndex: 2, reminderMinutes: 540 },
+                    { id: 'b', title: 'No time', done: false, createdAt: 2, sortIndex: 3, reminderMinutes: null },
+                    { id: 'c', title: 'Negative', done: false, createdAt: 3, sortIndex: 4, reminderMinutes: null },
+                    { id: 'e', title: 'No place', done: false, createdAt: 5_000, sortIndex: 4, reminderMinutes: null },
+                    { id: 'd', title: 'Text time', done: false, createdAt: 5_000, sortIndex: 5, reminderMinutes: null },
+                ]);
+            }
+            finally {
+                at.mockRestore();
+            }
+        });
+        it('reads a stored day that is not a list as empty', async () => {
+            expect(await cold({ r1: kept })).toEqual([]);
+        });
+        it('row 83: checks a day a pull writes before anything shows it', async () => {
+            const tasks = require('./tasksStorage');
+            await tasks.replaceTaskDayShardForSync(day, [{ ...kept, title: '  Pay rent  ', reminderMinutes: 5000 }, { id: 'x', done: true }]);
+            expect(await tasks.getTasksForDate(day)).toEqual([{ ...kept, reminderMinutes: null }]);
+            await tasks.mergeTaskDayForSync(day, async (current) => [...current, { id: 'y', title: 42 }]);
+            expect(await tasks.getTasksForDate(day)).toEqual([{ ...kept, reminderMinutes: null }]);
+        });
+    });
     // Row 74: the part times live in the day's record, so a phone that restarts still knows when each
     // part changed. Without them its next change would upload every part as set when the reminder was
     // made, and an older change from the other phone would win.

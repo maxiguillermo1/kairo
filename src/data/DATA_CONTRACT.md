@@ -179,7 +179,7 @@ interface DayTodoItem {
 }
 ```
 
-Each part keeps the time it last changed, so two phones can change different parts of one reminder and keep both (audit row 74, `docs/engineering/SYNC_DESIGN.md` §23). A part without a time reads as set at `createdAt` (`reminderPartTime` in `src/lib/todos/reminderParts.js`). Choosing what a part already is still takes the time (audit row 78), and a reorder sets the place of every open reminder of the day (row 81). The times live in the shard's items, so the shard format keeps its shape.
+Each part keeps the time it last changed, so two phones can change different parts of one reminder and keep both (audit row 74, `docs/engineering/SYNC_DESIGN.md` §23). A part without a time reads as set at `createdAt` (`reminderPartTime` in `src/lib/todos/reminderParts.js`). Choosing what a part already is still takes the time (audit row 78), and a reorder sets the place of every open reminder of the day (row 81). The times live in the shard's items, so the shard format keeps its shape. Every write of a day is checked as a load checks it (audit row 83): an item without an id or a title is dropped, a time of day outside 0 to 1439 is cleared, and a part time that isn't positive is left out.
 
 ### `Task`
 
