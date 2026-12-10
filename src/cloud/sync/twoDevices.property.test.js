@@ -464,6 +464,38 @@ describe('two phones, one account: a screen loaded before a sync', () => {
         for (const phone of [phones.A, phones.B])
             expect(await phone.goals.getGoalById(id)).toMatchObject({ durationDays: 30, history: [expect.objectContaining({ date: '2026-03-02' })] });
     });
+    // Row 77: a goal's status and its length kept one time between them, so a change to one on a phone
+    // that missed the other phone's change to the other sent its older copy of that one, which won.
+    it("row 77: a goal paused on one phone stays paused when the other phone, which missed it, changes the goal's length", async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.goals.archiveGoal(id);
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.goals.setGoalLength(id, 30);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await phone.goals.getGoalById(id)).toMatchObject({ status: 'archived', durationDays: 30 });
+    });
+    it("row 77: a goal's new length stays when the other phone, which missed it, pauses the goal", async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.goals.setGoalLength(id, 30);
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.goals.archiveGoal(id);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await phone.goals.getGoalById(id)).toMatchObject({ status: 'archived', durationDays: 30 });
+    });
     it('row 72: a day logged after the other phone changed and deleted the goal brings it back with that change', async () => {
         phones = createPhones();
         const id = await newGoal(phones.A);
@@ -534,6 +566,29 @@ describe('two phones, one account: a screen loaded before a sync', () => {
     // Row 76: the tracked list synced as one row, the whole list as the phone held it, and the later
     // upload replaced the cloud's. A phone that switched a habit before it pulled the other phone's
     // switch sent its list without that switch, which undid it on both phones.
+    // Row 76: A's switch lands after a pull gave A that state already, from B's earlier switch, and B
+    // then uploads a switch it made before A's. A's switch is the person's latest choice, so it stays.
+    // Found by the tracked-habits property (seed -1473008452).
+    it("row 76: a switch to what a pull already gave the phone still wins over the other phone's older switch", async () => {
+        phones = createPhones();
+        const [habitId] = HABITS;
+        tick();
+        await phones.B.tracked.setHabitTracked(habitId, false);
+        await settle();
+        await sync(phones.B);
+        tick();
+        await phones.B.tracked.setHabitTracked(habitId, true);
+        await settle();
+        await sync(phones.A);
+        expect(await phones.A.tracked.getTrackedHabitIds()).not.toContain(habitId);
+        // A's screen still shows the habit on, and the person switches it off.
+        tick();
+        await phones.A.tracked.setHabitTracked(habitId, false);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, tracked: (await phone.tracked.getTrackedHabitIds()).includes(habitId) }).toEqual({ phone: phone.name, tracked: false });
+    });
     it("row 76: habits switched on two phones before either pulled the other's switch both stay switched", async () => {
         phones = createPhones();
         const [first, second] = HABITS;
@@ -1704,9 +1759,10 @@ const trackedCommand = fc.oneof(
 const trackedView = (ids) => Object.fromEntries(HABITS.map((id) => [id, ids.includes(id)]));
 
 /**
- * Runs the tracked-habit commands and returns each switch, with its time, that asked for a state the
- * phone didn't hold when the command began. One that the phone held by the time it landed, from a sync
- * during it, asks for the state the habit already had, so the expected list is the same either way.
+ * Runs the tracked-habit commands and returns each switch with its time. A switch flips what the screen
+ * shows, which is what the phone held when the command began; a command asking for that state is one
+ * no screen can send, so it is skipped. During a sync the switch can land after a pull gave the phone
+ * the state it asks for. It is still the person's latest choice, so it counts (row 76).
  */
 async function runTrackedCommands(commands, s) {
     const switches = [];
@@ -1723,7 +1779,9 @@ async function runTrackedCommands(commands, s) {
             await settle();
         }
         else {
-            const had = (await phone.tracked.getTrackedHabitIds()).includes(c.habit);
+            const shown = (await phone.tracked.getTrackedHabitIds()).includes(c.habit);
+            if (shown === c.on)
+                continue;
             const at = tick();
             let ids;
             if (c.type === 'switch') {
@@ -1737,10 +1795,11 @@ async function runTrackedCommands(commands, s) {
                 ]));
             }
             await settle();
-            // The switch is the newest change anywhere, so the phone must still show it.
+            // The switch is the newest change anywhere, so the phone must still show it, after the sync
+            // it landed in too.
             expect(ids.includes(c.habit)).toBe(c.on);
-            if (had !== c.on)
-                switches.push({ habit: c.habit, on: c.on, at });
+            expect((await phone.tracked.getTrackedHabitIds()).includes(c.habit)).toBe(c.on);
+            switches.push({ habit: c.habit, on: c.on, at });
         }
     }
     return switches;
@@ -1790,8 +1849,9 @@ describe('two phones, one account: tracked habits', () => {
 const GOAL_IDS = ['goal-run', 'goal-read'];
 const goalId = fc.constantFrom(...GOAL_IDS);
 /**
- * Naming a goal, logging a day, deleting, and syncs. The first name of an id creates the goal; the app
- * gives every new goal a fresh id, so an id is never created twice.
+ * Naming a goal, logging a day, pausing, resuming and setting its length (row 77), deleting, and syncs.
+ * The first name of an id creates the goal; the app gives every new goal a fresh id, so an id is never
+ * created twice. Lengths start at 7 days and only three dates exist, so no goal completes.
  */
 const goalCommand = fc.oneof(
     fault,
@@ -1803,6 +1863,9 @@ const goalCommand = fc.oneof(
     fc.record({ type: fc.constant('logWhileSyncing'), device, goalId, date, value: fc.constantFrom(1, 2, 3) }),
     fc.record({ type: fc.constant('nameTwice'), device, goalId, title: fc.constantFrom('Run', 'Run 5k', 'Read'), title2: fc.constantFrom('Run', 'Run 5k', 'Read') }),
     fc.record({ type: fc.constant('syncBoth') }),
+    fc.record({ type: fc.constant('pause'), device, goalId }),
+    fc.record({ type: fc.constant('resume'), device, goalId }),
+    fc.record({ type: fc.constant('setLength'), device, goalId, days: fc.constantFrom(7, 30, null) }),
 );
 
 async function nameGoal(phone, id, title, created) {
@@ -1824,30 +1887,49 @@ async function phoneGoals(phone) {
     return out;
 }
 
+/** What a phone shows of each goal for the property: its title, logged days, status and length. */
+async function phoneGoalStates(phone) {
+    const out = {};
+    for (const goal of await phone.goals.getGoals())
+        out[goal.id] = { title: goal.title, days: Object.fromEntries(goal.history.map((h) => [h.date, h.value])), status: goal.status, length: goal.durationDays };
+    return out;
+}
+
 /**
- * Each goal as its changes left it (row 72): any change after a delete brings it back, the title is
- * the one its last rename chose, and each day keeps its last logged value. A log changes its day,
- * not the goal's title. A goal that was ever deleted is checked for its title only: which days come
- * back with it depends on which ones reached the cloud before the delete.
+ * Each goal as its changes left it (rows 72 and 77): any change after a delete brings it back, the
+ * title is the one its last rename chose, the status and the length the ones their last change chose,
+ * and each day keeps its last logged value. A log changes its day, not the goal's fields. A goal that
+ * was ever deleted is checked without its days: which come back with it depends on which ones reached
+ * the cloud before the delete.
  */
 function expectedGoals(events) {
     const out = {};
     const last = {};
     const titles = {};
     const days = {};
+    const statuses = {};
+    const lengths = {};
     const deleted = new Set();
     for (const e of events) {
         last[e.goalId] = e;
-        if (e.type === 'name')
+        if (e.type === 'name') {
             titles[e.goalId] = e.title;
+            statuses[e.goalId] ??= 'active';
+            if (!(e.goalId in lengths))
+                lengths[e.goalId] = null;
+        }
         if (e.type === 'log')
             (days[e.goalId] ??= {})[e.date] = e.value;
+        if (e.type === 'status')
+            statuses[e.goalId] = e.status;
+        if (e.type === 'length')
+            lengths[e.goalId] = e.days;
         if (e.type === 'deleteGoal')
             deleted.add(e.goalId);
     }
     for (const [id, e] of Object.entries(last)) {
         if (e.type !== 'deleteGoal')
-            out[id] = { title: titles[id], days: deleted.has(id) ? expect.any(Object) : days[id] ?? {} };
+            out[id] = { title: titles[id], days: deleted.has(id) ? expect.any(Object) : days[id] ?? {}, status: statuses[id], length: lengths[id] };
     }
     return out;
 }
@@ -1893,9 +1975,27 @@ async function runGoalCommands(commands, s) {
             if (!goal)
                 continue;
             await phone.goals.addGoalProgress(c.goalId, c.date, c.value);
-            // Logging the value the phone already shows changes nothing, as the app intends.
-            if (goal.history.find((h) => h.date === c.date)?.value !== c.value)
+            // Logging the value the phone already shows changes nothing, as the app intends, and a
+            // paused goal takes no log.
+            if (goal.status === 'active' && goal.history.find((h) => h.date === c.date)?.value !== c.value)
                 events.push({ ...c, title: goal.title, at });
+        }
+        else if (c.type === 'pause' || c.type === 'resume' || c.type === 'setLength') {
+            // Row 77: a change to the goal's status or length, by id, as the Goals screen makes it.
+            const goal = await phone.goals.getGoalById(c.goalId);
+            if (!goal)
+                continue;
+            if (c.type === 'pause')
+                await phone.goals.archiveGoal(c.goalId);
+            else if (c.type === 'resume')
+                await phone.goals.resumeGoal(c.goalId);
+            else
+                await phone.goals.setGoalLength(c.goalId, c.days);
+            const after = await phone.goals.getGoalById(c.goalId);
+            if (after.status !== goal.status)
+                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: after.status, at });
+            if (after.durationDays !== goal.durationDays)
+                events.push({ type: 'length', device: c.device, goalId: c.goalId, days: after.durationDays, at });
         }
         else {
             let logged = null;
@@ -1904,7 +2004,9 @@ async function runGoalCommands(commands, s) {
                 s.schedule(Promise.resolve(), `${c.device} logs ${c.goalId} on ${c.date}`).then(async () => {
                     const goal = await phone.goals.getGoalById(c.goalId);
                     const shown = goal?.history.find((h) => h.date === c.date)?.value;
-                    if (goal && (await phone.goals.addGoalProgress(c.goalId, c.date, c.value)) && shown !== c.value)
+                    // A pause a pull brought before the log took the lock leaves the day as it was.
+                    const result = goal ? await phone.goals.addGoalProgress(c.goalId, c.date, c.value) : null;
+                    if (result?.history.find((h) => h.date === c.date)?.value === c.value && shown !== c.value)
                         logged = goal.title;
                 }),
             ]));
@@ -1940,8 +2042,8 @@ describe('two phones, one account: goals', () => {
                 const events = await runGoalCommands(commands, s);
                 await syncUntilQuiet(phones);
                 const expected = expectedGoals(events);
-                expect(await phoneGoals(phones.A)).toEqual(expected);
-                expect(await phoneGoals(phones.B)).toEqual(expected);
+                expect(await phoneGoalStates(phones.A)).toEqual(expected);
+                expect(await phoneGoalStates(phones.B)).toEqual(expected);
                 expect(await phones.A.outbox.peekOutbox()).toEqual([]);
                 expect(await phones.B.outbox.peekOutbox()).toEqual([]);
             }

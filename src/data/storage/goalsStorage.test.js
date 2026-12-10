@@ -104,6 +104,37 @@ describe('goalsStorage foundation', () => {
             at.mockRestore();
         }
     });
+    // Row 77: a goal's status and its length each keep the time they last changed. A change moves only
+    // the part it touches, pausing a paused goal writes nothing, a log that completes the goal moves the
+    // status time, and the times survive a restart.
+    it('each change moves only the time of the part it touches, across a restart', async () => {
+        const goals = require('./goalsStorage');
+        let now = 2_000_000;
+        const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const made = await goals.createGoal({ title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: 2 });
+            expect(made).toMatchObject({ statusAt: 2_000_000, lengthAt: 2_000_000 });
+            now += 1000;
+            expect(await goals.archiveGoal(made.id)).toMatchObject({ status: 'archived', statusAt: 2_001_000, lengthAt: 2_000_000 });
+            now += 1000;
+            expect(await goals.archiveGoal(made.id)).toMatchObject({ archivedAt: 2_001_000, statusAt: 2_001_000, updatedAt: 2_001_000 });
+            now += 1000;
+            expect(await goals.setGoalLength(made.id, 3)).toMatchObject({ statusAt: 2_001_000, lengthAt: 2_003_000 });
+            now += 1000;
+            await goals.resumeGoal(made.id);
+            for (const day of ['2026-05-11', '2026-05-12']) {
+                now += 1000;
+                await goals.addGoalProgress(made.id, day, 1);
+            }
+            now += 1000;
+            expect(await goals.addGoalProgress(made.id, '2026-05-13', 1)).toMatchObject({ status: 'completed', statusAt: 2_007_000, lengthAt: 2_003_000 });
+            goals.resetGoalsStorageSessionStateForTests();
+            expect(await goals.getGoalById(made.id)).toMatchObject({ statusAt: 2_007_000, lengthAt: 2_003_000 });
+        }
+        finally {
+            at.mockRestore();
+        }
+    });
     // Row 72: a delete carries the goal's fields as it removed them, so a later change from another
     // phone brings the goal back with its newest fields.
     it("a delete hands sync the goal's fields as it removed them", async () => {

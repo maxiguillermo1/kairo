@@ -180,8 +180,10 @@ export async function setTrackedHabitIds(ids) {
 }
 /**
  * Tracks or stops tracking one habit, on the list as stored now. A screen sends this one change,
- * never the whole list it loaded, which a pull may have changed since (audit row 66). Writes nothing
- * when the habit is already so. A list that can't be read fails the change rather than replace it.
+ * never the whole list it loaded, which a pull may have changed since (audit row 66). The switch is
+ * the person's choice for the habit as of now, so it takes the time even when the phone already holds
+ * it from a pull the screen hadn't shown: an older switch on the other phone, not uploaded yet, can't
+ * win over it (row 76). A list that can't be read fails the change rather than replace it.
  * @returns {Promise<string[]>} the list after the change
  */
 export async function setHabitTracked(habitId, tracked) {
@@ -189,11 +191,9 @@ export async function setHabitTracked(habitId, tracked) {
         throw new Error(`[habitTrackingStorage] Invalid habit id: ${String(habitId)}`);
     return withWriteLock(async () => {
         const current = cache ? copyState(cache) : await readFromDisk();
-        if (current.ids.includes(habitId) === (tracked === true))
-            return current.ids;
-        const next = orderLikeCatalog(tracked === true ? [...current.ids, habitId] : current.ids.filter((id) => id !== habitId));
+        const next = orderLikeCatalog(tracked === true ? [...new Set([...current.ids, habitId])] : current.ids.filter((id) => id !== habitId));
         try {
-            return (await persistTracked(switched(current, next, Date.now()))).ids;
+            return (await persistTracked({ ids: next, syncTimes: { ...current.syncTimes, [habitId]: Date.now() } })).ids;
         }
         catch (error) {
             logger.error('storage.trackedHabits.set.failed', { error });

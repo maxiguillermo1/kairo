@@ -99,6 +99,21 @@ export function goalFieldsTimeOf(goal) {
         return at;
     return goal.updatedAt;
 }
+/**
+ * The parts of a goal that change after it is made, each with the time it last changed (audit row
+ * 77): its status, with when it completed or paused, and its length. Its other fields are set when it
+ * is made. Two phones that change different parts keep both.
+ */
+export const GOAL_PARTS = [
+    { keys: ['status', 'completedAt', 'archivedAt'], at: 'statusAt' },
+    { keys: ['durationDays'], at: 'lengthAt' },
+];
+/** When `part` last changed. A part without a valid time counts as changed with the goal's fields. */
+export function goalPartTime(goal, part) {
+    const fields = goalFieldsTimeOf(goal);
+    const at = goal[part.at];
+    return Number.isFinite(at) && at > 0 && at <= fields ? at : fields;
+}
 export function normalizeGoal(raw) {
     if (!raw || typeof raw !== 'object')
         return null;
@@ -114,6 +129,9 @@ export function normalizeGoal(raw) {
     const currentValue = finiteNumber(progressRaw?.currentValue, 0);
     const createdAt = typeof o.createdAt === 'number' ? o.createdAt : Date.now();
     const updatedAt = typeof o.updatedAt === 'number' ? o.updatedAt : createdAt;
+    const fieldsAt = goalFieldsTimeOf({ fieldsAt: o.fieldsAt, updatedAt });
+    // Row 77: each part's time is written out, so a later change to another part can't move it.
+    const partTimes = Object.fromEntries(GOAL_PARTS.map((part) => [part.at, goalPartTime({ ...o, fieldsAt, updatedAt }, part)]));
     const draft = {
         id,
         type,
@@ -145,7 +163,8 @@ export function normalizeGoal(raw) {
         durationDays: normalizeDurationDays(o.durationDays),
         createdAt,
         updatedAt,
-        fieldsAt: goalFieldsTimeOf({ fieldsAt: o.fieldsAt, updatedAt }),
+        fieldsAt,
+        ...partTimes,
         completedAt: typeof o.completedAt === 'number' ? o.completedAt : null,
         archivedAt: typeof o.archivedAt === 'number' ? o.archivedAt : null,
     };

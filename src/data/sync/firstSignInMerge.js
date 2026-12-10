@@ -12,7 +12,7 @@ import { getAllEntries } from '../storage/moodStorage';
 import { getHabitSelectionsRecordSnapshot, setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
 import { mergeTrackedHabitsForSync } from '../storage/habitTrackingStorage';
 import { getGoals, replaceGoalsForSync } from '../storage/goalsStorage';
-import { goalFieldsTimeOf } from '../model/goal';
+import { GOAL_PARTS, goalFieldsTimeOf, goalPartTime } from '../model/goal';
 import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, replaceTaskDayShardForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
 
 /** Per date, the account's habit ids, then the device's that the account lacks. */
@@ -51,7 +51,15 @@ export function unionGoals(account, device) {
                 days.set(entry.date, entry);
         }
         const history = [...days.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-        byId.set(goal.id, { ...newer, history, updatedAt: Math.max(goal.updatedAt ?? 0, other.updatedAt ?? 0) });
+        // Row 77: each part of the goal comes from the side that changed it last.
+        const parts = {};
+        for (const part of GOAL_PARTS) {
+            const from = goalPartTime(goal, part) > goalPartTime(other, part) ? goal : other;
+            for (const key of part.keys)
+                parts[key] = from[key];
+            parts[part.at] = goalPartTime(from, part);
+        }
+        byId.set(goal.id, { ...newer, ...parts, history, updatedAt: Math.max(goal.updatedAt ?? 0, other.updatedAt ?? 0) });
     }
     return [...byId.values()];
 }

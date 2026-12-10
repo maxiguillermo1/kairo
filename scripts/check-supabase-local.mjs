@@ -217,6 +217,18 @@ async function main() {
     await expectGoal(await b.client.from('goals').upsert(goal72('Run', 1000, 4000), { onConflict: 'user_id,id' }), 'Run 5k@2000 day@4000',
       'a later log brings the goal back with its newest fields');
 
+    console.log("\nRow 77: a goal's status and its length keep their own times");
+    const goal77 = (payload, fieldsAt, at) => ({ user_id: b.id, id: 'goal-row-77', payload_json: { id: 'goal-row-77', title: 'Run', ...payload }, fields_at_ms: fieldsAt, updated_at_ms: at, deleted_at: null });
+    const goal77State = async () => {
+      const row = (await b.client.from('goals').select('payload_json').eq('user_id', b.id).eq('id', 'goal-row-77').maybeSingle()).data;
+      return row ? `${row.payload_json.status} ${row.payload_json.durationDays}` : 'no row';
+    };
+    await b.client.from('goals').upsert(goal77({ status: 'active', durationDays: 7, statusAt: 1000, lengthAt: 1000 }, 1000, 1000), { onConflict: 'user_id,id' });
+    await b.client.from('goals').upsert(goal77({ status: 'archived', archivedAt: 2000, durationDays: 7, statusAt: 2000, lengthAt: 1000 }, 2000, 2000), { onConflict: 'user_id,id' });
+    const staleLength = await b.client.from('goals').upsert(goal77({ status: 'active', durationDays: 30, statusAt: 1000, lengthAt: 3000 }, 3000, 3000), { onConflict: 'user_id,id' });
+    const afterStaleLength = await goal77State();
+    check(!staleLength.error && afterStaleLength === 'archived 30', "a new length from a phone that missed the other phone's pause keeps both", staleLength.error?.message ?? afterStaleLength);
+
     console.log('\nRow 50: a setting keeps its newer change');
     const settingRow = (value, at) => ({ user_id: b.id, key: 'appearance', value_json: value, updated_at_ms: at });
     const setting = async () => (await b.client.from('setting_items').select('value_json').eq('user_id', b.id).eq('key', 'appearance').maybeSingle()).data?.value_json;

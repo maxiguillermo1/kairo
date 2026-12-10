@@ -10,7 +10,7 @@ import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../
 import { loadGoalsJsonFromDisk, persistGoalsRecordToDisk, quarantineRawGoalsJson, } from './goalsBackend';
 import { notifyGoalsChanged } from '../sync/syncBridge';
 import { storage } from './asyncStorage';
-import { MAX_GOAL_HISTORY, newId, normalizeGoal } from '../model/goal';
+import { GOAL_PARTS, goalPartTime, MAX_GOAL_HISTORY, newId, normalizeGoal } from '../model/goal';
 const STORAGE_KEY = 'kairo.goals';
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
 const MIGRATE_BACKUP_PREFIX = `${STORAGE_KEY}.migrate_backup.`;
@@ -265,7 +265,7 @@ export async function upsertGoal(input) {
         const record = cloneRecord(await getRecord());
         const existing = input.id ? record.goalsById[input.id] : null;
         const id = existing?.id ?? input.id ?? newId('goal');
-        const goal = normalizeGoal({
+        const fields = {
             id,
             type: input.type,
             status: input.status ?? existing?.status ?? 'active',
@@ -284,7 +284,8 @@ export async function upsertGoal(input) {
             fieldsAt: now,
             completedAt: input.completedAt ?? existing?.completedAt ?? null,
             archivedAt: input.archivedAt ?? existing?.archivedAt ?? null,
-        });
+        };
+        const goal = normalizeGoal(existing ? { ...fields, ...partTimesAfter(existing, fields, now) } : fields);
         if (!goal || !goal.title)
             throw new Error('[goalsStorage] Goal title is required');
         record.goalsById[id] = goal;
@@ -312,14 +313,22 @@ async function patchGoal(goalId, patch) {
         const goal = record.goalsById[goalId];
         if (!goal)
             return null;
-        const changes = patch(goal);
+        const now = Date.now();
+        const changes = patch(goal, now);
         if (Object.entries(changes).every(([key, value]) => goal[key] === value))
             return cloneGoal(goal);
-        const now = Date.now();
-        record.goalsById[goalId] = canonicalizeGoalModel({ ...goal, ...changes, updatedAt: now, fieldsAt: now });
+        const next = { ...goal, ...changes };
+        record.goalsById[goalId] = canonicalizeGoalModel({ ...next, ...partTimesAfter(goal, next, now), updatedAt: now, fieldsAt: now });
         await persistRecord(record);
         return cloneGoal(record.goalsById[goalId]);
     });
+}
+/**
+ * Row 77: a part the change touches takes its time, and the others keep theirs, so a change to a
+ * goal's length on a phone that missed the other phone's pause can't carry this phone's older status.
+ */
+function partTimesAfter(goal, next, now) {
+    return Object.fromEntries(GOAL_PARTS.map((part) => [part.at, part.keys.some((key) => goal[key] !== next[key]) ? now : goalPartTime(goal, part)]));
 }
 /** A positive number of days, or null for never ending, which reopens a completed goal. */
 export async function setGoalLength(goalId, durationDays) {
@@ -377,7 +386,7 @@ export async function addGoalProgress(goalId, date, value, noteRaw = '') {
             uniqueLoggedDays >= completionTarget &&
             next.status === 'active') {
             // Completing the goal is a change to its fields, so its time moves (row 72).
-            next = { ...next, status: 'completed', completedAt: now, fieldsAt: now };
+            next = { ...next, status: 'completed', completedAt: now, fieldsAt: now, statusAt: now };
         }
         record.goalsById[goalId] = next;
         await persistRecord(record);
@@ -385,28 +394,11 @@ export async function addGoalProgress(goalId, date, value, noteRaw = '') {
     });
 }
 export async function completeGoal(goalId) {
-    return withWriteLock(async () => {
-        const record = cloneRecord(await getRecord());
-        const goal = record.goalsById[goalId];
-        if (!goal || goal.status !== 'active')
-            return goal ? cloneGoal(goal) : null;
-        const now = Date.now();
-        const next = { ...goal, status: 'completed', completedAt: now, updatedAt: now, fieldsAt: now };
-        record.goalsById[goalId] = canonicalizeGoalModel(next);
-        await persistRecord(record);
-        return cloneGoal(record.goalsById[goalId]);
-    });
+    return patchGoal(goalId, (goal, now) => (goal.status === 'active' ? { status: 'completed', completedAt: now } : {}));
 }
+/** Pauses a goal. Pausing a paused goal writes nothing (row 77), as any change that changes nothing. */
 export async function archiveGoal(goalId) {
-    return withWriteLock(async () => {
-        const record = cloneRecord(await getRecord());
-        const goal = record.goalsById[goalId];
-        if (!goal)
-            return;
-        const now = Date.now();
-        record.goalsById[goalId] = { ...goal, status: 'archived', archivedAt: now, updatedAt: now, fieldsAt: now };
-        await persistRecord(record);
-    });
+    return patchGoal(goalId, (goal, now) => (goal.status === 'archived' ? {} : { status: 'archived', archivedAt: now }));
 }
 export async function deleteGoal(goalId) {
     return withWriteLock(async () => {

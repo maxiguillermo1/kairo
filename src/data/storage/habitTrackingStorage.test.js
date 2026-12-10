@@ -40,15 +40,20 @@ describe('habitTrackingStorage resilience', () => {
         await habitTracking.setHabitTracked('meditate', true);
         expect(await habitTracking.getTrackedHabitIds()).toEqual(['read_book', 'meditate']);
     });
-    it('setHabitTracked writes nothing when the habit is already so', async () => {
+    // Row 76: a switch to what the habit already is, from a screen a pull got ahead of, keeps the list
+    // and takes the switch's time: it is the person's choice as of now.
+    it('setHabitTracked to what the habit already is keeps the list and takes the time', async () => {
         const habitTracking = require('./habitTrackingStorage');
         await habitTracking.setTrackedHabitIds(['workout']);
-        const generation = habitTracking.getHabitTrackingCacheGeneration();
-        expect(await habitTracking.setHabitTracked('workout', true)).toEqual(['workout']);
-        expect(await habitTracking.setHabitTracked('read_book', false)).toEqual(['workout']);
-        expect(habitTracking.getHabitTrackingCacheGeneration()).toBe(generation);
-        await habitTracking.setHabitTracked('read_book', true);
-        expect(habitTracking.getHabitTrackingCacheGeneration()).toBe(generation + 1);
+        const at = jest.spyOn(Date, 'now').mockReturnValue(9000);
+        try {
+            expect(await habitTracking.setHabitTracked('workout', true)).toEqual(['workout']);
+            expect(await habitTracking.setHabitTracked('read_book', false)).toEqual(['workout']);
+            expect((await habitTracking.getTrackedHabitsForSync()).syncTimes).toMatchObject({ workout: 9000, read_book: 9000 });
+        }
+        finally {
+            at.mockRestore();
+        }
     });
     // Row 76: each habit keeps the time it was last switched, which a sync compares with the other
     // phone's. It is stored, so a restart keeps it, and a list from before times were kept still loads.

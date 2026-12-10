@@ -52,6 +52,12 @@ const sameValue = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
  * the goal exists keeps its newer value by `updated_at_ms`, its fields by `fields_at_ms`. Equal times
  * keep the incoming part, and a write that changes nothing is skipped.
  */
+const GOAL_PARTS = [[['status', 'completedAt', 'archivedAt'], 'statusAt'], [['durationDays'], 'lengthAt']];
+/** A part's time inside a goal payload; without one, when the goal's fields last changed (row 77). */
+function goalPartTime(payload, at, fieldsAt) {
+    const t = Number(payload?.[at]);
+    return Number.isFinite(t) && t > 0 ? t : Number(fieldsAt) || 0;
+}
 function mergeGoalRow(stored, incoming) {
     const next = { ...stored, ...incoming };
     const keepStored = (columns) => {
@@ -60,8 +66,29 @@ function mergeGoalRow(stored, incoming) {
     };
     if (next.updated_at_ms < stored.updated_at_ms)
         keepStored(GOAL_DAY);
-    if (next.fields_at_ms < stored.fields_at_ms)
+    const oldPayload = stored.payload_json ?? {};
+    const newPayload = next.payload_json ?? {};
+    const oldFields = stored.fields_at_ms;
+    const newFields = next.fields_at_ms;
+    if (newFields < oldFields)
         keepStored(GOAL_FIELDS);
+    // Row 77: each part takes the newer side's values and time, whichever side the other fields came from.
+    const payload = { ...next.payload_json };
+    for (const [keys, at] of GOAL_PARTS) {
+        const oldHas = keys.some((key) => key in oldPayload);
+        const newHas = keys.some((key) => key in newPayload);
+        if (!oldHas && !newHas)
+            continue;
+        const oldAt = oldHas ? goalPartTime(oldPayload, at, oldFields) : 0;
+        const newAt = newHas ? goalPartTime(newPayload, at, newFields) : 0;
+        const source = newHas && (!oldHas || newAt >= oldAt) ? newPayload : oldPayload;
+        for (const key of keys) {
+            if (key in source)
+                payload[key] = source[key];
+        }
+        payload[at] = Math.max(oldAt, newAt);
+    }
+    next.payload_json = payload;
     return [...GOAL_DAY, ...GOAL_FIELDS].every((column) => sameValue(next[column], stored[column])) ? null : next;
 }
 const REMINDER_PARTS = [['done', 'doneAt'], ['reminderMinutes', 'remindAt'], ['sortIndex', 'orderAt']];

@@ -30,7 +30,7 @@ This note complements **`docs/AGENTS.md`** § Goals — it is the **technical co
 - **`setGoalLength`** and **`resumeGoal`**: change only the length (and reopen a completed goal made never ending), or the status, on the goal as stored now. A screen calls these with the goal's id, never a whole goal from its list, which can be older than a log another phone sent (audit row 65). A change that changes nothing writes nothing.
 - **`createGoal`** makes a new goal and refuses one with an id. Screens use it, and UI code can't import `upsertGoal`.
 - **`upsertGoal`** creates a goal, or updates one from the fields given, for storage, sync and tools. An existing goal keeps its logged days as stored: only `addGoalProgress` and `deleteGoal` change them.
-- **Two times.** `updatedAt` moves on every change and log. `fieldsAt` moves only when the goal's fields change: creating, a new length, pausing, resuming, completing, and a log that completes the goal. Sync keeps a goal's fields by `fieldsAt`, so a log on a phone that missed the other phone's change to the goal can't undo it (audit row 72, `docs/engineering/SYNC_DESIGN.md` §22).
+- **Two times.** `updatedAt` moves on every change and log. `fieldsAt` moves only when the goal's fields change: creating, a new length, pausing, resuming, completing, and a log that completes the goal. Sync keeps a goal's fields by `fieldsAt`, so a log on a phone that missed the other phone's change to the goal can't undo it (audit row 72, `docs/engineering/SYNC_DESIGN.md` §22). Its status and its length also keep their own times (`statusAt`, `lengthAt`), so a pause on one phone and a new length on the other both stay (audit row 77, §26).
 
 ## Storage
 

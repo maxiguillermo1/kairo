@@ -38,6 +38,16 @@ describe('first sign-in merge rules', () => {
         expect(g1.history.map((h) => h.date)).toEqual(['2026-11-03']);
     });
 
+    // Row 77: a goal's status and its length each come from the side that changed it last, so a pause
+    // made on the device before signing in stays with the account's later change of length.
+    it("for a goal on both, takes its status and its length each from the side that changed it last", () => {
+        const goal = { id: 'g1', title: 'Run', createdAt: 1, completedAt: null, history: [] };
+        const account = [{ ...goal, title: 'Run 5k', status: 'active', archivedAt: null, statusAt: 500, durationDays: 30, lengthAt: 3000, fieldsAt: 3000, updatedAt: 3000 }];
+        const device = [{ ...goal, status: 'archived', archivedAt: 2000, statusAt: 2000, durationDays: 7, lengthAt: 500, fieldsAt: 2000, updatedAt: 2000 }];
+        const [g1] = unionGoals(account, device);
+        expect(g1).toMatchObject({ title: 'Run 5k', status: 'archived', archivedAt: 2000, statusAt: 2000, durationDays: 30, lengthAt: 3000, fieldsAt: 3000 });
+    });
+
     it("keeps the account's reminders for a day and adds the device's by id", () => {
         const item = (id) => ({ id, title: id, done: false, createdAt: 1, sortIndex: 0, reminderMinutes: null });
         expect(unionDayItems([item('a'), item('b')], [item('b'), item('c')]).map((i) => i.id)).toEqual(['a', 'b', 'c']);
