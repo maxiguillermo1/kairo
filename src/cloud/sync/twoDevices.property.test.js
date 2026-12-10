@@ -1882,7 +1882,13 @@ async function runCommands(commands, s) {
     // Rows 54, 64, 75 and 80: an editor each phone has open on a day, with what it showed then. Syncs and
     // the other phone's changes can land while it stays open, as they can on Today or in the calendar.
     const editors = { A: new Map(), B: new Map() };
+    // How many writes came before each phone's last sign-out. A write's time can run a few milliseconds
+    // past the command's, so the count, not the clock, marks where a session starts.
+    const session = { A: 0, B: 0 };
     for (const c of commands) {
+        await checkOwnDays(writes, session);
+        if (c.type === 'signOutAndIn')
+            session[c.device] = writes.length;
         if (applyFault(c) || (await applyAccount(c))) {
             // A relaunch closes the phone's screens, and the editors on them.
             if (c.type === 'relaunch')
@@ -2004,7 +2010,39 @@ async function runCommands(commands, s) {
             writes.push({ ...c, at });
         }
     }
+    await checkOwnDays(writes, session);
     return writes;
+}
+
+/**
+ * Read your writes for days, part by part, until the phone signs out: the phone that made a day's newest
+ * change shows it. A delete shows as no day. A grade, or a note, shows when that phone also made that
+ * part's newest change; a delete clears the note. A pull that undoes one fails at once, even when a
+ * later sync brings it back.
+ */
+async function checkOwnDays(writes, session) {
+    const byDate = new Map();
+    writes.forEach((w, index) => byDate.set(w.date, [...(byDate.get(w.date) ?? []), { ...w, index }]));
+    for (const [date, ws] of byDate) {
+        const last = ws[ws.length - 1];
+        const phone = last.device;
+        if (last.index < session[phone])
+            continue;
+        const held = await phones[phone].mood.getEntry(date);
+        if (last.type === 'delete') {
+            expect({ phone, date, held: held ?? null }).toEqual({ phone, date, held: null });
+            continue;
+        }
+        const own = (w) => w?.device === phone && w.index >= session[phone];
+        const grade = ws.findLast((w) => w.type !== 'delete' && w.gradeChanged);
+        const note = ws.findLast((w) => w.type === 'delete' || w.noteChanged);
+        const want = {
+            ...(own(grade) ? { mood: grade.mood } : {}),
+            ...(own(note) ? { note: note.type === 'delete' ? '' : note.note } : {}),
+        };
+        const shown = Object.fromEntries(Object.keys(want).map((part) => [part, held?.[part] ?? (part === 'note' ? '' : null)]));
+        expect({ phone, date, ...shown }).toEqual({ phone, date, ...want });
+    }
 }
 
 /**
