@@ -57,6 +57,14 @@ afterAll(() => {
 const USER = { id: 'user-1' };
 const SESSION = { user: USER, access_token: 't' };
 const DATES = ['2026-03-01', '2026-03-02', '2026-03-03'];
+// Each property runs 300 cases. CI's weekly property soak runs them ten times as long, which reaches
+// interleavings a run of 300 rarely draws (rows 48 and 49 were found at run 132 of 3,000).
+const RUNS = Number(process.env.KAIRO_PROPERTY_RUNS) || 300;
+const RUN_TIMEOUT = 120_000 * Math.max(1, RUNS / 300);
+// A failing property prints `{ seed, path }`. Choose that property with -t and set both to replay its case.
+const REPLAY = process.env.KAIRO_PROPERTY_SEED
+    ? { seed: Number(process.env.KAIRO_PROPERTY_SEED), path: process.env.KAIRO_PROPERTY_PATH, endOnFailure: true }
+    : {};
 const GRADES = ['A', 'B', 'C', 'D', 'F'];
 const NOTES = ['', 'slept well', 'long day'];
 const START = new Date(2026, 2, 4, 9, 0, 0).getTime();
@@ -1642,8 +1650,8 @@ describe('two phones, one account: properties', () => {
             expect(await phoneView(phones.A)).toEqual(expected);
             expect(await phoneView(phones.B)).toEqual(expected);
             expect(cloudView()).toEqual(expected);
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 
     // Decision 20 (rows 51, 52, 53): Sync journal notes is the account's choice, turned on or off from
     // either phone at any time. A note leaves a phone only while its switch reads on, and once note sync
@@ -1700,8 +1708,8 @@ describe('two phones, one account: properties', () => {
                 teardown(phones);
                 phones = null;
             }
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 
     it('with notes not syncing, grades still converge and no note reaches the cloud', async () => {
         await fc.assert(property(false, async (expected) => {
@@ -1710,8 +1718,8 @@ describe('two phones, one account: properties', () => {
             expect(gradesOnly(await phoneView(phones.B))).toEqual(grades);
             expect(gradesOnly(cloudView())).toEqual(grades);
             expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note)).toEqual([]);
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 });
 
 /** Turning Sync journal notes on or off, changing the appearance, saving a day with a note, and syncs. */
@@ -1816,8 +1824,8 @@ describe('two phones, one account: settings', () => {
                 expect((mockCloud.tables.mood_entries ?? []).filter((row) => row.note)).toEqual([]);
             // Shared settings end the same on both phones.
             expect((await phones.A.settings.getSettings()).appearance).toBe((await phones.B.settings.getSettings()).appearance);
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 
     // Row 50: settings synced as one blob stamped with the upload time, so any settings write on a phone
     // that hadn't pulled the other's newer change uploaded its older copy over it. Each shared setting
@@ -1826,8 +1834,8 @@ describe('two phones, one account: settings', () => {
         await fc.assert(settingsProperty(async ({ appearances }) => {
             const last = appearances.at(-1)?.mode ?? 'system';
             expect({ A: (await phones.A.settings.getSettings()).appearance, B: (await phones.B.settings.getSettings()).appearance }).toEqual({ A: last, B: last });
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 });
 
 const HABITS = require('../../lib/constants/habitsCatalog').HABIT_IDS.slice(0, 2);
@@ -1966,8 +1974,8 @@ describe('two phones, one account: habit check-offs', () => {
                 teardown(phones);
                 phones = null;
             }
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 });
 
 /** Row 76: switching a habit on or off, the same with syncs, and a switch made during a sync. */
@@ -2066,8 +2074,8 @@ describe('two phones, one account: tracked habits', () => {
                 teardown(phones);
                 phones = null;
             }
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 });
 
 const GOAL_IDS = ['goal-run', 'goal-read'];
@@ -2282,8 +2290,8 @@ describe('two phones, one account: goals', () => {
                 teardown(phones);
                 phones = null;
             }
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 });
 
 /** Adding a reminder, marking the k-th one done or not, deleting it, adding during a sync, and syncs. */
@@ -2500,8 +2508,8 @@ describe('two phones, one account: reminders', () => {
                 teardown(phones);
                 phones = null;
             }
-        }), { numRuns: 300 });
-    }, 120_000);
+        }), { numRuns: RUNS, ...REPLAY });
+    }, RUN_TIMEOUT);
 });
 
 /**
@@ -2902,6 +2910,6 @@ describe('two phones, one account: first sign-in', () => {
                 teardown(phones);
                 phones = null;
             }
-        }), { numRuns: 200 });
-    }, 120_000);
+        }), { numRuns: Math.round((RUNS * 2) / 3), ...REPLAY });
+    }, RUN_TIMEOUT);
 });

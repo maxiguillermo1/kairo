@@ -23,6 +23,7 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | All tests (pins `TZ` and `NODE_ENV`) | `npm test` |
 | One test file | `npm test -- src/lib/goals/goalMath.test.js` |
 | Storage stress suite | `npm run test:storage-stress` |
+| The two-phone sync properties at 3,000 cases each instead of 300 (gate 1; CI runs it weekly) | `npm run test:property-soak` |
 | Sync reads and row-level security against a local Supabase (CI starts it with `supabase start`) | `npm run test:supabase-local` |
 | Row-level security on every table and client-callable function, with planted holes it must catch (gate 4, about a minute; `DATABASE_URL` is the local `DB_URL`) | `npm run check:rls` |
 | Supabase's advisors (splinter) on every migration, failing on findings not reviewed in `scripts/advisor-exceptions.json`, with planted findings they must catch (gate 4; `DATABASE_URL` is the local `DB_URL`) | `npm run check:advisors` |

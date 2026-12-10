@@ -8,6 +8,8 @@
 # minutes, so it runs on the weekly schedule and on demand, with expo-drift.
 # `mutants` flips each comparison and operator in pull's merge modules and needs a unit test to fail
 # for each (gate 1). It runs beside `quality` on every push and PR, so neither waits on the other.
+# `property-soak` runs the two-phone properties at ten times their size, weekly and on demand, to
+# reach interleavings a run of 300 cases rarely draws. A failure prints the seed that replays it.
 name: CI
 
 on:
@@ -168,3 +170,24 @@ jobs:
 
       - name: Each fixed sync bug, planted back, fails a test (gate 1)
         run: npm run check:planted-bugs
+
+  property-soak:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: The two-phone properties at 3,000 cases each (gate 1)
+        run: npm run test:property-soak
