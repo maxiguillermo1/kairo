@@ -11,7 +11,7 @@ import { pushOutboxToCloud } from './cloudPush';
 import { requeueLocalMoodsOnce } from './moodRequeue';
 import { clearOutbox } from './syncOutbox';
 import { setSyncStatus } from './syncStatusStore';
-import { peekSyncLink } from './syncLink';
+import { loadSyncLink, peekSyncLink } from './syncLink';
 import { registerJournalNotePolicy } from './notePolicy';
 import { notifyPullApplied } from './pullApplied';
 let syncInFlight = null;
@@ -38,10 +38,19 @@ function scheduleRetry() {
 /** Pushes only into the account this device is linked to (never during sign-out or a pending D3 prompt). */
 function sessionMatchesLink(session) {
     const link = peekSyncLink();
-    return !link || (link.state === 'linked' && link.userId === session.user.id);
+    return link?.state === 'linked' && link.userId === session.user.id;
 }
 export async function runSyncCycle(session) {
-    if (!isSupabaseConfigured() || !session?.user || !applier || !sessionMatchesLink(session)) {
+    if (!isSupabaseConfigured() || !session?.user || !applier) {
+        setSyncStatus('idle');
+        return;
+    }
+    // Row 79: the link decides which account a cycle may push into, and a write during the pull
+    // records its change time at once only while the link is loaded. The app loads it at launch; a
+    // cycle that starts before then loads it here, so neither is skipped.
+    if (!peekSyncLink())
+        await loadSyncLink();
+    if (!sessionMatchesLink(session)) {
         setSyncStatus('idle');
         return;
     }

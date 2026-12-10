@@ -143,6 +143,7 @@ function createDevice(name, { notesOn, signedIn = true }) {
             journalNotes: require('../../data/sync/journalNoteSync'),
             outbox: require('./syncOutbox'),
             bridge: require('../../data/sync/syncBridge'),
+            syncLink,
             engine,
         };
     });
@@ -579,6 +580,28 @@ describe('two phones, one account: a screen loaded before a sync', () => {
         const live = (mockCloud.tables.habit_selections ?? []).filter((r) => r.date === day && r.habit_id === habitId && !r.deleted_at);
         expect({ A: await checked(phones.A), B: await checked(phones.B), cloud: live.length === 1 })
             .toEqual({ A: true, B: true, cloud: true });
+    });
+
+    // Row 79: a write records its change time at once only while the phone's sync link is loaded, and
+    // the pull's merge relies on that time. The app loads the link at launch; a test phone didn't, so its
+    // first write, made during its first sync, was merged over. A cycle now loads the link first.
+    it("row 79: a sync cycle loads the phone's sync link before it reads anything", async () => {
+        phones = createPhones();
+        expect(phones.A.syncLink.peekSyncLink()).toBeNull();
+        const seen = [];
+        mockCloud.setRequestGate((r) => {
+            if (r.from === 'A')
+                seen.push(phones.A.syncLink.peekSyncLink()?.state ?? 'not loaded');
+            return Promise.resolve(r);
+        });
+        try {
+            await phones.A.engine.runSyncCycle(SESSION);
+        }
+        finally {
+            mockCloud.setRequestGate(null);
+        }
+        expect(seen.length).toBeGreaterThan(0);
+        expect([...new Set(seen)]).toEqual(['linked']);
     });
 
     // Row 78: A's tap lands after a pull gave A that check-off already, from B's earlier change, and B

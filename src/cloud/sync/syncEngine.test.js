@@ -21,9 +21,11 @@ jest.mock('./cloudPush', () => ({
 }));
 jest.useFakeTimers();
 describe('syncEngine', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         resetSyncEngineForTests();
         jest.clearAllMocks();
+        // The device is linked to the session's account, as the app's sign-in leaves it (row 79).
+        await require('./syncLink').setSyncLink({ state: 'linked', userId: 'user-1' });
         registerCloudPullApplier({
             getLocalMoodEntries: async () => ({}),
             applyMoodEntries: async () => undefined,
@@ -58,6 +60,21 @@ describe('syncEngine', () => {
         await runInitialCloudRestore({ id: 'user-1' });
         expect(order).toEqual(['pull', 'screens', 'push', 'screens']);
         unsubscribe();
+    });
+    // Row 79: a cycle that starts before anything loaded the sync link loads it first, so a device that
+    // is signing out, or linked to another account, neither pulls nor pushes.
+    it('loads the sync link before it syncs, and syncs only the account the device is linked to', async () => {
+        const syncLink = require('./syncLink');
+        await syncLink.setSyncLink({ state: 'signing_out', userId: 'user-1' });
+        syncLink.resetSyncLinkForTests();
+        expect(syncLink.peekSyncLink()).toBeNull();
+        await runSyncCycle({ user: { id: 'user-1' } });
+        expect(syncLink.peekSyncLink()).toMatchObject({ state: 'signing_out' });
+        await syncLink.setSyncLink({ state: 'linked', userId: 'user-2' });
+        syncLink.resetSyncLinkForTests();
+        await runSyncCycle({ user: { id: 'user-1' } });
+        expect(pullCloudDataToLocal).not.toHaveBeenCalled();
+        expect(pushOutboxToCloud).not.toHaveBeenCalled();
     });
     it('schedules retry with restored session after partial push', async () => {
         await runSyncCycle({ user: { id: 'user-1' } });
