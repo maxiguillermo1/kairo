@@ -11,9 +11,9 @@
 import { getAllEntries } from '../storage/moodStorage';
 import { getHabitSelectionsRecordSnapshot, mergeHabitSelectionsForSync } from '../storage/habitSelectionsStorage';
 import { mergeTrackedHabitsForSync } from '../storage/habitTrackingStorage';
-import { getGoals, replaceGoalsForSync } from '../storage/goalsStorage';
+import { getGoals, mergeGoalsForSync } from '../storage/goalsStorage';
 import { GOAL_PARTS, goalFieldsTimeOf, goalPartTime } from '../model/goal';
-import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, replaceTaskDayShardForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
+import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, mergeTaskDayForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
 import { habitKey } from '../../cloud/sync/habitMerge';
 
 /** Per date, the account's habit ids, then the device's that the account lacks. */
@@ -39,6 +39,11 @@ export function withoutChangedSince(selections, changedAt) {
             out[date] = kept;
     }
     return out;
+}
+
+/** The goals or reminders whose id the phone hasn't changed or deleted since they were read (audit row 84). */
+export function withoutChangedIds(records, changedAt) {
+    return records.filter((record) => !changedAt.has(record.id));
 }
 
 /** The account's ids, then the device's that it lacks. */
@@ -134,16 +139,18 @@ export function hasLocalData(captured) {
         Object.keys(captured.tasksRecord?.tasksById ?? {}).length > 0);
 }
 
-/** Adds back what the device held before the pull. The writes queue nothing; the caller uploads. */
+/**
+ * Adds back what the device held before the pull. The writes queue nothing; the caller uploads. Each
+ * merge runs under its store's write lock on what the phone holds then, and leaves out what the phone
+ * changed since the capture, so a change made while the sign-in runs stays (audit row 84).
+ */
 export async function mergeCapturedIntoLocal(captured) {
-    const [goals, tasksRecord] = await Promise.all([getGoals(), getTasksRecordSnapshot()]);
     const checkedHere = [...new Set(Object.values(captured.selections).flat())];
-    // Under the habits write lock, so a check-off tapped now lands before or after the merge (row 84).
     await mergeHabitSelectionsForSync((selections, changedAt) => unionSelections(selections, withoutChangedSince(captured.selections, changedAt)));
     const now = Date.now();
     await mergeTrackedHabitsForSync((tracked) => trackedAfterFirstSignIn(tracked, checkedHere, now));
-    await replaceGoalsForSync(unionGoals(goals, captured.goals));
-    await replaceTasksRecordForSync(unionTasksRecord(tasksRecord, captured.tasksRecord));
+    await mergeGoalsForSync((goals, removedAt) => unionGoals(goals, withoutChangedIds(captured.goals, removedAt)));
+    await replaceTasksRecordForSync(unionTasksRecord(await getTasksRecordSnapshot(), captured.tasksRecord));
     for (const [date, items] of Object.entries(captured.days))
-        await replaceTaskDayShardForSync(date, unionDayItems(await getTasksForDate(date), items));
+        await mergeTaskDayForSync(date, (current, changedAt) => unionDayItems(current, withoutChangedIds(items, changedAt)));
 }

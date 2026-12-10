@@ -2742,13 +2742,15 @@ describe('two phones, one account: first sign-in', () => {
      * Row 84: phone B signs in for the first time, and `change` runs on it as the sign-in's pull starts
      * reading the account, as a tap made while the sign-in is still working would.
      */
-    async function signInWhile(change) {
+    async function signInWhile(change, { thenSync = true } = {}) {
         let changed = false;
         mockCloud.setRequestGate(async (r) => {
             if (!changed && r.from === 'B' && r.op === 'select') {
                 changed = true;
                 tick();
                 await change();
+                // Time goes on: the rest of the sign-in runs after the change.
+                tick();
             }
         });
         try {
@@ -2759,7 +2761,8 @@ describe('two phones, one account: first sign-in', () => {
             mockCloud.setRequestGate(null);
         }
         await settle();
-        await syncUntilQuiet(phones);
+        if (thenSync)
+            await syncUntilQuiet(phones);
     }
 
     // Row 84: a first sign-in reads what the phone made, pulls the account, then adds back what it read.
@@ -2819,6 +2822,26 @@ describe('two phones, one account: first sign-in', () => {
             expect({ phone: phone.name, titles: (await phone.reminders.getTasksForDate(day)).map((item) => item.title) }).toEqual({ phone: phone.name, titles: [] });
     });
 
+    // Row 84: the merge added back a reminder deleted while the sign-in ran, until the next pull.
+    it('row 84: a reminder deleted while the first sign-in runs is gone when it ends', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const day = '2026-03-02';
+        tick();
+        const [made] = await phones.B.reminders.addTaskForDate(day, 'Before');
+        await settle();
+        await signInWhile(() => phones.B.reminders.deleteTaskForDate(day, made.id), { thenSync: false });
+        expect((await phones.B.reminders.getTasksForDate(day)).map((item) => item.title)).toEqual([]);
+    });
+
+    it('row 84: a goal deleted while the first sign-in runs is gone when it ends', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        tick();
+        const goal = await phones.B.goals.createGoal({ type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        await signInWhile(() => phones.B.goals.deleteGoal(goal.id), { thenSync: false });
+        expect((await phones.B.goals.getGoals()).map((g) => g.title)).toEqual([]);
+    });
+
     it('row 84: a goal deleted while the first sign-in runs stays deleted', async () => {
         phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
         tick();
@@ -2827,6 +2850,30 @@ describe('two phones, one account: first sign-in', () => {
         await signInWhile(() => phones.B.goals.deleteGoal(goal.id));
         for (const phone of [phones.A, phones.B])
             expect({ phone: phone.name, goals: (await phone.goals.getGoals()).map((g) => g.title) }).toEqual({ phone: phone.name, goals: [] });
+    });
+
+    // Row 84: the merge read the goals, merged the check-offs, then wrote the goals it had read, so a
+    // change made in between was lost.
+    it('row 84: a day logged on a goal while the first sign-in merges stays', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        tick();
+        await phones.B.habits.setHabitChecked('2026-03-01', habitId, true);
+        const goal = await phones.B.goals.createGoal({ type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        const mergeCheckOffs = phones.B.habits.mergeHabitSelectionsForSync;
+        jest.spyOn(phones.B.habits, 'mergeHabitSelectionsForSync').mockImplementation(async (merge) => {
+            await mergeCheckOffs(merge);
+            tick();
+            await phones.B.goals.addGoalProgress(goal.id, '2026-03-02', 1);
+        });
+        tick();
+        await phones.B.signIn();
+        phones.B.habits.mergeHabitSelectionsForSync.mockRestore();
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, days: (await phone.goals.getGoalById(goal.id))?.history.map((h) => h.date) }).toEqual({ phone: phone.name, days: ['2026-03-02'] });
     });
 
     it('row 84: a mood saved while the first sign-in runs stays', async () => {

@@ -211,6 +211,13 @@ describe('syncBridge', () => {
             expect(peekSyncLink()).toEqual({ state: 'never_linked' });
             expect(enqueueSyncOperation).not.toHaveBeenCalled();
         });
+        it('notes the goals a queued change deleted', async () => {
+            readPersistedAuthUserId.mockResolvedValue('user-1');
+            notifyGoalsChanged({ version: 2, goalsById: {} }, { removedGoals: [{ id: 'g1', at: 7 }] });
+            await new Promise((r) => setTimeout(r, 20)); // AsyncStorage + SecureStore reads
+            expect(Object.fromEntries(queuedChangeTimes('goal'))).toEqual({ g1: 7 });
+            expect(Object.fromEntries(queuedChangeTimes('habit'))).toEqual({});
+        });
         it('notes a check-off change once the link says it queues, and not otherwise', async () => {
             const toggle = { date: '2026-05-01', habitId: 'workout', checked: true, at: 5 };
             readPersistedAuthUserId.mockResolvedValue('user-1');

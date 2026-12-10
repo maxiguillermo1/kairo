@@ -370,7 +370,7 @@ describe('sync design observations', () => {
         const goals = require('../../data/storage/goalsStorage');
         const goal = { id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1 };
         const history = dayKeys(1200).map((date, i) => ({ id: `g1:${date}`, date, value: 1, note: '', createdAt: i + 1 }));
-        await goals.replaceGoalsForSync([{ ...goal, history }]);
+        await goals.mergeGoalsForSync(() => [{ ...goal, history }]);
         mockCloud.tables.goals = [{ user_id: USER.id, id: 'g1', payload_json: goal, updated_at_ms: 1, deleted_at: null }];
         mockCloud.tables.goal_progress = history.map((h) => ({
             user_id: USER.id, goal_id: 'g1', date: h.date, value: 1, note: '', created_at_ms: h.createdAt, updated_at_ms: h.createdAt,
@@ -544,7 +544,7 @@ describe('sync design observations', () => {
             await mood.setAllEntries({ '2026-11-05': { date: '2026-11-05', mood: 'B', note: '', createdAt: 1, updatedAt: 1 } });
             await habits.setAllHabitSelectionsRecord({ '2026-11-05': ['workout'] });
             await tracked.mergeTrackedHabitsForSync(() => ({ ids: ['workout'], syncTimes: {} }));
-            await goals.replaceGoalsForSync([{ id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1, history: [{ date: '2026-11-05', value: 1, note: '', createdAt: 1 }] }]);
+            await goals.mergeGoalsForSync(() => [{ id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1, history: [{ date: '2026-11-05', value: 1, note: '', createdAt: 1 }] }]);
             await tasks.replaceTaskDayShardForSync('2026-11-05', [reminder('t-local', 'Call mom')]);
             const record = await tasks.getTasksRecordSnapshot();
             await tasks.replaceTasksRecordForSync({ ...record, tasksById: { 'task-local': task('task-local', 'Water plants') } });

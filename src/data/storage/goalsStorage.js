@@ -8,7 +8,7 @@ import { logger } from '../../lib/security/logger';
 import { isValidISODateKey, normalizeNote } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { loadGoalsJsonFromDisk, persistGoalsRecordToDisk, quarantineRawGoalsJson, } from './goalsBackend';
-import { notifyGoalsChanged } from '../sync/syncBridge';
+import { notifyGoalsChanged, queuedChangeTimes } from '../sync/syncBridge';
 import { storage } from './asyncStorage';
 import { GOAL_PARTS, goalPartTime, MAX_GOAL_HISTORY, newId, normalizeGoal } from '../model/goal';
 const STORAGE_KEY = 'kairo.goals';
@@ -198,22 +198,29 @@ export async function replaceAllGoalsForDev(goals) {
     return replaceAllGoals(goals, { notify: true });
 }
 /**
- * First sign-in: replace all goals with the merged set without queueing them for upload again.
+ * First sign-in: replaces all goals with `merge(goals, removedAt)`, the merged set, without queueing
+ * them for upload again. It runs under the write lock on the goals as stored then, so a change made
+ * while the sign-in runs lands before or after it and stays (audit row 84). `removedAt` holds the
+ * goals this phone deleted in changes it queued (`queuedChangeTimes`).
  */
-export async function replaceGoalsForSync(goals) {
-    return replaceAllGoals(goals, { notify: false });
+export async function mergeGoalsForSync(merge) {
+    return withWriteLock(async () => {
+        const goals = Object.values((await getRecord()).goalsById).map(cloneGoal);
+        return writeAllGoals(merge(goals, queuedChangeTimes('goal')), { notify: false });
+    });
 }
 function replaceAllGoals(goals, options) {
-    return withWriteLock(async () => {
-        const goalsById = {};
-        for (const raw of goals) {
-            const goal = normalizeGoal(raw);
-            if (goal)
-                goalsById[goal.id] = goal;
-        }
-        await persistGoalsRecordCore({ version: GOALS_RECORD_VERSION, goalsById }, options);
-        return true;
-    });
+    return withWriteLock(async () => writeAllGoals(goals, options));
+}
+async function writeAllGoals(goals, options) {
+    const goalsById = {};
+    for (const raw of goals) {
+        const goal = normalizeGoal(raw);
+        if (goal)
+            goalsById[goal.id] = goal;
+    }
+    await persistGoalsRecordCore({ version: GOALS_RECORD_VERSION, goalsById }, options);
+    return true;
 }
 /**
  * Cloud pull: apply the changed cloud rows to the phone's goals without queueing them for upload.

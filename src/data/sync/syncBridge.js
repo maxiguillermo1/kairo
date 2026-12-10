@@ -52,16 +52,17 @@ async function scheduleAfterEnqueue(link, enqueued) {
         queuedWithoutSession = true;
 }
 /**
- * When this phone last changed each check-off (`date|habitId`) and reminder (item id), in changes it
- * queued for upload to the account `userId`. Pull treats these like queued changes, which covers a
- * change whose outbox write hasn't landed yet (audit rows 44 and 46). Only queued changes are noted:
- * one made while signed out never uploads, so it must not hold back the account's rows (audit row
- * 49). Sync starts only after the link has loaded, so a write from before then is noted in time.
+ * When this phone last changed each check-off (`date|habitId`) and reminder (item id), and deleted
+ * each goal (goal id), in changes it queued for upload to the account `userId`. Pull treats these
+ * like queued changes, which covers a change whose outbox write hasn't landed yet (audit rows 44 and
+ * 46), and a first sign-in leaves them out of what it adds back (row 84). Only queued changes are
+ * noted: one made while signed out never uploads, so it must not hold back the account's rows (audit
+ * row 49). Sync starts only after the link has loaded, so a write from before then is noted in time.
  */
 let noted = null;
 function notesFor(link) {
     if (!noted || noted.userId !== link.userId)
-        noted = { userId: link.userId, habit: new Map(), reminder: new Map() };
+        noted = { userId: link.userId, habit: new Map(), reminder: new Map(), goal: new Map() };
     return noted;
 }
 /**
@@ -120,7 +121,10 @@ export function notifyTrackedHabitsChanged({ ids, syncTimes }) {
  * (audit row 40). A progress day leaves the cloud only with its goal (row 65).
  */
 export function notifyGoalsChanged(record, { removedGoals = [] } = {}) {
-    enqueueWhenLinked({ kind: 'goals_snapshot', record, removedGoals });
+    enqueueWhenLinked({ kind: 'goals_snapshot', record, removedGoals }, (notes) => {
+        for (const { id, at } of removedGoals)
+            notes.goal.set(id, at);
+    });
 }
 /** Sync journal notes turned off here or in a pull: remove every note from the cloud (decision 20). */
 export function notifyJournalNotesRemoved() {
@@ -139,7 +143,7 @@ export function notifyReminderChanges(changes) {
     for (const change of changes)
         enqueueWhenLinked({ kind: 'reminder_change', ...change }, (notes) => notes.reminder.set(change.itemId, change.at));
 }
-/** Pull's merges read these under the storage write lock: `kind` is `'habit'` or `'reminder'`. */
+/** Merges read these under the storage write lock: `kind` is `'habit'`, `'reminder'` or `'goal'`. */
 export function queuedChangeTimes(kind) {
     return noted && peekSyncLink()?.userId === noted.userId ? new Map(noted[kind]) : new Map();
 }
