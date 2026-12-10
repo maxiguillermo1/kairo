@@ -186,7 +186,7 @@ async function editorOpens(device, date) {
 async function save(device, date, mood, note) {
     const opened = await editorOpens(device, date);
     const at = tick();
-    await device.mood.upsertEntry({ date, mood, note, baseMood: opened.mood ?? undefined, baseNote: opened.note });
+    await device.mood.upsertEntry({ date, mood, note, baseMood: opened.mood, baseNote: opened.note });
     await settle();
     // Rows 54 and 64: a part the person left as the editor showed it is no change. The grade the day
     // is left with is theirs if they changed it, or the one the phone held.
@@ -1229,6 +1229,30 @@ describe('two phones, one account: journal notes', () => {
             .toEqual({ A: latest, B: latest, cloud: latest });
     });
 
+    // Row 80: A's editor opened on an empty day, and a pull brought B's grade while it was open. The
+    // person picks that same grade and saves. It is their choice as of now, so it outlasts B's delete,
+    // made before the save and uploaded after it. Found by the note-switching property (seed -462141446).
+    it("row 80: a grade picked in an editor opened on an empty day stays when a pull brought the same grade", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.B, day, 'C', '');
+        await sync(phones.B);
+        tick();
+        await phones.B.mood.deleteEntry(day);
+        await settle();
+        const opened = await editorOpens(phones.A, day);
+        expect(opened.mood).toBeNull();
+        await sync(phones.A);
+        expect(await phones.A.mood.getEntry(day)).toMatchObject({ mood: 'C' });
+        tick();
+        await phones.A.mood.upsertEntry({ date: day, mood: 'C', note: '', baseMood: opened.mood, baseNote: opened.note });
+        await settle();
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'C', note: '' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: latest, B: latest, cloud: latest });
+    });
+
     // Row 51, in the database: an older note that lands after a newer one leaves the newer one, even
     // once the phone holding the newer one has signed out and can't upload it again.
     it("an older note uploaded after the other phone's newer one leaves the newer one in the cloud", async () => {
@@ -1448,7 +1472,7 @@ async function runCommands(commands, s) {
             await scheduled(s, () => Promise.all([
                 phone.engine.runSyncCycle(SESSION),
                 s.schedule(Promise.resolve(), `${c.device} saves ${c.date}`)
-                    .then(() => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood ?? undefined, baseNote: opened.note })),
+                    .then(() => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note })),
             ]));
             await settle();
             const gradeChanged = c.mood !== opened.mood;
@@ -1500,7 +1524,7 @@ async function runCommands(commands, s) {
         else if (c.type === 'saveTwice') {
             // One editor saves twice: the second save starts from the first one's text.
             const opened = await editorOpens(phone, c.date);
-            const [first, second] = await quickTwice(phone, s, () => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood ?? undefined, baseNote: opened.note }), () => phone.mood.upsertEntry({ date: c.date, mood: c.mood2, note: c.note2, baseMood: c.mood, baseNote: c.note }));
+            const [first, second] = await quickTwice(phone, s, () => phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note, baseMood: opened.mood, baseNote: opened.note }), () => phone.mood.upsertEntry({ date: c.date, mood: c.mood2, note: c.note2, baseMood: c.mood, baseNote: c.note }));
             // Nothing else writes the day between the two, so each leaves the grade it changed, or the held one.
             let held = opened.mood;
             for (const change of [
@@ -2026,6 +2050,9 @@ async function nameGoal(phone, id, title, created) {
     const existing = await phone.goals.getGoalById(id);
     if (!existing && created.has(id))
         return false;
+    // Row 77: keeping the title the phone shows is an editor's save with nothing changed, so no save.
+    if (existing?.title === title)
+        return false;
     created.add(id);
     await phone.goals.upsertGoal(existing
         ? { ...existing, title }
@@ -2404,10 +2431,11 @@ const beforeSignIn = fc.oneof(
     fc.record({ type: fc.constant('sync'), device: fc.constant('A') }),
 );
 
+/** Each day's grade with the time it last changed, and the time of the day's last change (row 71). */
 async function moodsWithTimes(phone) {
     const out = {};
     for (const [day, e] of Object.entries(await phone.mood.getAllEntries()))
-        out[day] = { mood: e.mood, at: e.updatedAt };
+        out[day] = { mood: e.mood, at: e.updatedAt, moodAt: e.moodAt };
     return out;
 }
 
@@ -2660,7 +2688,8 @@ describe('two phones, one account: first sign-in', () => {
             // Row 37: tiny pages, so every read pages under every interleaving.
             mockCloud.limits.maxRows = 2;
             try {
-                const aMoodEvents = [];
+                // Row 71: per day, A's last change of any kind, its last grade change, and its last delete.
+                const aDays = {};
                 const aToggles = new Map();
                 let n = 0;
                 for (const c of commands) {
@@ -2673,14 +2702,20 @@ describe('two phones, one account: first sign-in', () => {
                     }
                     const at = tick();
                     if (c.type === 'save') {
+                        const held = await phone.mood.getEntry(c.date);
                         await phone.mood.upsertEntry({ date: c.date, mood: c.mood, note: c.note });
-                        if (c.device === 'A')
-                            aMoodEvents.push({ date: c.date, mood: c.mood, at });
+                        if (c.device === 'A') {
+                            const d = (aDays[c.date] ??= {});
+                            if (!held || held.mood !== c.mood || (held.note ?? '') !== c.note)
+                                d.keep = at;
+                            if (!held || held.mood !== c.mood)
+                                d.grade = { mood: c.mood, at };
+                        }
                     }
                     else if (c.type === 'delete') {
                         if (await phone.mood.getEntry(c.date)) {
                             await phone.mood.deleteEntry(c.date);
-                            aMoodEvents.push({ date: c.date, mood: null, at });
+                            (aDays[c.date] ??= {}).deleted = at;
                         }
                     }
                     else if (c.type === 'toggle') {
@@ -2712,16 +2747,17 @@ describe('two phones, one account: first sign-in', () => {
                 await settle();
                 await syncUntilQuiet(phones);
 
+                // Row 71: a day stays if its last change on either side is later than A's delete, and keeps the
+                // grade of the last grade change on either side; A's delete keeps the grade it removed.
                 const expectedMoods = {};
-                const lastA = {};
-                for (const e of aMoodEvents)
-                    lastA[e.date] = e;
                 for (const day of DATES) {
-                    const a = lastA[day];
+                    const a = aDays[day];
                     const b = bMoods[day];
-                    const winner = !b ? a : !a || b.at > a.at ? { mood: b.mood } : a;
-                    if (winner?.mood)
-                        expectedMoods[day] = winner.mood;
+                    const keeps = [a?.keep, b?.at].filter((t) => t !== undefined);
+                    if (keeps.length === 0 || Math.max(...keeps) < (a?.deleted ?? -Infinity))
+                        continue;
+                    const grades = [a?.grade, b && { mood: b.mood, at: b.moodAt }].filter(Boolean);
+                    expectedMoods[day] = grades.reduce((x, y) => (y.at > x.at ? y : x)).mood;
                 }
                 const expectedCheckOffs = [...new Set([...bCheckOffs, ...[...aToggles].filter(([, on]) => on).map(([key]) => key)])].sort();
                 const expectedReminders = {};

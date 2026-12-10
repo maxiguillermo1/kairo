@@ -555,9 +555,11 @@ export async function upsertEntry({ baseNote, baseMood, ...entry }) {
             const updatedAt = Math.max(now, createdAt);
             // Rows 64 and 75: a change is measured against what the editor opened with, also when a sync
             // removed the day while it was open. Nothing changed is no write, so the day stays deleted.
+            // Row 80: a null base grade means the editor opened on an empty day, so the grade is the
+            // person's choice even when a pull brought the same one; no base compares with the phone.
             const heldNote = existing?.note ?? '';
             const noteChanged = safeNote !== (typeof baseNote === 'string' ? normalizeNote(baseNote) : heldNote);
-            const gradeChanged = entry.mood !== (typeof baseMood === 'string' ? baseMood : existing?.mood);
+            const gradeChanged = entry.mood !== (baseMood === undefined ? existing?.mood : baseMood);
             if (!gradeChanged && !noteChanged)
                 return existing ? cloneEntry(existing) : null;
             const next = {

@@ -369,3 +369,11 @@ A write records its change time for the pull's merge at once only while the phon
 - **The cycle loads the link before anything else** (`runSyncCycle` in `src/cloud/sync/syncEngine.js`), then syncs only if the device is linked to the session's account. An unloaded link no longer counts as a match.
 - **What checks it.** A two-phone test that every request of a phone's first sync sees the link loaded, and an engine test that a device signing out, or linked to another account, neither pulls nor pushes when nothing had loaded its link. Both fail on the code before. The command list now passes 3,000 interleavings. Plant Q5 fails both tests.
 
+### 29. A grade picked in an editor opened on an empty day is a change: row 80
+
+An editor passes the grade it opened with (rows 54 and 64). On an empty day both editors pass `null`, and the save treated `null` like no base at all, comparing with what the phone held at the save. A pull that brought the other phone's grade while the editor was open made the person's pick of that same grade no change, so it wrote nothing; the other phone's delete, made before the save and uploaded after it, then removed the day on both phones (measured in a two-phone example). It is row 78's case for moods. The note-switching property found it in an eight-run soak (seed -462141446).
+
+- **A null base grade means the editor opened on an empty day** (`upsertEntry` in `src/data/storage/moodStorage.js`), so the grade it saves is a change and takes the save's time. Only a caller that passes no base, `undefined`, compares with what the phone holds. The two-phone test's save helpers now pass `null` for an empty day, as the app's editors do; they had turned it into `undefined`.
+- **The same soak corrected two oracles.** The first sign-in property gave a day the grade of its last save, though since row 71 a save that keeps the grade keeps the grade's time; it now uses each grade's own time and each day's last change. The goals property counted a rename to the title the phone already showed; like an editor's save with nothing changed, it now isn't one. Both seeds pass.
+- **What checks it.** A two-phone example and a storage test fail on the code before and pass now, as does the soak's seed. Plant Q6 fails both; T2 and Q1 point at the new code.
+

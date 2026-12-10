@@ -328,6 +328,24 @@ describe('moodStorage reliability edge cases', () => {
             jest.restoreAllMocks();
         }
     });
+    // Row 80: an editor opened on an empty day passes a null base grade. The grade it saves is the
+    // person's choice, so it takes the save's time even when a pull brought the same grade meanwhile. A
+    // caller that passes no base compares with what the phone holds.
+    it('a save from an editor opened on an empty day takes the time even when the phone holds that grade', async () => {
+        const { upsertEntry, mergeAllEntriesForSync } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            await mergeAllEntriesForSync((local) => ({ ...local, '2026-02-07': { date: '2026-02-07', mood: 'C', note: '', createdAt: 500, updatedAt: 500, moodAt: 500, noteAt: 0 } }));
+            at(2000);
+            expect(await upsertEntry({ date: '2026-02-07', mood: 'C', note: '', baseMood: null, baseNote: '' })).toMatchObject({ mood: 'C', moodAt: 2000, updatedAt: 2000 });
+            at(3000);
+            expect(await upsertEntry({ date: '2026-02-07', mood: 'C', note: '' })).toMatchObject({ moodAt: 2000, updatedAt: 2000 });
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
     // Row 71: the grade keeps its own time, which a save moves only when it changes the grade. A save
     // that changes only the note keeps the time of the grade the phone holds, so a newer grade another
     // phone chose still wins over it. The day's time moves on any change.
