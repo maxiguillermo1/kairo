@@ -30,6 +30,16 @@ Kairo is intentionally **pre-1.0**. The repository uses a calm, engineering-driv
 
 ---
 
+## Unreleased — toward 1.0
+
+What a person will notice since 0.6.0. Each line names the audit row (`docs/engineering/AUDIT_2026-11.md`) or ship bar gate (`docs/engineering/SHIP_BAR.md`) behind it.
+
+- **Sync between phones, with an account.** Moods, habits and the tracked list, goals, reminders and settings sync when the build is set up for it. Two phones that change the same day, habit, goal or reminder keep the later change of each part of it (`docs/engineering/SYNC_DESIGN.md`). Journal notes leave the phone only while Account → Sync journal notes is on. It is off by default, and turning it off removes them from the cloud (decision 20).
+- **Faster launch.** The calendar no longer builds every month before Today appears, which took a development build's cold launch from over three minutes to under five seconds (row 1).
+- **Cleaner wipes and restores.** Clear All Data also removes backup copies that could hold journal text (row 2). An iPhone restore keeps reminders, the habits list and settings (row 38).
+- **Accessibility.** Every button has a name VoiceOver reads (row 63), and Increase Contrast raises text to WCAG's 4.5:1 (row 73).
+- **Platform.** Expo SDK 58 with React Native 0.88, for iOS 16.4 and later (gate 7). Kairo doesn't run on the web (row 26).
+
 ## [0.6.0] — Kairo v0.6 · Insights & Reflection foundation · 2026-05-12
 
 **Theme:** Local-first, deterministic **reflection** over existing stores — no cloud, no chatbot, no hidden scores. UI surfaces can adopt later via `insightsRepository` + `InsightArtifact.messageKey` / `params`.
