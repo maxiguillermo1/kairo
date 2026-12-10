@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Ship bar gate 1: every rule in pull's merge modules is pinned by a unit test.
+ * Ship bar gate 1: every rule in pull's merge modules, and in the models whose times they compare, is
+ * pinned by a unit test.
  *
  * Mutation testing. For each module below, every comparison, logical operator, Math.min/max, boolean
  * and negation is flipped one at a time, and the module's unit tests run against each flipped copy.
@@ -29,6 +30,9 @@ const MODULES = [
     ['src/cloud/sync/trackedHabitsMerge.js', 'src/cloud/sync/trackedHabitsMerge.test.js'],
     ['src/cloud/sync/settingMerge.js', 'src/cloud/sync/settingMerge.test.js'],
     ['src/lib/todos/reminderParts.js', 'src/lib/todos/reminderParts.test.js'],
+    // The models: their part times, and the checks every load and pull runs on stored or downloaded data.
+    ['src/data/model/entry.js', 'src/data/model/entry.test.js'],
+    ['src/data/model/goal.js', 'src/data/model/goal.test.js'],
 ];
 
 const OPERATORS = [
@@ -52,6 +56,18 @@ const EQUIVALENT = [
       why: 'A goal has one progress row per day, so two history entries never share a date.' },
     { file: 'src/cloud/sync/goalMerge.js', line: 'updatedAt: Math.max(Number(base.updatedAt) || 0, Number(row.updated_at_ms) || 0),', flip: '|| -> &&', occurrence: 0,
       why: "The database keeps a goal row's time at the larger of the two sides' (migration 20261210050000), never below its payload's." },
+    { file: 'src/data/model/entry.js', line: 'if (Number.isFinite(at) && at > 0 && at <= entry.updatedAt)', flip: '<= -> <',
+      why: "At the entry's own time the fallback is that same time." },
+    { file: 'src/data/model/entry.js', line: "if (!raw || typeof raw !== 'object' || Array.isArray(raw))", flip: '|| -> &&', occurrence: 1,
+      why: 'An array has no day keys, which every kept entry needs.' },
+    { file: 'src/data/model/goal.js', line: 'if (Number.isFinite(at) && at > 0 && at <= goal.updatedAt)', flip: '<= -> <',
+      why: "At the goal's own time the fallback is that same time." },
+    { file: 'src/data/model/goal.js', line: 'return Number.isFinite(at) && at > 0 && at <= fields ? at : fields;', flip: '<= -> <',
+      why: "At the fields' time the fallback is that same time." },
+    { file: 'src/data/model/goal.js', line: "const id = typeof o.id === 'string' && o.id.length > 0 ? o.id : null;", flip: '> -> >=',
+      why: 'An empty id is rejected on the next line.' },
+    { file: 'src/data/model/goal.js', line: 'targetValue: targetValue > 0 ? targetValue : 1,', flip: '> -> >=',
+      why: 'canonicalizeGoalModel reads a target of 0 as 1 too.' },
     { file: 'src/cloud/sync/trackedHabitsMerge.js', line: "const raw = row?.habit_times && typeof row.habit_times === 'object' && !Array.isArray(row.habit_times) ? row.habit_times : {};", flip: '&& -> ||', occurrence: 0,
       why: 'Only catalog habit ids are read from it, and an array or a string has none.' },
 ];

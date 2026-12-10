@@ -47,6 +47,10 @@ describe('validateEntriesRecord', () => {
         const raw = { '2026-03-01': e };
         expect(validateEntriesRecord(raw)).toEqual({ '2026-03-01': { ...e, noteAt: noteTimeOf(e), moodAt: moodTimeOf(e) } });
     });
+    it('reads a stored value that is not a record of days as no entries, without failing', () => {
+        for (const raw of [null, undefined, 'entries', 7, [baseEntry({ date: '2026-03-01' })]])
+            expect(validateEntriesRecord(raw)).toEqual({});
+    });
 });
 
 // Decision 20: a day's note keeps its own time.
@@ -63,6 +67,12 @@ describe('noteTimeOf', () => {
     it('does not trust a note time after the entry itself, or a negative one', () => {
         expect(at({ note: 'x', noteAt: 900 })).toBe(500);
         expect(at({ note: 'x', noteAt: -1 })).toBe(500);
+    });
+    // The database orders notes the same way (migration 20261207070000): 0 is a note never written,
+    // and a note cleared when the day was saved keeps that time, so an older note can't come back.
+    it('reads a note time of 0 as 0 even with text, and a note cleared at the entry\'s own time as that time', () => {
+        expect(at({ note: 'x', noteAt: 0 })).toBe(0);
+        expect(at({ note: '', noteAt: 500 })).toBe(500);
     });
 });
 
