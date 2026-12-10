@@ -385,6 +385,31 @@ describe('moodStorage reliability edge cases', () => {
             jest.restoreAllMocks();
         }
     });
+    // Row 39: a pull's merge reads the entries inside the write lock. One that starts while a save
+    // is writing waits, then merges what the save left, instead of writing back what it read before.
+    it('a sync merge that starts while a save is writing applies on top of it', async () => {
+        const { upsertEntry, getEntry, mergeAllEntriesForSync } = require('./moodStorage');
+        const backend = require('./moodEntriesBackend');
+        await upsertEntry({ date: '2026-11-20', mood: 'B', note: '' });
+        const realWrite = backend.persistMoodEntryRow;
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        jest.spyOn(backend, 'persistMoodEntryRow').mockImplementationOnce(async (...args) => {
+            await held;
+            return realWrite(...args);
+        });
+        const save = upsertEntry({ date: '2026-11-20', mood: 'A', note: '' });
+        await new Promise((resolve) => setImmediate(resolve));
+        const merged = mergeAllEntriesForSync((entries) => ({
+            ...entries,
+            '2026-11-21': { date: '2026-11-21', mood: 'C', note: '', createdAt: 5, updatedAt: 5 },
+        }));
+        await new Promise((resolve) => setImmediate(resolve));
+        release();
+        await Promise.all([save, merged]);
+        expect((await getEntry('2026-11-20'))?.mood).toBe('A');
+        expect((await getEntry('2026-11-21'))?.mood).toBe('C');
+    });
     it('upsertEntry throws on impossible calendar day (no partial write)', async () => {
         const { upsertEntry, getAllEntries } = require('./moodStorage');
         const mod = require('@react-native-async-storage/async-storage');

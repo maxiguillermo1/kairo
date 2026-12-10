@@ -4,7 +4,9 @@
  *
  * Each plant below breaks one thing a fix put in place (or a rule the cloud relies on), runs the
  * tests that must catch it, then restores the file. A plant counts as caught when at least one of
- * those tests fails. The script exits 1 if any plant goes uncaught, if a pattern no longer matches
+ * those tests fails and isn't randomized. A property (a test that runs fc.assert) can miss on another
+ * seed, as K4 did in CI on 2026-12-09, so every plant needs a deterministic test as well; the
+ * properties still run, and the report names them. The script exits 1 if any plant goes uncaught, if a pattern no longer matches
  * the code exactly once, or if a plant selects no test.
  *
  * Patterns that remove a table from the fake cloud's keep-newer set name only that table, so a new
@@ -33,22 +35,22 @@ const PLANTS = [
       file: "src/cloud/sync/moodMerge.js",
       from: "const dayFromCloud = queued || there.deleted ? there.at > here.at : there.at >= here.at;",
       to: "const dayFromCloud = !there.deleted && (queued ? there.at > here.at : there.at >= here.at);",
-      tests: [PROPERTIES], match: "with notes syncing, every day" },
+      tests: [PROPERTIES, "src/cloud/sync/moodMerge.test.js"], match: "a newer cloud delete beats|with notes syncing, every day" },
     { id: "M2", row: "34", what: "pull drops every queued mood op (row 34 class)",
       file: "src/cloud/sync/cloudPull.js",
       from: "const superseded = supersededPendingDates(pending, pendingNotes, cloudMoods, cloudDeletes, { pendingGrades, cloudDeletedGrades });",
       to: "const superseded = Object.keys(pending);",
-      tests: [PROPERTIES], match: "with notes syncing, every day" },
+      tests: [PROPERTIES, PROTOTYPE], match: "Q1 a new mood entry saved|with notes syncing, every day" },
     { id: "M3", row: "47", what: "notes upload whatever the setting says (D1 class)",
       file: "src/cloud/sync/cloudPush.js",
       from: "if (op.entry.note === '' || notesOn) {",
       to: "if (true) {",
-      tests: [PROPERTIES], match: "grades still converge|row 47: both phones|turned on and off" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "note text stays on the phone|grades still converge|row 47: both phones|turned on and off" },
     { id: "M5", row: "39", what: "pull reads, then merges and writes after a gap (row 39 class)",
       file: "src/data/storage/moodStorage.js",
       from: "    await withEntriesWriteLock(async () => {\n        const next = merge(cloneEntriesRecord(await loadEntriesCacheIfNeeded()));",
       to: "    const before = cloneEntriesRecord(await loadEntriesCacheIfNeeded());\n    await new Promise((r) => setImmediate(r));\n    await withEntriesWriteLock(async () => {\n        const next = merge(before);",
-      tests: [PROPERTIES], match: "with notes syncing, every day" },
+      tests: [PROPERTIES, "src/data/storage/moodStorage.test.js"], match: "with notes syncing, every day|applies on top of it" },
     { id: "M6", row: "43", what: "the cloud without the keep-newer trigger (row 43)",
       file: "src/cloud/sync/testing/fakePostgrest.js",
       from: "    if (next.mood_at_ms < stored.mood_at_ms)\n",
@@ -68,7 +70,7 @@ const PLANTS = [
       file: "src/cloud/sync/cloudPush.js",
       from: "deleted_at: op.checked ? null : new Date(op.at).toISOString(),",
       to: "deleted_at: null,",
-      tests: [PROPERTIES], match: "row 44: every" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "a cleared one as a tombstone|row 44: every" },
     { id: "G1", row: "45", what: "the cloud without keep-newer for goals",
       file: "src/cloud/sync/testing/fakePostgrest.js",
       from: "goals: mergeGoalRow, ",
@@ -78,7 +80,7 @@ const PLANTS = [
       file: "src/cloud/sync/cloudPush.js",
       from: "if (goalTombstones.length > 0)",
       to: "if (false)",
-      tests: [PROPERTIES], match: "row 45" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "a tombstone for each goal removed|row 45" },
     { id: "G3", row: "45", what: "pull ignores a change made during it",
       file: "src/data/storage/goalsStorage.js",
       from: "if (keepLocal && (await keepLocal(lastLocalChangeAt)))",
@@ -93,7 +95,7 @@ const PLANTS = [
       file: "src/cloud/sync/cloudPush.js",
       from: "deleted_at: op.deleted ? new Date(op.at).toISOString() : null,",
       to: "deleted_at: null,",
-      tests: [PROPERTIES], match: "row 46" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "a delete carries the reminder|row 46" },
     { id: "R3", row: "46", what: "pull ignores this session's reminder edits",
       file: "src/cloud/sync/reminderMerge.js",
       from: "changedAt.get(row.itemId) ?? -Infinity",
@@ -119,7 +121,7 @@ const PLANTS = [
       file: "src/cloud/auth/freshSignInFlow.js",
       from: "    await enqueueFullLocalSnapshotForCloud(captured);",
       to: "",
-      tests: [PROPERTIES], match: "row 41: signing" },
+      tests: [PROPERTIES, "src/cloud/auth/freshSignInFlow.test.js"], match: "merges it back after, then uploads|row 41: signing" },
     { id: "S3", row: "48", what: "sign-in uploads every check-off it holds (row 48)",
       file: "src/data/sync/cloudSnapshotEnqueue.js",
       from: "for (const [date, made] of Object.entries(deviceMade.selections)) {\n        for (const habitId of made) {\n            if (habitSelections[date]?.includes(habitId))",
@@ -194,12 +196,12 @@ const PLANTS = [
       file: "src/data/sync/syncBridge.js",
       from: "export function forgetQueuedChangeTimes(kind) {\n    noted?.[kind].clear();",
       to: "export function forgetQueuedChangeTimes(kind) {\n    void kind;",
-      tests: [PROPERTIES], match: "every" },
+      tests: [PROPERTIES, "src/data/sync/syncBridge.test.js"], match: "forgets one kind after a wipe|every" },
     { id: "A3", row: "33", what: "a phone waiting to sign in again queues nothing (row 33)",
       file: "src/cloud/sync/syncLink.js",
       from: "return link?.state === 'linked' || link?.state === 'needs_sign_in';",
       to: "return link?.state === 'linked';",
-      tests: [PROPERTIES], match: "every" },
+      tests: [PROPERTIES, "src/data/sync/syncBridge.test.js"], match: "while waiting to sign in again, which still upload|every" },
     { id: "R36", row: "36", what: "the bridge reads the session before queueing (row 36 reverted)",
       file: "src/data/sync/syncBridge.js",
       from: "            note?.(notesFor(link));\n            void scheduleAfterEnqueue(link, enqueue());",
@@ -209,32 +211,32 @@ const PLANTS = [
       file: "src/cloud/sync/cloudPush.js",
       from: "    await removeFromOutbox(pushedIds);",
       to: "    await require('./syncOutbox').replaceOutbox(ops.filter((op) => !pushedIds.has(op.id)));",
-      tests: [PROPERTIES], match: "every" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "queued mid-push|every" },
     { id: "P32", row: "32", what: "a write with no cached session is dropped (row 32)",
       file: "src/data/sync/syncBridge.js",
       from: "        if (linkQueuesWrites(link)) {\n            note?.(notesFor(link));",
       to: "        if (linkQueuesWrites(link) && getCachedAuthSession()) {\n            note?.(notesFor(link));",
-      tests: [PROPERTIES], match: "every" },
+      tests: [PROPERTIES, "src/data/sync/syncBridge.test.js"], match: "there is no pull-time skip|every" },
     { id: "P11", row: "11", what: "push deletes every goal, then uploads its own (row 11)",
       file: "src/cloud/sync/cloudPush.js",
       from: "async function pushGoals(client, userId, goals, { removedGoals = [] } = {}) {\n    if (goals.length > 0) {",
       to: "async function pushGoals(client, userId, goals, { removedGoals = [] } = {}) {\n    await client.from('goals').delete().eq('user_id', userId);\n    if (goals.length > 0) {",
-      tests: [PROPERTIES], match: "row 45" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "a tombstone for each goal removed|row 45" },
     { id: "P40", row: "40", what: "push deletes every goal its snapshot lacks (row 40)",
       file: "src/cloud/sync/cloudPush.js",
       from: "const goalTombstones = removedGoals.filter(({ id }) => !keptIds.has(id)).map(",
       to: "const goalTombstones = ((await client.from('goals').select('id').eq('user_id', userId)).data ?? []).filter(({ id }) => !keptIds.has(id)).map(({ id }) => ({ id, at: Date.now() })).map(",
-      tests: [PROPERTIES], match: "row 45" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "a tombstone for each goal removed|row 45" },
     { id: "P7", row: "7", what: "a phone never signed in queues its writes (row 7)",
       file: "src/cloud/sync/syncLink.js",
       from: "return link?.state === 'linked' || link?.state === 'needs_sign_in';",
       to: "return link?.state !== 'signing_out';",
-      tests: [PROPERTIES], match: "every" },
+      tests: [PROPERTIES, "src/data/sync/syncBridge.test.js"], match: "queues nothing when no login is saved|every" },
     { id: "P8", row: "8", what: "pull's habit merge ignores the phone's own changes (row 8)",
       file: "src/cloud/sync/cloudPull.js",
       from: "return mergeHabitSelections(local, cloudHabits, queuedHabits, changedAt);",
       to: "return mergeHabitSelections(local, cloudHabits, new Map(), new Map());",
-      tests: [PROPERTIES], match: "row 44: every" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPull.test.js"], match: "a newer queued change stays queued|row 44: every" },
     { id: "P47", row: "51", what: "the notes switch belongs to each phone again (decision 20 reverted)",
       file: "src/data/storage/settingsStorage.js",
       from: "export const DEVICE_ONLY_SETTINGS = ['localOnlyMode', 'cloudBackupPromptDismissed'];",
@@ -244,7 +246,7 @@ const PLANTS = [
       file: "src/cloud/sync/cloudRead.js",
       from: "if (count == null ? page.length === 0 : page.length >= count)",
       to: "if (true)",
-      tests: [PROPERTIES], match: "every" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudRead.test.js"], match: "passes the server cap|every" },
     { id: "M4", row: "43", what: "a delete is stamped when pushed, not when made",
       file: "src/cloud/sync/cloudPush.js",
       from: "const deletedAt = moodDeleteTime(op) || Date.now();",
@@ -284,7 +286,7 @@ const PLANTS = [
       file: "src/data/sync/localUserDataReset.js",
       from: "    await clearSyncCursors();\n",
       to: "",
-      tests: [PROPERTIES], match: "signs out and back in|every" },
+      tests: [PROPERTIES], match: "downloads caught up|signs out and back in|every" },
     { id: "N1", row: "53", what: "a save stamps the note's time whether or not it changed the note",
       file: "src/data/storage/moodStorage.js",
       from: "noteAt: noteChanged ? updatedAt : existing ? noteTimeOf(existing) : 0,",
@@ -294,7 +296,7 @@ const PLANTS = [
       file: "src/cloud/sync/cloudPush.js",
       from: "    if (op.entry.note === '' || notesOn) {\n        row.note = op.entry.note;\n        row.note_at_ms = noteTimeOf(op.entry);\n    }",
       to: "    row.note = notesOn ? op.entry.note : '';\n    row.note_at_ms = notesOn ? noteTimeOf(op.entry) : op.entry.updatedAt;",
-      tests: [PROPERTIES], match: "row 52|turned on and off" },
+      tests: [PROPERTIES, "src/cloud/sync/cloudPush.test.js"], match: "note text stays on the phone|row 52|turned on and off" },
     { id: "N3", row: "51", what: "pull takes a day's note with its grade",
       file: "src/cloud/sync/moodMerge.js",
       from: "note: cloudWins(there.note.at, here.note.at) ? there.note : here.note,",
@@ -749,7 +751,7 @@ const PLANTS = [
       file: "src/cloud/sync/trackedHabitsMerge.js",
       from: "        const tracked = there >= here ? cloud.ids.includes(id) : local.ids.includes(id);",
       to: "        const tracked = cloud.ids.includes(id);",
-      tests: [PROPERTIES], match: "row 76" },
+      tests: [PROPERTIES, "src/cloud/sync/trackedHabitsMerge.test.js"], match: "takes each habit's newer switch|row 76" },
     { id: "I3", row: "76", what: "the tracked list uploads without its switch times",
       file: "src/cloud/sync/cloudPush.js",
       from: "habit_ids: op.habitIds, ...(op.syncTimes ? { habit_times: op.syncTimes } : {}), updated_at_ms",
@@ -894,7 +896,7 @@ const PLANTS = [
       file: "src/cloud/sync/cloudPull.js",
       from: "    const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };\n",
       to: "    const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };\n    if (watermark)\n        await saveSyncCursors(userId, Object.fromEntries(INCREMENTAL_TABLES.map((table) => [table, watermark])), generation);\n",
-      tests: [PROPERTIES], match: "every" },
+      tests: [PROPERTIES], match: "failed pull didn't merge|every" },
     { id: "C9", row: "gate 8", what: "the watermark is read after the rows",
       file: "src/cloud/sync/cloudPull.js",
       from: "    const watermark = await readSyncWatermark(client);\n    const { cursors, generation } = watermark ? await loadSyncCursors(userId) : { cursors: {}, generation: null };\n    const all = (table) => selectAllRows(client, table, { userId, ...MULTI_ROW_TABLES[table], since: cursors[table] });\n    const one = (table) => selectUserRow(client, table, { userId, columns: SINGLE_ROW_TABLES[table] });\n    const [moodRows, habitRows, goalRows, progressRows, reminderRows, settingRows, trackedRow, tasksRow, insightsRow] = await Promise.all([\n        all('mood_entries'),\n        all('habit_selections'),\n        all('goals'),\n        all('goal_progress'),\n        all('reminder_items'),\n        all('setting_items'),\n        one('tracked_habits'),\n        one('tasks_records'),\n        one('insights_reflection_timing'),\n    ]);\n",
@@ -961,6 +963,19 @@ function putBackLeftover() {
     console.log(`Put back ${mark.file}, which a check that was stopped left with plant ${mark.id}.`);
 }
 
+const randomized = new Map();
+/** Titles of the tests in `file` whose body runs fc.assert. */
+function randomizedTitles(file) {
+    if (!randomized.has(file)) {
+        const source = fs.readFileSync(file, 'utf8');
+        const starts = [...source.matchAll(/\n\s*(?:it|test)\((['"`])((?:\\.|(?!\1).)*)\1/g)];
+        randomized.set(file, new Set(starts
+            .filter((start, i) => source.slice(start.index, starts[i + 1]?.index ?? source.length).includes('fc.assert'))
+            .map((start) => start[2].replace(/\\(.)/g, '$1'))));
+    }
+    return randomized.get(file);
+}
+
 function runPlant(plant) {
     const file = path.join(root, plant.file);
     const original = fs.readFileSync(file, 'utf8');
@@ -989,13 +1004,15 @@ function runPlant(plant) {
     const ran = result.numTotalTests - result.numPendingTests;
     if (ran === 0)
         return { ok: false, detail: `no test matched "${plant.match}"` };
-    const caughtBy = result.testResults
-        .flatMap((suite) => suite.assertionResults)
+    const failed = result.testResults.flatMap((suite) => suite.assertionResults
         .filter((test) => test.status === 'failed')
-        .map((test) => test.title);
-    return caughtBy.length > 0
-        ? { ok: true, detail: `caught by: ${caughtBy.join('; ')}` }
-        : { ok: false, detail: `not caught by any of ${ran} tests` };
+        .map((test) => ({ title: test.title, randomized: randomizedTitles(suite.name).has(test.title) })));
+    if (failed.length === 0)
+        return { ok: false, detail: `not caught by any of ${ran} tests` };
+    const titles = failed.map((test) => `${test.title}${test.randomized ? ' (randomized)' : ''}`).join('; ');
+    return failed.some((test) => !test.randomized)
+        ? { ok: true, detail: `caught by: ${titles}` }
+        : { ok: false, detail: `caught only by randomized properties, which can miss on another seed: ${titles}` };
 }
 
 const where = (plant) => (plant.row.startsWith('gate') ? plant.row : `row ${plant.row}`);

@@ -2624,6 +2624,44 @@ describe('two phones, one account: first sign-in', () => {
             .toEqual({ checkOffs: [checkOff(day, habitId)], reminders: { [day]: [`${item.id} open -`] } });
     });
 
+    // Gate 8: the wipe at sign-out clears the download cursors with the rows they had passed, so the
+    // first pull after signing back in reads everything, not only what changed since the last pull.
+    it('gate 8: a phone that signs out after its downloads caught up gets everything back', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        const day = '2026-03-01';
+        tick();
+        await phones.A.habits.toggleHabitForDate(day, habitId);
+        await phones.A.mood.upsertEntry({ date: day, mood: 'B', note: '' });
+        await settle();
+        await sync(phones.A);
+        await sync(phones.A);
+        tick();
+        await phones.A.signOut();
+        tick();
+        await phones.A.signIn();
+        await settle();
+        expect({ checkOffs: await phoneCheckOffs(phones.A), mood: (await phones.A.mood.getEntry(day))?.mood ?? null })
+            .toEqual({ checkOffs: [checkOff(day, habitId)], mood: 'B' });
+    });
+
+    // Gate 8: a pull saves its cursors only after it has merged what it read, so a pull that fails
+    // partway leaves them where they were and the next pull reads the same changes again.
+    it("gate 8: a change a failed pull didn't merge is downloaded by the next pull", async () => {
+        phones = createPhones();
+        await syncUntilQuiet(phones);
+        const day = '2026-03-02';
+        tick();
+        await phones.B.mood.upsertEntry({ date: day, mood: 'A', note: '' });
+        await settle();
+        await sync(phones.B);
+        mockCloud.failReadOnce.add('habit_selections');
+        await sync(phones.A);
+        expect(await phones.A.mood.getEntry(day)).toBeNull();
+        await sync(phones.A);
+        expect((await phones.A.mood.getEntry(day))?.mood).toBe('A');
+    });
+
     // Gate 8: a pull reads only rows changed at or after the last pull's watermark, the oldest write
     // still in progress. So a change whose upload commits after a later change's is read next time.
     it('gate 8: a change whose upload commits after a later one is still downloaded', async () => {
