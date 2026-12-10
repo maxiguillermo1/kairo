@@ -234,8 +234,7 @@ logger.warn('storage.entries.corrupt.detected', {
 logger.cache('session.ready', {
   entries: 759,
   months: 25,
-  years: 3,
-  derived: ['sorted', 'byMonth', 'counts', 'yearIndex'],
+  derived: ['sorted', 'byMonth', 'counts'],
   totalMs: 42.1,
 });
 ```

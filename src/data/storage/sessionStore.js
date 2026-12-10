@@ -41,14 +41,9 @@ export function logSessionStoreDiagnostics(opts) {
         derived.push('byMonth');
     if (d.hasMoodCounts)
         derived.push('counts');
-    if (d.hasMonthDateKeys)
-        derived.push('monthDateKeys');
-    if (d.hasYearIndex)
-        derived.push('yearIndex');
     logger.cache('session.ready', {
         entries: d.entriesCount,
         months: d.monthsIndexed,
-        years: d.yearsIndexed,
         derived,
         source: d.lastAllEntriesSource,
         totalMs: typeof opts?.totalMs === 'number' ? opts.totalMs : undefined,

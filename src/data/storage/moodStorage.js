@@ -51,8 +51,6 @@ let entriesByMonthCache = null;
 // Derived cache: sorted list for JournalScreen (newest first).
 let entriesSortedDescCache = null;
 let moodCountsCache = null;
-let monthDateKeysIndexCache = null;
-let yearIndexCache = null;
 // Tiny metadata cache (for dev diagnostics + fast stats).
 let entriesCountCache = null;
 let lastAllEntriesSource = 'storage';
@@ -141,8 +139,6 @@ function invalidateDerivedCaches() {
     entriesByMonthCache = null;
     entriesSortedDescCache = null;
     moodCountsCache = null;
-    monthDateKeysIndexCache = null;
-    yearIndexCache = null;
 }
 function emptyMoodCounts() {
     return { 'A+': 0, 'A': 0, 'B': 0, 'C': 0, 'D': 0, 'F': 0 };
@@ -158,37 +154,6 @@ function ensureMoodCountsCache(entries) {
     }
     moodCountsCache = counts;
     return counts;
-}
-function ensureMonthDateKeysIndexCache(entries) {
-    if (monthDateKeysIndexCache)
-        return monthDateKeysIndexCache;
-    const byMonth = ensureEntriesByMonthCache(entries);
-    const idx = {};
-    for (const mk of Object.keys(byMonth)) {
-        // Sort ascending so callers can binary search / iterate deterministically.
-        idx[mk] = Object.keys(byMonth[mk]).sort();
-    }
-    monthDateKeysIndexCache = idx;
-    return idx;
-}
-function ensureYearIndexCache(entries) {
-    if (yearIndexCache)
-        return yearIndexCache;
-    const idx = {};
-    for (const e of Object.values(entries)) {
-        if (!e)
-            continue;
-        const y = Number(e.date.slice(0, 4));
-        const m0 = Number(e.date.slice(5, 7)) - 1;
-        if (!Number.isFinite(y) || !Number.isFinite(m0) || m0 < 0 || m0 > 11)
-            continue;
-        const yearMap = (idx[y] || (idx[y] = {}));
-        const bucket = (yearMap[m0] || (yearMap[m0] = { total: 0, counts: emptyMoodCounts() }));
-        bucket.total += 1;
-        bucket.counts[e.mood] = (bucket.counts[e.mood] ?? 0) + 1;
-    }
-    yearIndexCache = idx;
-    return idx;
 }
 function ensureEntriesSortedDescCache(entries) {
     if (entriesSortedDescCache)
@@ -239,52 +204,7 @@ function onUpsertUpdateDerivedCaches(prev, next) {
         nextCounts[next.mood] = (nextCounts[next.mood] ?? 0) + 1;
         moodCountsCache = nextCounts;
     }
-    // Month date keys index
-    const mk = monthKeyFromIso(next.date);
-    if (monthDateKeysIndexCache) {
-        const baseIdx = monthDateKeysIndexCache;
-        const baseList = baseIdx[mk] ?? [];
-        if (!baseList.includes(next.date)) {
-            const list = baseList.slice();
-            // Insert into ascending list.
-            let lo = 0;
-            let hi = list.length;
-            while (lo < hi) {
-                const mid = (lo + hi) >> 1;
-                if (list[mid].localeCompare(next.date) < 0)
-                    lo = mid + 1;
-                else
-                    hi = mid;
-            }
-            list.splice(lo, 0, next.date);
-            monthDateKeysIndexCache = { ...baseIdx, [mk]: list };
-        }
-    }
-    // Year index
-    if (yearIndexCache) {
-        const y = Number(next.date.slice(0, 4));
-        const m0 = Number(next.date.slice(5, 7)) - 1;
-        if (Number.isFinite(y) && Number.isFinite(m0) && m0 >= 0 && m0 <= 11) {
-            const baseYearIdx = yearIndexCache;
-            const baseYearMap = baseYearIdx[y] ?? {};
-            const baseBucket = baseYearMap[m0] ?? { total: 0, counts: emptyMoodCounts() };
-            const nextBucketCounts = { ...baseBucket.counts };
-            if (prev)
-                nextBucketCounts[prev.mood] = Math.max(0, (nextBucketCounts[prev.mood] ?? 0) - 1);
-            nextBucketCounts[next.mood] = (nextBucketCounts[next.mood] ?? 0) + 1;
-            const nextBucket = {
-                total: prev ? baseBucket.total : baseBucket.total + 1,
-                counts: nextBucketCounts,
-            };
-            yearIndexCache = {
-                ...baseYearIdx,
-                [y]: {
-                    ...baseYearMap,
-                    [m0]: nextBucket,
-                },
-            };
-        }
-    }
+
 }
 function onDeleteUpdateDerivedCaches(prev, date) {
     if (entriesSortedDescCache) {
@@ -300,59 +220,6 @@ function onDeleteUpdateDerivedCaches(prev, date) {
         const nextCounts = { ...moodCountsCache };
         nextCounts[prev.mood] = Math.max(0, (nextCounts[prev.mood] ?? 0) - 1);
         moodCountsCache = nextCounts;
-    }
-    const mk = monthKeyFromIso(date);
-    if (monthDateKeysIndexCache) {
-        const baseIdx = monthDateKeysIndexCache;
-        const baseList = baseIdx[mk];
-        if (baseList) {
-            const i = baseList.indexOf(date);
-            if (i >= 0) {
-                const list = baseList.slice();
-                list.splice(i, 1);
-                if (list.length === 0) {
-                    const nextIdx = { ...baseIdx };
-                    delete nextIdx[mk];
-                    monthDateKeysIndexCache = nextIdx;
-                }
-                else {
-                    monthDateKeysIndexCache = { ...baseIdx, [mk]: list };
-                }
-            }
-        }
-    }
-    if (yearIndexCache) {
-        const y = Number(date.slice(0, 4));
-        const m0 = Number(date.slice(5, 7)) - 1;
-        const baseYearIdx = yearIndexCache;
-        const baseYearMap = baseYearIdx[y];
-        const baseBucket = baseYearMap?.[m0];
-        if (baseYearMap && baseBucket) {
-            const nextTotal = Math.max(0, baseBucket.total - 1);
-            const nextCounts = { ...baseBucket.counts };
-            nextCounts[prev.mood] = Math.max(0, (nextCounts[prev.mood] ?? 0) - 1);
-            if (nextTotal === 0) {
-                const nextYearMap = { ...baseYearMap };
-                delete nextYearMap[m0];
-                if (Object.keys(nextYearMap).length === 0) {
-                    const nextIdx = { ...baseYearIdx };
-                    delete nextIdx[y];
-                    yearIndexCache = nextIdx;
-                }
-                else {
-                    yearIndexCache = { ...baseYearIdx, [y]: nextYearMap };
-                }
-            }
-            else {
-                yearIndexCache = {
-                    ...baseYearIdx,
-                    [y]: {
-                        ...baseYearMap,
-                        [m0]: { total: nextTotal, counts: nextCounts },
-                    },
-                };
-            }
-        }
     }
 }
 /**
@@ -711,23 +578,17 @@ export async function warmEntriesSessionCaches() {
     ensureEntriesByMonthCache(entries);
     ensureEntriesSortedDescCache(entries);
     ensureMoodCountsCache(entries);
-    ensureMonthDateKeysIndexCache(entries);
-    ensureYearIndexCache(entries);
 }
 export function getEntriesSessionCacheDiagnostics() {
     const entriesCount = entriesCountCache ?? (entriesCache ? Object.keys(entriesCache).length : 0);
     const monthsIndexed = entriesByMonthCache ? Object.keys(entriesByMonthCache).length : 0;
-    const yearsIndexed = yearIndexCache ? Object.keys(yearIndexCache).length : 0;
     return {
         entriesCount,
         monthsIndexed,
-        yearsIndexed,
         lastAllEntriesSource,
         hasByMonth: !!entriesByMonthCache,
         hasSorted: !!entriesSortedDescCache,
         hasMoodCounts: !!moodCountsCache,
-        hasMonthDateKeys: !!monthDateKeysIndexCache,
-        hasYearIndex: !!yearIndexCache,
     };
 }
 // ============================================================================
@@ -791,8 +652,6 @@ export function invalidateMoodEntriesSessionCache() {
     entriesByMonthCache = null;
     entriesSortedDescCache = null;
     moodCountsCache = null;
-    monthDateKeysIndexCache = null;
-    yearIndexCache = null;
     entriesCountCache = null;
     entriesSessionEpoch = 0;
 }
