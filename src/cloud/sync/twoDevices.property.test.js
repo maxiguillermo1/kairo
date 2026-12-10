@@ -61,6 +61,8 @@ const DATES = ['2026-03-01', '2026-03-02', '2026-03-03'];
 // interleavings a run of 300 rarely draws (rows 48 and 49 were found at run 132 of 3,000).
 const RUNS = Number(process.env.KAIRO_PROPERTY_RUNS) || 300;
 const RUN_TIMEOUT = 120_000 * Math.max(1, RUNS / 300);
+// Each run's command list holds up to 10 commands, the most fast-check's default size generates: a
+// larger maxLength generates the same lists unless the array sets `size`.
 // A failing property prints `{ seed, path }`. Choose that property with -t and set both to replay its case.
 const REPLAY = process.env.KAIRO_PROPERTY_SEED
     ? { seed: Number(process.env.KAIRO_PROPERTY_SEED), path: process.env.KAIRO_PROPERTY_PATH, endOnFailure: true }
@@ -1617,7 +1619,7 @@ function lastChanges(writes) {
 
 /** One fresh pair of phones and an empty cloud per generated run. */
 function property(notesOn, check) {
-    return fc.asyncProperty(fc.array(command, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+    return fc.asyncProperty(fc.array(command, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
         clock = START;
         jest.setSystemTime(clock);
         phones = createPhones({ notesOn });
@@ -1673,7 +1675,7 @@ describe('two phones, one account: properties', () => {
             fc.record({ type: fc.constant('saveNoteOnly'), device, date, note }),
             fc.record({ type: fc.constant('saveGradeOnly'), device, date, mood }),
         );
-        await fc.assert(fc.asyncProperty(fc.array(notesCommand, { maxLength: 14 }), fc.constantFrom('A', 'B'), fc.scheduler(), async (commands, last, s) => {
+        await fc.assert(fc.asyncProperty(fc.array(notesCommand, { maxLength: 10 }), fc.constantFrom('A', 'B'), fc.scheduler(), async (commands, last, s) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
@@ -1774,7 +1776,7 @@ async function runSettingsCommands(commands, s) {
 
 /** One fresh pair of phones running the settings commands. */
 function settingsProperty(check) {
-    return fc.asyncProperty(fc.array(settingsCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+    return fc.asyncProperty(fc.array(settingsCommand, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
         clock = START;
         jest.setSystemTime(clock);
         phones = { A: createDevice('A', { notesOn: 'settings' }), B: createDevice('B', { notesOn: 'settings' }) };
@@ -1953,7 +1955,7 @@ describe('two phones, one account: habit check-offs', () => {
     // cloud lacked, so a phone that pulled a check-off earlier re-added it after the other phone
     // cleared it. Check-offs now sync as changes with tombstones (SYNC_DESIGN.md §10).
     it('row 44: every check-off ends as its last toggle left it, on both phones and in the cloud', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(habitCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+        await fc.assert(fc.asyncProperty(fc.array(habitCommand, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
@@ -2049,7 +2051,7 @@ describe('two phones, one account: tracked habits', () => {
     // that switched a habit before it pulled the other phone's switch undid it. Each habit now keeps
     // the time of its last switch, on the phones and in the cloud (SYNC_DESIGN.md §25).
     it('row 76: every tracked habit ends as its last switch left it, on both phones and in the cloud', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(trackedCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+        await fc.assert(fc.asyncProperty(fc.array(trackedCommand, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
@@ -2082,8 +2084,9 @@ const GOAL_IDS = ['goal-run', 'goal-read'];
 const goalId = fc.constantFrom(...GOAL_IDS);
 /**
  * Naming a goal, logging a day, pausing, resuming and setting its length (row 77), deleting, and syncs.
- * The first name of an id creates the goal; the app gives every new goal a fresh id, so an id is never
- * created twice. Lengths start at 7 days and only three dates exist, so no goal completes.
+ * goal-run starts on both phones (`seedGoal`), and the first name of goal-read creates it; the app gives
+ * every new goal a fresh id, so an id is never created twice. A new goal never ends, and the lengths set
+ * are 7 days or more with only three dates, so no goal completes.
  */
 const goalCommand = fc.oneof(
     fault,
@@ -2122,20 +2125,28 @@ async function phoneGoals(phone) {
     return out;
 }
 
-/** What a phone shows of each goal for the property: its title, logged days, status and length. */
+/**
+ * What a phone holds of each goal for the property: its title, logged days, status and length, and
+ * when each part last changed. A part with the right value and the wrong time loses to an older change
+ * the next time the phones disagree, so the property checks the time too (rows 72 and 77).
+ */
 async function phoneGoalStates(phone) {
     const out = {};
-    for (const goal of await phone.goals.getGoals())
-        out[goal.id] = { title: goal.title, days: Object.fromEntries(goal.history.map((h) => [h.date, h.value])), status: goal.status, length: goal.durationDays };
+    for (const goal of await phone.goals.getGoals()) {
+        out[goal.id] = {
+            title: goal.title, days: Object.fromEntries(goal.history.map((h) => [h.date, h.value])), status: goal.status, length: goal.durationDays,
+            statusAt: goal.statusAt, lengthAt: goal.lengthAt, detailsAt: goal.detailsAt,
+        };
+    }
     return out;
 }
 
 /**
  * Each goal as its changes left it (rows 72 and 77): any change after a delete brings it back, the
  * title is the one its last rename chose, the status and the length the ones their last change chose,
- * and each day keeps its last logged value. A log changes its day, not the goal's fields. A goal that
- * was ever deleted is checked without its days: which come back with it depends on which ones reached
- * the cloud before the delete.
+ * each with that change's time, and each day keeps its last logged value. A log changes its day, not
+ * the goal's fields. A goal that was ever deleted is checked without its days: which come back with it
+ * depends on which ones reached the cloud before the delete.
  */
 function expectedGoals(events) {
     const out = {};
@@ -2144,6 +2155,7 @@ function expectedGoals(events) {
     const days = {};
     const statuses = {};
     const lengths = {};
+    const times = {};
     const deleted = new Set();
     for (const e of events) {
         last[e.goalId] = e;
@@ -2152,26 +2164,31 @@ function expectedGoals(events) {
             statuses[e.goalId] ??= 'active';
             if (!(e.goalId in lengths))
                 lengths[e.goalId] = null;
+            // The name that makes a goal sets every part's time, and a rename only its details'.
+            times[e.goalId] = { statusAt: e.at, lengthAt: e.at, ...times[e.goalId], detailsAt: e.at };
         }
         if (e.type === 'log')
             (days[e.goalId] ??= {})[e.date] = e.value;
-        if (e.type === 'status')
+        if (e.type === 'status') {
             statuses[e.goalId] = e.status;
-        if (e.type === 'length')
+            times[e.goalId].statusAt = e.at;
+        }
+        if (e.type === 'length') {
             lengths[e.goalId] = e.days;
+            times[e.goalId].lengthAt = e.at;
+        }
         if (e.type === 'deleteGoal')
             deleted.add(e.goalId);
     }
     for (const [id, e] of Object.entries(last)) {
         if (e.type !== 'deleteGoal')
-            out[id] = { title: titles[id], days: deleted.has(id) ? expect.any(Object) : days[id] ?? {}, status: statuses[id], length: lengths[id] };
+            out[id] = { title: titles[id], days: deleted.has(id) ? expect.any(Object) : days[id] ?? {}, status: statuses[id], length: lengths[id], ...times[id] };
     }
     return out;
 }
 
-async function runGoalCommands(commands, s) {
+async function runGoalCommands(commands, s, created = new Set()) {
     const events = [];
-    const created = new Set();
     for (const c of commands) {
         if (applyFault(c) || (await applyAccount(c)))
             continue;
@@ -2260,6 +2277,20 @@ async function runGoalCommands(commands, s) {
     return events;
 }
 
+/**
+ * Starts goal-run on both phones. A part changed on one phone while the other logs a day (row 72) needs
+ * a goal both phones hold, which a run of random commands seldom builds: before this, a run of 300
+ * caught none of plants K2 to K5, and with it and the part times checked, 3 runs of 3 caught each.
+ */
+async function seedGoal() {
+    const created = new Set();
+    const at = tick();
+    await nameGoal(phones.A, GOAL_IDS[0], 'Run', created);
+    await settle();
+    await syncUntilQuiet(phones);
+    return { created, events: [{ type: 'name', device: 'A', goalId: GOAL_IDS[0], title: 'Run', at }] };
+}
+
 describe('two phones, one account: goals', () => {
     beforeAll(() => {
         jest.spyOn(console, 'log').mockImplementation(() => { });
@@ -2271,14 +2302,15 @@ describe('two phones, one account: goals', () => {
     // Row 45: the phone that synced last overwrote a later change made on the other phone, and a
     // hard-deleted goal could be uploaded back. The keep-newer rule and tombstones now cover goals.
     it('row 45: every goal ends as its last change left it, on both phones', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(goalCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+        await fc.assert(fc.asyncProperty(fc.array(goalCommand, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
             // Row 37: tiny pages, so every read pages under every interleaving.
             mockCloud.limits.maxRows = 2;
             try {
-                const events = await runGoalCommands(commands, s);
+                const seed = await seedGoal();
+                const events = [...seed.events, ...(await runGoalCommands(commands, s, seed.created))];
                 await syncUntilQuiet(phones);
                 const expected = expectedGoals(events);
                 expect(await phoneGoalStates(phones.A)).toEqual(expected);
@@ -2482,7 +2514,7 @@ describe('two phones, one account: reminders', () => {
     // Row 46: a reminder day uploaded as one snapshot stamped with the upload time, so the phone that
     // synced last replaced the other phone's reminders. Reminders now sync as items (SYNC_DESIGN.md §12).
     it('row 46: every reminder ends as its last change left it, on both phones', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(reminderCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+        await fc.assert(fc.asyncProperty(fc.array(reminderCommand, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
@@ -2814,7 +2846,7 @@ describe('two phones, one account: first sign-in', () => {
     });
 
     it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 12 }), async (commands) => {
+        await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 10 }), async (commands) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
