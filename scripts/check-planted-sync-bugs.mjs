@@ -12,7 +12,8 @@
  * Patterns that remove a table from the fake cloud's keep-newer set name only that table, so a new
  * table added to the set doesn't break them.
  *
- * Usage: node scripts/check-planted-sync-bugs.mjs [--list | --put-back] [id ...]   (npm run check:planted-bugs)
+ * Usage: node scripts/check-planted-sync-bugs.mjs [--list | --put-back | --patterns] [id ...]   (npm run check:planted-bugs)
+ * --patterns only checks that each plant still matches its file once, in a moment (npm run check:plant-patterns, part of validate).
  * Each plant runs its tests at their default size. All of them take about 20 minutes.
  *
  * --properties [--shard k/n] [id ...] measures instead how many plants in the storage, model and sync
@@ -505,13 +506,13 @@ const PLANTS = [
       tests: ["src/cloud/auth/AuthContext.test.jsx"], match: "returns from the background" },
     { id: "Y3", row: "67", what: "a landed pull tells no screen",
       file: "src/cloud/sync/syncEngine.js",
-      from: "            await pullCloudDataToLocal(session.user, applier);\n            notifyPullApplied();\n",
-      to: "            await pullCloudDataToLocal(session.user, applier);\n",
+      from: "    await pullCloudDataToLocal(session.user, applier);\n    notifyPullApplied();\n",
+      to: "    await pullCloudDataToLocal(session.user, applier);\n",
       tests: ["src/cloud/sync/syncEngine.test.js"], match: "tells open screens" },
     { id: "Y4", row: "67", what: "screens hear about a pull before it lands",
       file: "src/cloud/sync/syncEngine.js",
-      from: "            await pullCloudDataToLocal(session.user, applier);\n            notifyPullApplied();\n",
-      to: "            notifyPullApplied();\n            await pullCloudDataToLocal(session.user, applier);\n",
+      from: "    await pullCloudDataToLocal(session.user, applier);\n    notifyPullApplied();\n",
+      to: "    notifyPullApplied();\n    await pullCloudDataToLocal(session.user, applier);\n",
       tests: ["src/cloud/sync/syncEngine.test.js"], match: "tells open screens" },
     { id: "Y5", row: "67", what: "an open screen never hears about a pull",
       file: "src/hooks/useReloadAfterPull.js",
@@ -670,8 +671,8 @@ const PLANTS = [
       tests: ["src/data/sync/changeClock.test.js"], match: "changeClock" },
     { id: "CK4", row: "86", what: "a damaged time from the cloud lifts every later change",
       file: "src/data/sync/changeClock.js",
-      from: "Number.isSafeInteger(t) && t > 0 && t < LATEST_PLAUSIBLE",
-      to: "Number.isSafeInteger(t) && t > 0",
+      from: "Number.isSafeInteger(t) && t < LATEST_PLAUSIBLE",
+      to: "Number.isSafeInteger(t)",
       tests: ["src/data/sync/changeClock.test.js"], match: "changeClock" },
     { id: "CK5", row: "86", what: "the kept time doesn't load at launch",
       file: "src/data/persistence/bootstrap.js",
@@ -1237,6 +1238,33 @@ if (args.includes('--list')) {
     process.exit(0);
 }
 putBackLeftover();
+// Fast and static, so validate runs it: each plant still fits the code it breaks. A later edit to a
+// planted line otherwise shows up only in the weekly run, as a miss.
+if (args.includes('--patterns')) {
+    const problems = [];
+    const seen = new Set();
+    for (const plant of PLANTS) {
+        if (seen.has(plant.id))
+            problems.push(`${plant.id}: the id is used twice`);
+        seen.add(plant.id);
+        const file = path.join(root, plant.file);
+        if (!fs.existsSync(file)) {
+            problems.push(`${plant.id}: ${plant.file} doesn't exist`);
+            continue;
+        }
+        const count = fs.readFileSync(file, 'utf8').split(plant.from).length - 1;
+        if (count !== 1)
+            problems.push(`${plant.id}: its pattern is found ${count} times in ${plant.file}, not once`);
+        if (plant.from === plant.to)
+            problems.push(`${plant.id}: it changes nothing`);
+        for (const test of plant.tests.filter((t) => !fs.existsSync(path.join(root, t))))
+            problems.push(`${plant.id}: test file ${test} doesn't exist`);
+    }
+    for (const problem of problems)
+        console.error(problem);
+    console.log(problems.length === 0 ? `check-plant-patterns: OK (${PLANTS.length} plants)` : `check-plant-patterns: ${problems.length} problems`);
+    process.exit(problems.length === 0 ? 0 : 1);
+}
 if (args.includes('--put-back'))
     process.exit(0);
 const unknown = ids.filter((id) => !PLANTS.some((plant) => plant.id === id));
