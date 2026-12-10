@@ -4,14 +4,14 @@ Kairo is a local‑first journaling app. User notes can be sensitive. This check
 
 ## What we promise (current posture)
 
-- **No backend / no network calls** for user data.
-- **Local storage only** (AsyncStorage).
+- **Local first.** Data lives on the phone (SQLite and AsyncStorage). Sync with an account is optional, and only when the build sets `EXPO_PUBLIC_SUPABASE_*`.
+- **Every network call has a privacy review** in `docs/engineering/NETWORK_CALLS.md`: what it sends, when and why. `npm run check:network-calls` fails when a call has none. Journal notes leave the phone only while Sync journal notes is on.
 - **No sensitive logging**: notes and full entry/settings payloads are never logged.
 - **Production logs are minimal**: PERF/DEV/CACHE/DATA logs are dev‑only; prod keeps WARN/ERROR metadata only.
 
 ## PR reviewer checklist (must pass)
 
-- [ ] **No new network calls** without explicit review (what is sent, where, and why).
+- [ ] **No new network calls** without a row in `docs/engineering/NETWORK_CALLS.md` (what is sent, when, and why); `npm run check:network-calls` enforces it.
 - [ ] **No sensitive logs**:
   - UI code never calls `console.*`
   - logs are metadata only (counts/timings/keys), never note text or payload blobs

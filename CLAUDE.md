@@ -30,12 +30,13 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | Database load from sync at 10,000 seeded accounts, with pgbench (gate 8, about five minutes; `docs/engineering/LOAD_TEST.md`) | `npm run load-test` |
 | iOS bundle compiles (Metro, no Xcode needed) | `npm run export:ios-check` |
 | Agent docs still match the code | `npm run check:agent-docs` |
+| Every network call the app can make has a privacy review in `docs/engineering/NETWORK_CALLS.md` (gate 4) | `npm run check:network-calls` |
 | Each fixed sync bug, planted back, fails a test (gate 1, about 20 minutes; CI runs it weekly). Other test runs fail while a bug is planted | `npm run check:planted-bugs` |
 | How many planted sync bugs the two-phone properties catch on their own, one run each (gate 1, a measurement, about a minute a plant; CI runs it weekly in four shards; `--shard k/n`) | `npm run measure:plant-properties` |
 | Every flip of a comparison or operator in sync's merges, models, first sign-in and push rows fails a unit test, unless `scripts/check-merge-mutants.mjs` lists it as equivalent with its reason (gate 1, a few minutes; CI runs it on every push in its own job) | `npm run check:mutants` |
 | Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |
 | Cold launch to Today, 3 runs, Release build in a booted Simulator (gate 3) | `npm run measure:launch` |
-| Pre-commit gate (lint, agent docs, tests) | `npm run validate` |
+| Pre-commit gate (lint, agent docs, network calls, tests) | `npm run validate` |
 | CI gate (adds storage stress, deps, iOS and Android bundles, notices) | `npm run validate:ci` |
 | Release gate (adds online `expo-doctor`) | `npm run validate:release` |
 | Production dependency audit, failing on anything not reviewed in `scripts/audit-exceptions.json` (iOS release gate) | `npm run audit:prod` |
@@ -94,7 +95,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - A screen that loads on focus also reloads when a sync pull lands, with `useReloadAfterPull` (row 67). Its reload compares a cache generation first, a heavy one checks focus, and an editor reloads only while the person hasn't touched it.
 - The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.
-- No new network calls without a privacy review. No raw journal upload without explicit opt-in (`docs/AGENTS.md`). Mood entry notes upload only while the user has turned on Account → Sync journal notes (`syncJournalNotes`, off by default, one choice for the account; turning it off removes notes from the cloud; `src/cloud/sync/notePolicy.js`, `docs/DECISIONS.md` § 20). Goal progress notes and reminder titles still sync. Don't widen what sync uploads without a product decision.
+- No new network calls without a privacy review: its row in `docs/engineering/NETWORK_CALLS.md` says what it sends, when and why, and `npm run check:network-calls` fails until it has one. No raw journal upload without explicit opt-in (`docs/AGENTS.md`). Mood entry notes upload only while the user has turned on Account → Sync journal notes (`syncJournalNotes`, off by default, one choice for the account; turning it off removes notes from the cloud; `src/cloud/sync/notePolicy.js`, `docs/DECISIONS.md` § 20). Goal progress notes and reminder titles still sync. Don't widen what sync uploads without a product decision.
 
 ## Done means
 
