@@ -2880,6 +2880,28 @@ describe('two phones, one account: first sign-in', () => {
             expect({ phone: phone.name, titles: (await phone.reminders.getTasksForDate(day)).map((item) => item.title) }).toEqual({ phone: phone.name, titles: [] });
     });
 
+    it('row 84: a reminder marked done while the first sign-in runs stays, done', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const day = '2026-03-02';
+        tick();
+        const [made] = await phones.B.reminders.addTaskForDate(day, 'Before');
+        await settle();
+        await signInWhile(() => phones.B.reminders.setTaskDoneForDate(day, made.id, true), { thenSync: false });
+        expect((await phones.B.reminders.getTasksForDate(day)).map((item) => `${item.title} ${item.done}`)).toEqual(['Before true']);
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, items: (await phone.reminders.getTasksForDate(day)).map((item) => `${item.title} ${item.done}`) }).toEqual({ phone: phone.name, items: ['Before true'] });
+    });
+
+    it('row 84: a day logged on a goal while the first sign-in runs is there when it ends', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        tick();
+        const goal = await phones.B.goals.createGoal({ type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+        await settle();
+        await signInWhile(() => phones.B.goals.addGoalProgress(goal.id, '2026-03-02', 1), { thenSync: false });
+        expect((await phones.B.goals.getGoalById(goal.id))?.history.map((h) => h.date)).toEqual(['2026-03-02']);
+    });
+
     // Row 84: the merge added back a reminder deleted while the sign-in ran, until the next pull.
     it('row 84: a reminder deleted while the first sign-in runs is gone when it ends', async () => {
         phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
