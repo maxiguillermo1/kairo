@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
-import { createEntry, upsertEntry } from '../storage/entries';
+import { createEntry, getEntry, upsertEntry } from '../storage/entries';
 import { isValidLocalCalendarDayKey } from '../utils';
 import { logger } from '../security';
 import { perfProbe } from '../perf';
@@ -42,6 +42,36 @@ export function useCalendarEntryEdit({ initialSelectedDate, mountedRef, entriesR
         setIsEditOpen,
         baseRef: editBaseRef,
     });
+    /**
+     * Row 82: the calendar shows the sheet's values before the write, for speed. Once the write settles,
+     * the day shows what the phone holds, so a save that wrote nothing (a sync removed the day while the
+     * sheet was open, row 75) or failed doesn't leave a day the phone doesn't have.
+     */
+    const showStoredDay = useCallback(async (date) => {
+        let stored;
+        try {
+            stored = await getEntry(date);
+        }
+        catch {
+            return;
+        }
+        if (!mountedRef.current)
+            return;
+        setEntriesByMonthKey((prev) => {
+            const mk = date.slice(0, 7);
+            const shown = prev[mk]?.[date] ?? null;
+            if (shown?.mood === stored?.mood && shown?.note === stored?.note)
+                return prev;
+            entriesRevisionRef.current += 1;
+            onEntriesMutated?.();
+            const monthMap = { ...prev[mk] };
+            if (stored)
+                monthMap[date] = stored;
+            else
+                delete monthMap[date];
+            return { ...prev, [mk]: monthMap };
+        });
+    }, [entriesRevisionRef, mountedRef, onEntriesMutated, setEntriesByMonthKey]);
     const handleSave = useCallback(async () => {
         const saveStartMs = perfProbe.enabled ? perfProbe.nowMs() : 0;
         if (perfProbe.enabled)
@@ -84,11 +114,12 @@ export function useCalendarEntryEdit({ initialSelectedDate, mountedRef, entriesR
                 perfProbe.measureSince('calendar.modalSave.failed', saveStartMs, { phase: 'warm', source: 'ui' });
             }
         })
+            .then(() => showStoredDay(selectedDate))
             .finally(() => {
             isSavingRef.current = false;
             mountedRef.current && setIsSaving(false);
         });
-    }, [editMood, editNote, entriesRevisionRef, mountedRef, onEntriesMutated, reduceMotion, selectedDate, setEntriesByMonthKey]);
+    }, [editMood, editNote, entriesRevisionRef, mountedRef, onEntriesMutated, reduceMotion, selectedDate, setEntriesByMonthKey, showStoredDay]);
     return {
         selectedDate,
         selectedDateRef,
