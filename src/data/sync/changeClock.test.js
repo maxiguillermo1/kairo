@@ -105,6 +105,8 @@ describe('changeClock', () => {
 
     it('on a fresh launch, waits for the kept time to load before it saves', async () => {
         await AsyncStorage.setItem(CHANGE_CLOCK_KEY, String(NOW + 90_000));
+        // A fresh copy of the module, as after a relaunch. It shares the AsyncStorage this file loaded
+        // first, as a relaunch keeps the phone's storage: jest reuses a mock the main registry has loaded.
         let launched;
         jest.isolateModules(() => {
             launched = require('./changeClock');
