@@ -2,7 +2,7 @@
 
 Kairo ships 1.0 when every gate below passes on the release candidate, on a physical iPhone and in CI. The targets are proposed until Maxi confirms them. Every change names the gate it moves. Each phase of work ends with a gate report marked PASS, PARTIAL or BLOCKED.
 
-The plan is also laid out on the [Kairo 1.0 ship plan whiteboard](https://claude.ai/artifact/3P9HCWzKeieiQ1ZEfDsGdg), which holds the open questions below.
+The plan is also laid out on the [Kairo 1.0 ship plan whiteboard](https://claude.ai/artifact/3P9HCWzKeieiQ1ZEfDsGdg), which holds the open questions below. The steps only Maxi's Mac, phones and accounts can take, in order, with a block to paste for each, are in [`MAC_SESSION.md`](./MAC_SESSION.md).
 
 Status as of 2026-12-06, after that evening's Simulator checks of `480cf2e`.
 
