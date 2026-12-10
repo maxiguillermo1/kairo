@@ -543,7 +543,7 @@ describe('sync design observations', () => {
             const { goals, tasks, tracked } = local();
             await mood.setAllEntries({ '2026-11-05': { date: '2026-11-05', mood: 'B', note: '', createdAt: 1, updatedAt: 1 } });
             await habits.setAllHabitSelectionsRecord({ '2026-11-05': ['workout'] });
-            await tracked.setTrackedHabitIdsForSync(['workout']);
+            await tracked.mergeTrackedHabitsForSync(() => ({ ids: ['workout'], syncTimes: {} }));
             await goals.replaceGoalsForSync([{ id: 'g1', type: 'habit', title: 'Run', createdAt: 1, updatedAt: 1, history: [{ date: '2026-11-05', value: 1, note: '', createdAt: 1 }] }]);
             await tasks.replaceTaskDayShardForSync('2026-11-05', [reminder('t-local', 'Call mom')]);
             const record = await tasks.getTasksRecordSnapshot();
@@ -558,6 +558,35 @@ describe('sync design observations', () => {
             expect((await goals.getGoals()).map((g) => g.id)).toEqual(['g1']);
             expect(mockCloud.tables.habit_selections?.map((r) => r.date)).toEqual(['2026-11-05']);
             expect(mockCloud.tables.goals?.map((g) => g.id)).toEqual(['g1']);
+        });
+
+        // Row 76: each habit keeps the time of its last switch, but the tracked list is a preference, so
+        // at sign-in the account's wins over switches the device made before (§8).
+        it("takes the account's tracked list over a habit the device switched before signing in", async () => {
+            const { tracked } = local();
+            await tracked.mergeTrackedHabitsForSync(({ ids }) => ({ ids: ids.filter((id) => id !== 'workout'), syncTimes: { workout: Date.now() } }));
+            mockCloud.tables.tracked_habits = [{ user_id: USER.id, habit_ids: ['workout', 'meditate'], habit_times: {}, updated_at_ms: 1 }];
+            await runFreshSignIn();
+            expect((await tracked.getTrackedHabitIds()).sort()).toEqual(['meditate', 'workout']);
+            expect([...mockCloud.tables.tracked_habits[0].habit_ids].sort()).toEqual(['meditate', 'workout']);
+            expect(await outbox.peekOutbox()).toEqual([]);
+        });
+
+        // Row 76: a habit checked off here is switched on at sign-in, so it stays tracked over the
+        // account's older switch, in the cloud too, even when the other phone's upload of that switch is
+        // retried after the sign-in.
+        it("keeps a habit checked off before signing in tracked over the account's older switch", async () => {
+            const { tracked } = local();
+            await habits.setAllHabitSelectionsRecord({ '2026-11-05': ['workout'] });
+            const olderSwitch = { user_id: USER.id, habit_ids: ['meditate'], habit_times: { workout: 5 }, updated_at_ms: 5 };
+            mockCloud.tables.tracked_habits = [{ ...olderSwitch }];
+            await runFreshSignIn();
+            expect((await tracked.getTrackedHabitIds()).sort()).toEqual(['meditate', 'workout']);
+            expect([...mockCloud.tables.tracked_habits[0].habit_ids].sort()).toEqual(['meditate', 'workout']);
+            await mockCloud.client.from('tracked_habits').upsert({ ...olderSwitch, updated_at_ms: 6 }, { onConflict: 'user_id' });
+            await engine.runSyncCycle(SESSION);
+            expect((await tracked.getTrackedHabitIds()).sort()).toEqual(['meditate', 'workout']);
+            expect([...mockCloud.tables.tracked_habits[0].habit_ids].sort()).toEqual(['meditate', 'workout']);
         });
 
         it("merges what was made before signing in with the account's own data", async () => {

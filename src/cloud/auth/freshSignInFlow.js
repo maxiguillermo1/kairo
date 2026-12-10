@@ -8,6 +8,7 @@ import { pushOutboxToCloud } from '../sync/cloudPush';
 import { registerKairoCloudPullApplier } from '../../data/sync/cloudPullApplier';
 import { enqueueFullLocalSnapshotForCloud } from '../../data/sync/cloudSnapshotEnqueue';
 import { captureLocalBeforeFirstSignIn, hasLocalData, mergeCapturedIntoLocal } from '../../data/sync/firstSignInMerge';
+import { forgetTrackedHabitTimes } from '../../data/storage/habitTrackingStorage';
 /**
  * After SIGNED_IN on a device that was never linked. The restore pulls first, and pull replaces
  * habits, goals and reminders with the account's copy, so the device's own are read before it and
@@ -17,6 +18,9 @@ import { captureLocalBeforeFirstSignIn, hasLocalData, mergeCapturedIntoLocal } f
 export async function runFreshSignInFlow(session) {
     await registerKairoCloudPullApplier();
     const captured = await captureLocalBeforeFirstSignIn();
+    // Row 76: the account's tracked list wins at sign-in (SYNC_DESIGN §8), so this phone's own switch
+    // times can't outweigh it in the pull.
+    await forgetTrackedHabitTimes();
     await runInitialCloudRestore(session.user);
     if (!hasLocalData(captured))
         return;

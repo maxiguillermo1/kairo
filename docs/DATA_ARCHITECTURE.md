@@ -33,6 +33,7 @@ Public import surface: **`src/storage`** re-exports **`src/data/repositories`** 
 | Settings + extension *toggles* | `kairo.settings` | `AppSettings` | Order/stack flags; not per-day values. |
 | Habit selections (values) | `kairo.habitSelections` (legacy) + SQLite `habit_selections` | `{ v: 3, selections: Record<YYYY-MM-DD, HabitId[]>, toggleTotals: {} }` | **`selections`** only: per-day “on” habits (deduped, catalog order). **Active backend:** SQLite after bootstrap import (`kairo.habitSelections.backend` = `sqlite`). |
 | Tracked habits (config) | `kairo.trackedHabits` (see `habitTrackingStorage`) | `HabitId[]` | Which habits appear in the strip. |
+| Tracked habits (switch times) | `kairo.trackedHabits.syncTimes` | `{ [HabitId]: ms }` | When each habit was last switched, so sync keeps the newer switch per habit (audit row 76). |
 | Tasks / Reminders metadata | `kairo.tasks` | `TasksRecord` | Normalized task foundation, recurrence templates, history, lists/tags, and migration marker. |
 | Day Reminder shards | `kairo.tasks.day.<YYYY-MM-DD>` + `kairo.tasks.dayIndex` | `DayTodoItem[]` | Hot day-scoped Reminder reads/writes touch only the active local-day shard. |
 | Legacy day todos | `kairo.dayTodos` | `Record<PersistedDayKey, DayTodoItem[]>` | Migration source only; valid rows migrate into task metadata and day shards once. |

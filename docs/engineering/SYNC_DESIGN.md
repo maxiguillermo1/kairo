@@ -84,7 +84,7 @@ Today, over TLS to Supabase Postgres, with row-level security on every table res
 | `goals` | each goal's full payload (title and settings) |
 | `goal_progress` | date, value, **progress note text** |
 | `tasks_records`, `task_day_items` | reminder records, including titles |
-| `habit_selections`, `tracked_habits` | habit ids per day |
+| `habit_selections`, `tracked_habits` | habit ids per day; which habits are tracked, with when each was last switched (`habit_times`, §25) |
 | `setting_items` | one row per shared setting (appearance, which Today sections show, calendar style, Sync journal notes); local-only mode and the backup prompt's state belong to one phone and never upload (row 47) |
 | `insights_reflection_timing` | reflection timing state |
 
@@ -120,7 +120,7 @@ Push used to delete every cloud row missing from the device's snapshot. That can
 The first sign-in restores the account before it uploads, and pull replaces habits, goals, reminder days and the reminders record with the account's copy. A device that was never linked has queued nothing to protect them, so they were lost.
 
 - `runFreshSignInFlow` reads the device's data first (`captureLocalBeforeFirstSignIn` in `src/data/sync/firstSignInMerge.js`), runs the restore, then merges it back: check-offs and reminders by day, goals by id (a goal on both sides keeps its newer version and every progress day), and the reminders record by id.
-- The tracked-habits list and insights timing are preferences, so the account's win. A habit checked off on the device stays tracked. Each shared setting the device changed uploads at the time it changed, so the newer of the device's and the account's change wins; a setting the device never changed takes the account's (§13).
+- The tracked-habits list and insights timing are preferences, so the account's win. A habit checked off on the device stays tracked, switched on at sign-in. The device's own switch times are forgotten before the restore, so they can't outweigh the account's list (§25). Each shared setting the device changed uploads at the time it changed, so the newer of the device's and the account's change wins; a setting the device never changed takes the account's (§13).
 - The device's data then uploads. Snapshots carry no removals, so the upload deletes nothing (§7). Check-offs and reminders upload as changes made at sign-in, so only the ones the device made go, as it holds them now. The account's, just pulled, would undo a change another phone made earlier and hasn't uploaded yet (row 48). A device that made nothing before signing in uploads nothing.
 - Mood entries need none of this, because pull merges them by date.
 
@@ -333,4 +333,14 @@ An editor passes the grade and note it opened with, and a save changes only what
 - **A note-only save on such a day brings it back with the grade the editor showed, timed 1** (`UNCHANGED_GRADE_TIME` in `src/data/model/entry.js`), earlier than any grade written. The newer grade a delete carried wins in the database and on the next pull; a delete without a grade loses to it.
 - **What checks it.** Two two-phone examples, one per case, each first asserting that the phone no longer holds the day, and a storage test. Plants Q1 and Q2 each fail them.
 - **Still open.** The calendar's edit sheet shows its saved values before the write finishes, so after an untouched save on a day the other phone deleted, the calendar shows the day until it next reloads. The stored data is right.
+
+### 25. Which habits are tracked keeps the newer switch, habit by habit: row 76
+
+The tracked-habits list synced as one row, the whole list stamped with the upload time, and every upload replaced the row. A pull kept the phone's list whole while a change of its own was queued. So a phone that switched a habit before it pulled the other phone's switch uploaded its list without that switch, and the switch was undone on both phones (measured in a two-phone test). The habit property only checked habits off, so it never switched one.
+
+- **Each habit keeps the time it was last switched**, on the phone (`kairo.trackedHabits.syncTimes`, written with the list in one `multiSet`) and in the cloud (`tracked_habits.habit_times`). A switch moves only its habit's time, and switching a habit to what it is writes nothing (row 66). A habit never switched has no time.
+- **Pull merges habit by habit** (`src/cloud/sync/trackedHabitsMerge.js`): the cloud's switch wins when it is at least as new as the phone's, and the habit takes its time, as a pulled setting does (§13). A habit neither side switched takes the cloud's place, which is what a pull did before.
+- **The database keeps each habit's newer switch** (`keep_newer_tracked_habits()`, migration `20261210040000_tracked_habit_times.sql`). Equal times keep the incoming side, so a retried upload still applies. An upload without `habit_times`, from a build from before, keeps the stored times and so replaces the list as it always did. An upload that changes no habit is skipped.
+- **Sign-in keeps the account's list** (§8). The fresh sign-in flow forgets the phone's own switch times before the restore, so the account's list wins whatever the phone switched before. A habit checked off on the device is switched on at sign-in, so it stays tracked over the account's older switch, even when that switch's upload is retried afterwards. Sign-out and Clear all data leave the list with no times, as on a new phone.
+- **What checks it.** A two-phone property where both phones switch habits, sync, switch during a sync, lose requests and sign out and back in: every habit ends as its last switch left it, on both phones and in the cloud. On the code before row 76 it fails within 7 and 29 runs. A two-phone example, two sign-in tests, a storage test, and `npm run test:supabase-local` against real Postgres. Plants I1 to I9 each fail a test.
 

@@ -16,7 +16,7 @@ jest.mock('../storage/habitSelectionsStorage', () => ({
     getHabitSelectionsRecordSnapshot: jest.fn(async () => ({ '2026-05-01': ['workout', 'read_book'] })),
 }));
 jest.mock('../storage/habitTrackingStorage', () => ({
-    getTrackedHabitIds: jest.fn(async () => []),
+    getTrackedHabitsForSync: jest.fn(async () => ({ ids: ['workout'], syncTimes: { workout: 70 } })),
 }));
 jest.mock('../storage/goalsStorage', () => ({
     getGoals: jest.fn(async () => []),
@@ -62,6 +62,13 @@ describe('cloudSnapshotEnqueue', () => {
         await enqueueFullLocalSnapshotForCloud({ selections: {}, days: {} });
         const ops = (await peekOutbox()).filter((op) => op.kind === 'setting_change');
         expect(ops.map((op) => `${op.key} ${op.value} ${op.at}`).sort()).toEqual(['appearance dark 40', 'todayTodoEnabled false 50']);
+    });
+    // Row 76: the tracked list uploads with when each habit was last switched, so the cloud keeps the
+    // newer switch per habit.
+    it('uploads the tracked list with its switch times', async () => {
+        await enqueueFullLocalSnapshotForCloud({ selections: {}, days: {} });
+        expect((await peekOutbox()).filter((op) => op.kind === 'tracked_habits_snapshot'))
+            .toEqual([expect.objectContaining({ habitIds: ['workout'], syncTimes: { workout: 70 } })]);
     });
     it("uploads only the device's own check-offs and reminders, as it holds them now (row 48)", async () => {
         // Made here before signing in: one check-off still set and one since cleared, and one reminder since done.

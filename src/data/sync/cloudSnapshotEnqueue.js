@@ -4,7 +4,7 @@
  */
 import { getAllEntries } from '../storage/moodStorage';
 import { getHabitSelectionsRecordSnapshot } from '../storage/habitSelectionsStorage';
-import { getTrackedHabitIds } from '../storage/habitTrackingStorage';
+import { getTrackedHabitsForSync } from '../storage/habitTrackingStorage';
 import { getGoals } from '../storage/goalsStorage';
 import { getSharedSettingsWithTimes } from '../storage/settingsStorage';
 import { getTasksRecordSnapshot, getTasksForDate } from '../storage/tasksStorage';
@@ -20,10 +20,10 @@ import { isSupabaseConfigured } from '../../cloud/supabase/client';
 export async function enqueueFullLocalSnapshotForCloud(deviceMade) {
     if (!isSupabaseConfigured())
         return;
-    const [entries, habitSelections, trackedIds, goals, settings, tasksRecord, insights] = await Promise.all([
+    const [entries, habitSelections, tracked, goals, settings, tasksRecord, insights] = await Promise.all([
         getAllEntries(),
         getHabitSelectionsRecordSnapshot(),
-        getTrackedHabitIds(),
+        getTrackedHabitsForSync(),
         getGoals(),
         getSharedSettingsWithTimes(),
         getTasksRecordSnapshot(),
@@ -34,7 +34,7 @@ export async function enqueueFullLocalSnapshotForCloud(deviceMade) {
         // Row 50: each shared setting someone changed uploads at the time it changed, so the newer of
         // this phone's and the account's wins. One never changed keeps the account's.
         ...Object.entries(settings.times).map(([key, at]) => ({ kind: 'setting_change', key, value: settings.values[key], at })),
-        { kind: 'tracked_habits_snapshot', habitIds: trackedIds },
+        { kind: 'tracked_habits_snapshot', habitIds: tracked.ids, syncTimes: tracked.syncTimes },
         { kind: 'goals_snapshot', record: { version: 2, goalsById } },
         { kind: 'tasks_snapshot', record: tasksRecord },
         { kind: 'insights_timing_snapshot', payload: insights },

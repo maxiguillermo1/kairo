@@ -530,6 +530,27 @@ describe('two phones, one account: a screen loaded before a sync', () => {
                 .toEqual({ phone: phone.name, kept: true, switched: false });
         }
     });
+
+    // Row 76: the tracked list synced as one row, the whole list as the phone held it, and the later
+    // upload replaced the cloud's. A phone that switched a habit before it pulled the other phone's
+    // switch sent its list without that switch, which undid it on both phones.
+    it("row 76: habits switched on two phones before either pulled the other's switch both stay switched", async () => {
+        phones = createPhones();
+        const [first, second] = HABITS;
+        tick();
+        await phones.A.tracked.setHabitTracked(first, false);
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.tracked.setHabitTracked(second, false);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B]) {
+            const ids = await phone.tracked.getTrackedHabitIds();
+            expect({ phone: phone.name, first: ids.includes(first), second: ids.includes(second) })
+                .toEqual({ phone: phone.name, first: false, second: false });
+        }
+    });
 });
 
 describe('two phones, one account: a reminder changed on both', () => {
@@ -1659,6 +1680,102 @@ describe('two phones, one account: habit check-offs', () => {
                 expect(await phoneCheckOffs(phones.A)).toEqual(expected);
                 expect(await phoneCheckOffs(phones.B)).toEqual(expected);
                 expect(cloudCheckOffs()).toEqual(expected);
+                expect(await phones.A.outbox.peekOutbox()).toEqual([]);
+                expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+            }
+            finally {
+                teardown(phones);
+                phones = null;
+            }
+        }), { numRuns: 300 });
+    }, 120_000);
+});
+
+/** Row 76: switching a habit on or off, the same with syncs, and a switch made during a sync. */
+const trackedCommand = fc.oneof(
+    fault,
+    account,
+    fc.record({ type: fc.constant('switch'), device, habit, on: fc.boolean() }),
+    fc.record({ type: fc.constant('sync'), device }),
+    fc.record({ type: fc.constant('switchWhileSyncing'), device, habit, on: fc.boolean() }),
+    fc.record({ type: fc.constant('syncBoth') }),
+);
+
+const trackedView = (ids) => Object.fromEntries(HABITS.map((id) => [id, ids.includes(id)]));
+
+/**
+ * Runs the tracked-habit commands and returns each switch, with its time, that asked for a state the
+ * phone didn't hold when the command began. One that the phone held by the time it landed, from a sync
+ * during it, asks for the state the habit already had, so the expected list is the same either way.
+ */
+async function runTrackedCommands(commands, s) {
+    const switches = [];
+    for (const c of commands) {
+        if (applyFault(c) || (await applyAccount(c)))
+            continue;
+        const phone = phones[c.device];
+        if (c.type === 'sync') {
+            await sync(phone);
+        }
+        else if (c.type === 'syncBoth') {
+            tick();
+            await scheduled(s, () => Promise.all([phones.A.engine.runSyncCycle(SESSION), phones.B.engine.runSyncCycle(SESSION)]));
+            await settle();
+        }
+        else {
+            const had = (await phone.tracked.getTrackedHabitIds()).includes(c.habit);
+            const at = tick();
+            let ids;
+            if (c.type === 'switch') {
+                ids = await phone.tracked.setHabitTracked(c.habit, c.on);
+            }
+            else {
+                await scheduled(s, () => Promise.all([
+                    phone.engine.runSyncCycle(SESSION),
+                    s.schedule(Promise.resolve(), `${c.device} switches ${c.habit} ${c.on ? 'on' : 'off'}`)
+                        .then(async () => (ids = await phone.tracked.setHabitTracked(c.habit, c.on))),
+                ]));
+            }
+            await settle();
+            // The switch is the newest change anywhere, so the phone must still show it.
+            expect(ids.includes(c.habit)).toBe(c.on);
+            if (had !== c.on)
+                switches.push({ habit: c.habit, on: c.on, at });
+        }
+    }
+    return switches;
+}
+
+describe('two phones, one account: tracked habits', () => {
+    beforeAll(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => { });
+    });
+    afterAll(() => {
+        console.log.mockRestore();
+    });
+
+    // Row 76: the tracked list synced as one row, and the later upload replaced the cloud's, so a phone
+    // that switched a habit before it pulled the other phone's switch undid it. Each habit now keeps
+    // the time of its last switch, on the phones and in the cloud (SYNC_DESIGN.md §25).
+    it('row 76: every tracked habit ends as its last switch left it, on both phones and in the cloud', async () => {
+        await fc.assert(fc.asyncProperty(fc.array(trackedCommand, { maxLength: 14 }), fc.scheduler(), async (commands, s) => {
+            clock = START;
+            jest.setSystemTime(clock);
+            phones = createPhones();
+            // Row 37: tiny pages, so every read pages under every interleaving.
+            mockCloud.limits.maxRows = 2;
+            try {
+                const switches = await runTrackedCommands(commands, s);
+                await syncUntilQuiet(phones);
+                // A habit nobody switched stays tracked, as on a new phone.
+                const expected = trackedView(HABITS);
+                for (const { habit: id, on } of switches)
+                    expected[id] = on;
+                expect(trackedView(await phones.A.tracked.getTrackedHabitIds())).toEqual(expected);
+                expect(trackedView(await phones.B.tracked.getTrackedHabitIds())).toEqual(expected);
+                const row = (mockCloud.tables.tracked_habits ?? []).find((r) => r.user_id === USER.id);
+                if (switches.length > 0)
+                    expect(trackedView(row?.habit_ids ?? [])).toEqual(expected);
                 expect(await phones.A.outbox.peekOutbox()).toEqual([]);
                 expect(await phones.B.outbox.peekOutbox()).toEqual([]);
             }

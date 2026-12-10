@@ -6,7 +6,7 @@
  */
 import { getAllEntries, mergeAllEntriesForSync } from '../storage/moodStorage';
 import { mergeHabitSelectionsForSync } from '../storage/habitSelectionsStorage';
-import { setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
+import { mergeTrackedHabitsForSync } from '../storage/habitTrackingStorage';
 import { patchGoalsForSync } from '../storage/goalsStorage';
 import { mergeSettingsForSync } from '../storage/settingsStorage';
 import { mergeTaskDayForSync, replaceTasksRecordForSync } from '../storage/tasksStorage';
@@ -20,7 +20,7 @@ export const kairoCloudPullApplier = {
     /** Entries whose note is newer than the cloud's, re-queued for upload like a user write. */
     queueMoodUploads: (entries) => notifyMoodEntriesUpserted(entries),
     mergeHabitSelections: mergeHabitSelectionsForSync,
-    applyTrackedHabitIds: setTrackedHabitIdsForSync,
+    mergeTrackedHabits: mergeTrackedHabitsForSync,
     patchGoals: patchGoalsForSync,
     /** A change of Sync journal notes from the other phone makes the cloud follow it, as here (decision 20). */
     mergeSettings: async (merge) => {

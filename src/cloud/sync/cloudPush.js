@@ -198,7 +198,9 @@ async function pushOperation(userId, op) {
             return;
         }
         case 'tracked_habits_snapshot': {
-            const { error } = await client.from('tracked_habits').upsert({ user_id: userId, habit_ids: op.habitIds, updated_at_ms: Date.now() }, { onConflict: 'user_id' });
+            // Row 76: each habit's switch time, so the database keeps the newer switch per habit. A
+            // snapshot queued by a build from before has none and leaves the stored times.
+            const { error } = await client.from('tracked_habits').upsert({ user_id: userId, habit_ids: op.habitIds, ...(op.syncTimes ? { habit_times: op.syncTimes } : {}), updated_at_ms: Date.now() }, { onConflict: 'user_id' });
             if (error)
                 throw error;
             return;

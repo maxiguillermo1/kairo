@@ -2,13 +2,13 @@
  * @fileoverview Pull Supabase Postgres data into local SQLite/AsyncStorage cache.
  * @module cloud/sync/cloudPull
  */
-import { isHabitId } from '../../lib/constants/habitsCatalog';
 import { isValidISODateKey, moodTimeOf, noteTimeOf, VALID_MOOD_SET } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries, notesNewerThanCloud, supersededPendingDates } from './moodMerge';
 import { mergeHabitSelections, parseHabitRows, queuedHabitChanges, supersededHabitChanges } from './habitMerge';
 import { mergeReminderDay, parseReminderRows, queuedReminderChanges, supersededReminderChanges } from './reminderMerge';
 import { mergeSettings, parseSettingRows } from './settingMerge';
+import { mergeTrackedHabits, parseCloudTrackedHabits } from './trackedHabitsMerge';
 import { applyGoalRows } from './goalMerge';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
@@ -138,9 +138,10 @@ export async function pullCloudDataToLocal(user, applier) {
     const supersededHabits = supersededHabitChanges(cloudHabits, queuedHabits);
     if (supersededHabits.length > 0)
         await removeFromOutbox(new Set(supersededHabits));
-    if (trackedRow?.habit_ids && Array.isArray(trackedRow.habit_ids) && !(await hasQueuedOp('tracked_habits_snapshot'))) {
-        const ids = trackedRow.habit_ids.filter((id) => typeof id === 'string' && isHabitId(id));
-        await applier.applyTrackedHabitIds(ids);
+    // Row 76: habit by habit, the newer switch wins, under the tracked-habits write lock.
+    if (trackedRow && Array.isArray(trackedRow.habit_ids)) {
+        const cloudTracked = parseCloudTrackedHabits(trackedRow);
+        await applier.mergeTrackedHabits((local) => mergeTrackedHabits(local, cloudTracked));
     }
     // Row 45: decided under the goals write lock. A change made since this pull began, or one still
     // queued, keeps the phone's goals for this pull; the goals cursors then stay put, so the next

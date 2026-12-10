@@ -111,8 +111,9 @@ export function notifyHabitChanges(changes) {
     for (const change of changes)
         enqueueWhenLinked({ kind: 'habit_change', ...change }, (notes) => notes.habit.set(habitKey(change.date, change.habitId), change.at));
 }
-export function notifyTrackedHabitsChanged(habitIds) {
-    enqueueWhenLinked({ kind: 'tracked_habits_snapshot', habitIds });
+/** The list and when each habit was last switched, so the cloud keeps the newer switch per habit (row 76). */
+export function notifyTrackedHabitsChanged({ ids, syncTimes }) {
+    enqueueWhenLinked({ kind: 'tracked_habits_snapshot', habitIds: ids, syncTimes });
 }
 /**
  * `removedGoals` (`{ id, at }`): the goals the user deleted in this change. Push deletes only these

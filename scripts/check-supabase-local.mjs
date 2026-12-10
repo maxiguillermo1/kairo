@@ -171,6 +171,22 @@ async function main() {
     await expectReminder(await remUpsert(rem74({ done: false, sortIndex: 0, reminderMinutes: 540, remindAt: 5000 }, 5000)), 'done time=540 order=0 day@5000',
       'a later time brings it back, with the newest done');
 
+    console.log('\nRow 76: each tracked habit keeps its newer switch');
+    await b.client.from('tracked_habits').delete().eq('user_id', b.id);
+    const trackedUpload = (ids, times, at) => b.client.from('tracked_habits').upsert({ user_id: b.id, habit_ids: ids, ...(times ? { habit_times: times } : {}), updated_at_ms: at }, { onConflict: 'user_id' });
+    const trackedList = async () => {
+      const row = (await b.client.from('tracked_habits').select('habit_ids').eq('user_id', b.id).maybeSingle()).data;
+      return row ? [...row.habit_ids].sort().join(',') : 'no row';
+    };
+    await trackedUpload(['workout', 'meditate', 'read_book'], null, 1000);
+    await trackedUpload(['meditate', 'read_book'], { workout: 2000 }, 2000);
+    const missedSwitch = await trackedUpload(['workout', 'read_book'], { meditate: 3000 }, 3000);
+    const afterMissed = await trackedList();
+    check(!missedSwitch.error && afterMissed === 'read_book', "a switch from a phone that missed the other phone's switch keeps both", missedSwitch.error?.message ?? afterMissed);
+    const fromBefore = await trackedUpload(['workout', 'meditate'], null, 4000);
+    const afterBefore = await trackedList();
+    check(!fromBefore.error && afterBefore === 'meditate,workout', 'an upload without switch times, from a build from before, still replaces the list', fromBefore.error?.message ?? afterBefore);
+
     console.log('\nRow 45: goals keep the newer change, and a deleted goal stays deleted');
     // As the app sends them: a change to the goal moves its fields' time, and a tombstone carries none.
     const goalRow = (title, at, deleted) => ({ user_id: b.id, id: 'goal-row-45', payload_json: { id: 'goal-row-45', title }, fields_at_ms: deleted ? 0 : at, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });

@@ -22,7 +22,7 @@
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
 /** Column defaults a new row gets when a write leaves the column out, as the schema declares them. */
-const COLUMN_DEFAULTS = { mood_entries: { note: '', note_at_ms: 0, mood_at_ms: 0 }, goals: { fields_at_ms: 0 } };
+const COLUMN_DEFAULTS = { mood_entries: { note: '', note_at_ms: 0, mood_at_ms: 0 }, goals: { fields_at_ms: 0 }, tracked_habits: { habit_times: {} } };
 const MOOD_DAY = ['updated_at_ms', 'deleted_at'];
 const MOOD_GRADE = ['mood', 'created_at_ms', 'mood_at_ms'];
 const MOOD_NOTE = ['note', 'note_at_ms'];
@@ -96,6 +96,37 @@ function mergeReminderRow(stored, incoming) {
     }
     next.item_json = item;
     return ['updated_at_ms', 'deleted_at', 'date', 'item_json'].every((column) => sameValue(next[column], stored[column])) ? null : next;
+}
+/**
+ * `keep_newer_tracked_habits()` (`supabase/migrations/20261210040000_tracked_habit_times.sql`): each
+ * habit takes the side with the newer switch time, equal times keep the incoming one, and an upload that
+ * changes no habit is skipped. An upload without `habit_times` keeps the stored times, as PostgREST does
+ * with a column the request leaves out, so it replaces the list as before.
+ */
+function mergeTrackedHabitsRow(stored, incoming) {
+    const next = { ...stored, ...incoming };
+    const oldIds = stored.habit_ids ?? [];
+    const newIds = next.habit_ids ?? [];
+    const oldTimes = stored.habit_times ?? {};
+    const newTimes = next.habit_times ?? {};
+    const habits = [...new Set([...Object.keys(oldTimes), ...Object.keys(newTimes), ...oldIds, ...newIds])].sort();
+    const ids = [];
+    const times = {};
+    for (const id of habits) {
+        const oldAt = Number(oldTimes[id] ?? 0);
+        const newAt = Number(newTimes[id] ?? 0);
+        if (newAt >= oldAt ? newIds.includes(id) : oldIds.includes(id))
+            ids.push(id);
+        if (Math.max(oldAt, newAt) > 0)
+            times[id] = Math.max(oldAt, newAt);
+    }
+    const sortedEntries = (times) => Object.entries(times).sort(([a], [b]) => (a < b ? -1 : 1));
+    if (sameValue(ids, [...oldIds].sort()) && sameValue(sortedEntries(times), sortedEntries(oldTimes)))
+        return null;
+    next.habit_ids = ids;
+    next.habit_times = times;
+    next.updated_at_ms = Math.max(stored.updated_at_ms ?? 0, next.updated_at_ms ?? 0);
+    return next;
 }
 /** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. Mood, goal and reminder rows keep each part instead (`mergeMoodRow`, `mergeGoalRow`, `mergeReminderRow`). */
 export const KEEP_NEWER_TABLES = new Set(['habit_selections', 'goal_progress', 'setting_items']);
@@ -379,7 +410,7 @@ export function createFakePostgrest() {
                     for (const row of Array.isArray(input) ? input : [input]) {
                         const list = rows(table);
                         const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
-                        const partsRule = { mood_entries: mergeMoodRow, goals: mergeGoalRow, reminder_items: mergeReminderRow }[table];
+                        const partsRule = { mood_entries: mergeMoodRow, goals: mergeGoalRow, reminder_items: mergeReminderRow, tracked_habits: mergeTrackedHabitsRow }[table];
                         if (i >= 0 && partsRule) {
                             const merged = partsRule(list[i], row);
                             if (merged)

@@ -17,7 +17,7 @@ export const MULTI_ROW_TABLES = {
 
 /** Tables with one row per user, and the column pull reads. */
 export const SINGLE_ROW_TABLES = {
-    tracked_habits: 'habit_ids',
+    tracked_habits: 'habit_ids,habit_times',
     tasks_records: 'payload_json',
     insights_reflection_timing: 'payload_json',
 };

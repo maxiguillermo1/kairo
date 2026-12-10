@@ -5,12 +5,12 @@
  * mergeCapturedIntoLocal adds them back after it, so the device holds the union of both. Sync then
  * uploads that union, which deletes nothing (audit row 40). Mood entries need none of this: pull
  * merges them by date. Settings, the tracked-habits list and insights timing are preferences, so the
- * account's win, except that any habit checked off here stays tracked.
+ * account's win, except that any habit checked off here stays tracked, as a switch made at sign-in.
  * @module data/sync/firstSignInMerge
  */
 import { getAllEntries } from '../storage/moodStorage';
 import { getHabitSelectionsRecordSnapshot, setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
-import { getTrackedHabitIds, setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
+import { mergeTrackedHabitsForSync } from '../storage/habitTrackingStorage';
 import { getGoals, replaceGoalsForSync } from '../storage/goalsStorage';
 import { goalFieldsTimeOf } from '../model/goal';
 import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, replaceTaskDayShardForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
@@ -103,15 +103,19 @@ export function hasLocalData(captured) {
 
 /** Adds back what the device held before the pull. The writes queue nothing; the caller uploads. */
 export async function mergeCapturedIntoLocal(captured) {
-    const [selections, trackedIds, goals, tasksRecord] = await Promise.all([
+    const [selections, goals, tasksRecord] = await Promise.all([
         getHabitSelectionsRecordSnapshot(),
-        getTrackedHabitIds(),
         getGoals(),
         getTasksRecordSnapshot(),
     ]);
     const checkedHere = [...new Set(Object.values(captured.selections).flat())];
     await setAllHabitSelectionsRecord(unionSelections(selections, captured.selections));
-    await setTrackedHabitIdsForSync(unionIds(trackedIds, checkedHere));
+    // Row 76: a habit this adds is switched on now, so it holds against an older switch on the account.
+    const now = Date.now();
+    await mergeTrackedHabitsForSync(({ ids, syncTimes }) => {
+        const added = checkedHere.filter((id) => !ids.includes(id));
+        return { ids: unionIds(ids, added), syncTimes: { ...syncTimes, ...Object.fromEntries(added.map((id) => [id, now])) } };
+    });
     await replaceGoalsForSync(unionGoals(goals, captured.goals));
     await replaceTasksRecordForSync(unionTasksRecord(tasksRecord, captured.tasksRecord));
     for (const [date, items] of Object.entries(captured.days))

@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { getHabitSelectionsForDate, getTrackedHabitIds, setHabitChecked, setHabitsEnabled, setTrackedHabitIdsForSync } from '@/storage';
+import { getHabitSelectionsForDate, getTrackedHabitIds, mergeTrackedHabitsForSync, setHabitChecked, setHabitsEnabled } from '@/storage';
 import { AppThemeProvider } from '@/theme';
 import { notifyPullApplied } from '../../../cloud/sync/pullApplied';
 import HabitsScreen from './HabitsScreen';
@@ -29,7 +29,7 @@ describe('HabitsScreen', () => {
     beforeEach(async () => {
         await setHabitsEnabled(true);
         await setHabitChecked(DAY, 'workout', false);
-        await setTrackedHabitIdsForSync(['workout', 'meditate']);
+        await mergeTrackedHabitsForSync(() => ({ ids: ['workout', 'meditate'], syncTimes: {} }));
     });
 
     it('a tap checks a habit shown unchecked, even when a sync checked it after the screen loaded', async () => {
@@ -58,7 +58,7 @@ describe('HabitsScreen', () => {
     it('a switch turns one habit off and keeps a habit a sync turned on after the screen loaded', async () => {
         const screen = renderScreen();
         await waitFor(() => expect(screen.getByLabelText('Show Read Book on Today').props.value).toBe(false));
-        await setTrackedHabitIdsForSync(['workout', 'read_book', 'meditate']);
+        await mergeTrackedHabitsForSync(() => ({ ids: ['workout', 'read_book', 'meditate'], syncTimes: {} }));
         await act(async () => {
             fireEvent(screen.getByLabelText('Show Meditate on Today'), 'valueChange', false);
         });

@@ -12,6 +12,7 @@ export const KAIRO_PRIMARY_SNAPSHOT_KEYS = [
     'kairo.settings',
     'kairo.habitSelections',
     'kairo.trackedHabits',
+    'kairo.trackedHabits.syncTimes',
     'kairo.goals',
     'kairo.tasks',
     'kairo.tasks.dayIndex',

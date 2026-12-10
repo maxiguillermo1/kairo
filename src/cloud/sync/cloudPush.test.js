@@ -84,6 +84,16 @@ describe('pushOutboxToCloud', () => {
             { user_id: 'user-1', key: 'todayExtensionsOrder', value_json: ['todo', 'habits', 'goals'], updated_at_ms: 20 },
         ], { onConflict: 'user_id,key' });
     });
+    // Row 76: the tracked list uploads with when each habit was last switched. One queued by a build
+    // from before has no times, and leaves the column out, so the stored times stay.
+    it('a tracked list uploads with its switch times, and one queued without them leaves them out', async () => {
+        await enqueueSyncOperationsBatch([{ kind: 'tracked_habits_snapshot', habitIds: ['workout'], syncTimes: { meditate: 30 } }]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        expect(mockUpsert).toHaveBeenLastCalledWith({ user_id: 'user-1', habit_ids: ['workout'], habit_times: { meditate: 30 }, updated_at_ms: expect.any(Number) }, { onConflict: 'user_id' });
+        await enqueueSyncOperationsBatch([{ kind: 'tracked_habits_snapshot', habitIds: ['meditate'] }]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        expect(mockUpsert).toHaveBeenLastCalledWith({ user_id: 'user-1', habit_ids: ['meditate'], updated_at_ms: expect.any(Number) }, { onConflict: 'user_id' });
+    });
     it('a failed habit upload keeps every habit change queued for retry', async () => {
         mockUpsert.mockResolvedValueOnce({ error: { message: 'network down' } });
         await enqueueSyncOperationsBatch([

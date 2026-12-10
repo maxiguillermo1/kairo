@@ -48,7 +48,8 @@ const TABLES = {
   setting_items: { owner: 'user_id', row: (owner, n) => ({ user_id: owner, key: `probe-${n}`, value_json: '"v"', updated_at_ms: 1 }) },
   task_day_items: { owner: 'user_id', row: (owner, n) => ({ user_id: owner, date: `2040-01-${10 + n}`, items_json: '[]', updated_at_ms: 1 }) },
   app_settings: { owner: 'user_id', single: true, row: (owner) => ({ user_id: owner, settings_json: '{}', updated_at_ms: 1 }) },
-  tracked_habits: { owner: 'user_id', single: true, row: (owner) => ({ user_id: owner, habit_ids: '[]', updated_at_ms: 1 }) },
+  // Its trigger keeps an update only when a habit's switch changes (audit row 76), so the mark switches one.
+  tracked_habits: { owner: 'user_id', single: true, row: (owner) => ({ user_id: owner, habit_ids: '[]', updated_at_ms: 1 }), mark: { set: `habit_times = '{"workout": 424242}'`, marked: "habit_times ->> 'workout' = '424242'" } },
   tasks_records: { owner: 'user_id', single: true, row: (owner) => ({ user_id: owner, payload_json: '{}', updated_at_ms: 1 }) },
   insights_reflection_timing: { owner: 'user_id', single: true, row: (owner) => ({ user_id: owner, payload_json: '{}', updated_at_ms: 1 }) },
   profiles: { owner: 'id', single: true, row: (owner) => ({ id: owner, display_name: 'probe' }), mark: { set: "display_name = 'probe-changed'", marked: "display_name = 'probe-changed'" } },
