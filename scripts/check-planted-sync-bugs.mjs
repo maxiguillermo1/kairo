@@ -16,7 +16,7 @@
  * --patterns only checks that each plant still matches its file once, in a moment (npm run check:plant-patterns, part of validate).
  * Each plant runs its tests at their default size. All of them take about 20 minutes.
  *
- * --properties [--shard k/n] [id ...] measures instead how many plants in the storage, model and sync
+ * --properties [--shard k/n] [--repeat N] [--only regex] [id ...] measures instead how many plants in the storage, model and sync
  * layers the two-phone properties catch on their own, in one run of their usual size, and which
  * property caught each (npm run measure:plant-properties). A property can miss on one seed and catch
  * on the next, so this reports and doesn't fail on a miss. It exits 1 only when a plant no longer
@@ -1217,8 +1217,8 @@ const SYNC_LAYERS = /^src\/(cloud\/sync|data\/(storage|sync|model))\//;
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Puts `plant` in and runs every two-phone property on it, at its usual size. */
-function runProperties(plant) {
-    const titles = [...randomizedTitles(path.join(root, PROPERTIES))];
+function runProperties(plant, only) {
+    const titles = [...randomizedTitles(path.join(root, PROPERTIES))].filter((title) => !only || only.test(title));
     const { error, ran, failed } = runPlanted(plant, [PROPERTIES], `(?:${titles.map(escapeRegex).join('|')})`);
     if (error)
         return { error };
@@ -1231,7 +1231,17 @@ const where = (plant) => (plant.row.startsWith('gate') ? plant.row : `row ${plan
 const args = process.argv.slice(2);
 const properties = args.includes('--properties');
 const shardArg = args.find((arg, i) => args[i - 1] === '--shard');
-const ids = args.filter((arg) => !arg.startsWith('--') && arg !== shardArg);
+const repeatArg = args.find((arg, i) => args[i - 1] === '--repeat');
+const onlyArg = args.find((arg, i) => args[i - 1] === '--only');
+const ids = args.filter((arg) => !arg.startsWith('--') && ![shardArg, repeatArg, onlyArg].includes(arg));
+// A property catches a plant on some seeds and not others, so comparing two versions of the properties
+// takes several runs of each plant: --repeat N runs them N times, and --only narrows them by title.
+const repeat = Number(repeatArg ?? 1);
+const only = onlyArg ? new RegExp(onlyArg) : null;
+if (!(Number.isInteger(repeat) && repeat >= 1)) {
+    console.error(`--repeat takes a whole number of runs, not ${repeatArg}.`);
+    process.exit(1);
+}
 if (args.includes('--list')) {
     for (const plant of PLANTS)
         console.log(`${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}`);
@@ -1286,8 +1296,28 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     process.on(signal, () => { stopping = true; });
 let missed = 0;
 let broken = 0;
+let catches = 0;
 for (const plant of chosen) {
-    const outcome = properties ? runProperties(plant) : runPlant(plant);
+    if (properties && repeat > 1) {
+        const outcomes = [];
+        for (let i = 0; i < repeat && !stopping; i += 1)
+            outcomes.push(runProperties(plant, only));
+        await new Promise((resolve) => setImmediate(resolve));
+        if (stopping) {
+            console.log(`\nStopped at ${plant.id}. Every planted file is back.`);
+            process.exit(130);
+        }
+        const error = outcomes.find((o) => o.error)?.error;
+        const caught = outcomes.filter((o) => !o.error && o.caughtBy.length > 0).length;
+        catches += caught;
+        if (error)
+            broken += 1;
+        else if (caught === 0)
+            missed += 1;
+        console.log(`${error ? 'BROKEN' : `caught ${caught}/${repeat}`}  ${plant.id.padEnd(4)} ${where(plant).padEnd(8)} ${plant.what}${error ? `\n        ${error}` : ''}`);
+        continue;
+    }
+    const outcome = properties ? runProperties(plant, only) : runPlant(plant);
     await new Promise((resolve) => setImmediate(resolve));
     if (stopping) {
         console.log(`\nStopped at ${plant.id}. Every planted file is back.`);
@@ -1309,7 +1339,10 @@ for (const plant of chosen) {
 }
 const part = shards > 1 ? ` (shard ${shard} of ${shards})` : '';
 if (properties) {
-    console.log(`\n${chosen.length - missed - broken} of ${chosen.length} sync plants caught by the two-phone properties alone, one run each at their usual size${part}.`);
+    if (repeat > 1)
+        console.log(`\n${chosen.length - missed - broken} of ${chosen.length} sync plants caught at least once in ${repeat} runs, ${catches} of ${(chosen.length - broken) * repeat} runs catching${only ? `, properties matching ${only}` : ''}${part}.`);
+    else
+        console.log(`\n${chosen.length - missed - broken} of ${chosen.length} sync plants caught by the two-phone properties alone, one run each at their usual size${only ? `, properties matching ${only}` : ''}${part}.`);
     if (broken > 0)
         console.log(`${broken} plants couldn't be measured.`);
     process.exit(broken > 0 ? 1 : 0);

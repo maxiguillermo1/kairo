@@ -33,7 +33,7 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | Every network call the app can make has a privacy review in `docs/engineering/NETWORK_CALLS.md` (gate 4) | `npm run check:network-calls` |
 | Each fixed sync bug, planted back, fails a test (gate 1, about 20 minutes; CI runs it weekly). Other test runs fail while a bug is planted | `npm run check:planted-bugs` |
 | Each planted bug still matches the code it breaks, once (a moment; part of validate, since a later edit to a planted line otherwise shows only in the weekly run) | `npm run check:plant-patterns` |
-| How many planted sync bugs the two-phone properties catch on their own, one run each (gate 1, a measurement, about a minute a plant; CI runs it weekly in four shards; `--shard k/n`) | `npm run measure:plant-properties` |
+| How many planted sync bugs the two-phone properties catch on their own, one run each (gate 1, a measurement, about a minute a plant; CI runs it weekly in four shards; `--shard k/n`; `--repeat N --only <title>` to compare two versions of a property) | `npm run measure:plant-properties` |
 | Every flip of a comparison or operator in sync's merges, models, first sign-in and push rows fails a unit test, unless `scripts/check-merge-mutants.mjs` lists it as equivalent with its reason (gate 1, a few minutes; CI runs it on every push in its own job) | `npm run check:mutants` |
 | Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |
 | Cold launch to Today, 3 runs, Release build in a booted Simulator (gate 3) | `npm run measure:launch` |

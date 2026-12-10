@@ -217,6 +217,10 @@ jobs:
         run: npm ci
 
       - name: Which planted sync bugs the two-phone properties catch alone (gate 1, a measurement)
+        # Without pipefail the step took tee's status, so a broken measurement passed (run 48625419692).
         run: |
+          set +e -o pipefail
           npm run measure:plant-properties -- --shard ${{ matrix.shard }}/4 | tee plant-properties.txt
+          status=$?
           grep "caught by the two-phone properties alone" plant-properties.txt >> "$GITHUB_STEP_SUMMARY"
+          exit $status
