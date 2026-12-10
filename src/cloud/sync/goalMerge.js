@@ -21,7 +21,13 @@ export function applyGoalRows(goalsById, goalRows, progressRows) {
         const base = row.payload_json;
         if (!base?.id || base.id !== row.id)
             continue;
-        out[row.id] = { ...base, history: out[row.id]?.history ?? [] };
+        // Row 72: the database keeps a goal's fields and its activity apart, so the row's time can be a
+        // later log from another phone than the fields' own. The goal keeps the later activity time.
+        out[row.id] = {
+            ...base,
+            history: out[row.id]?.history ?? [],
+            updatedAt: Math.max(Number(base.updatedAt) || 0, Number(row.updated_at_ms) || 0),
+        };
     }
     for (const row of progressRows ?? []) {
         const goal = out[row.goal_id];

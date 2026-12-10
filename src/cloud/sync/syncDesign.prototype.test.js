@@ -422,8 +422,9 @@ describe('sync design observations', () => {
         expect(mockCloud.tables.goal_progress).toHaveLength(2);
     });
 
+    // As a phone sends a goal it changed: the fields carry their own time (row 72).
     const cloudGoal = (id, title, updatedAt = 1) => ({
-        user_id: USER.id, id, payload_json: { id, type: 'habit', title, createdAt: 1, updatedAt }, updated_at_ms: updatedAt, deleted_at: null,
+        user_id: USER.id, id, payload_json: { id, type: 'habit', title, createdAt: 1, updatedAt, fieldsAt: updatedAt }, fields_at_ms: updatedAt, updated_at_ms: updatedAt, deleted_at: null,
     });
     const cloudProgress = (goalId, date) => ({ user_id: USER.id, goal_id: goalId, date, value: 1, note: '', created_at_ms: 1, updated_at_ms: 1 });
 

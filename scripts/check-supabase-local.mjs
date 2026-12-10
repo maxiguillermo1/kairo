@@ -150,7 +150,8 @@ async function main() {
     check(!staleUndelete.error && (await reminderState())?.deleted_at !== null, "an older phone's copy doesn't bring back a reminder deleted later", staleUndelete.error?.message);
 
     console.log('\nRow 45: goals keep the newer change, and a deleted goal stays deleted');
-    const goalRow = (title, at, deleted) => ({ user_id: b.id, id: 'goal-row-45', payload_json: { id: 'goal-row-45', title }, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });
+    // As the app sends them: a change to the goal moves its fields' time, and a tombstone carries none.
+    const goalRow = (title, at, deleted) => ({ user_id: b.id, id: 'goal-row-45', payload_json: { id: 'goal-row-45', title }, fields_at_ms: deleted ? 0 : at, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });
     const goalState = async () => (await b.client.from('goals').select('payload_json,deleted_at').eq('user_id', b.id).eq('id', 'goal-row-45').maybeSingle()).data;
     await b.client.from('goals').upsert(goalRow('Run 5k', 2000, false), { onConflict: 'user_id,id' });
     const staleGoal = await b.client.from('goals').upsert(goalRow('Run', 1000, false), { onConflict: 'user_id,id' });
@@ -158,6 +159,25 @@ async function main() {
     await b.client.from('goals').upsert(goalRow('Run 5k', 3000, true), { onConflict: 'user_id,id' });
     const staleRevive = await b.client.from('goals').upsert(goalRow('Run 5k', 2500, false), { onConflict: 'user_id,id' });
     check(!staleRevive.error && (await goalState())?.deleted_at !== null, "an older phone's copy doesn't bring back a goal deleted later", staleRevive.error?.message);
+
+    console.log("\nRow 72: a goal's fields keep their own time");
+    const goal72 = (title, fieldsAt, at, deleted = false) => ({ user_id: b.id, id: 'goal-row-72', payload_json: title ? { id: 'goal-row-72', title } : { id: 'goal-row-72' }, fields_at_ms: fieldsAt, updated_at_ms: at, deleted_at: deleted ? new Date(at).toISOString() : null });
+    const goal72State = async () => {
+      const row = (await b.client.from('goals').select('payload_json,fields_at_ms,updated_at_ms,deleted_at').eq('user_id', b.id).eq('id', 'goal-row-72').maybeSingle()).data;
+      return row && `${row.payload_json?.title ?? '-'}@${Number(row.fields_at_ms)} day@${Number(row.updated_at_ms)}${row.deleted_at ? ' deleted' : ''}`;
+    };
+    const expectGoal = async (result, expected, message) => {
+      const state = await goal72State();
+      check(!result.error && state === expected, message, result.error?.message ?? state);
+    };
+    await b.client.from('goals').upsert(goal72('Run', 1000, 1000), { onConflict: 'user_id,id' });
+    await b.client.from('goals').upsert(goal72('Run 5k', 2000, 2000), { onConflict: 'user_id,id' });
+    await expectGoal(await b.client.from('goals').upsert(goal72('Run', 1000, 3000), { onConflict: 'user_id,id' }), 'Run 5k@2000 day@3000',
+      "a log from a phone that missed the newer change to the goal keeps that change");
+    await expectGoal(await b.client.from('goals').upsert(goal72(null, 0, 3500, true), { onConflict: 'user_id,id' }), 'Run 5k@2000 day@3500 deleted',
+      'a delete keeps the fields it removed');
+    await expectGoal(await b.client.from('goals').upsert(goal72('Run', 1000, 4000), { onConflict: 'user_id,id' }), 'Run 5k@2000 day@4000',
+      'a later log brings the goal back with its newest fields');
 
     console.log('\nRow 50: a setting keeps its newer change');
     const settingRow = (value, at) => ({ user_id: b.id, key: 'appearance', value_json: value, updated_at_ms: at });

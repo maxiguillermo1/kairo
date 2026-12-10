@@ -5,6 +5,7 @@
 import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
 import { moodTimeOf, noteTimeOf } from '../../data/model/entry';
+import { goalFieldsTimeOf } from '../../data/model/goal';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 function check({ error }) {
@@ -142,6 +143,8 @@ async function pushGoals(client, userId, goals, { removedGoals = [] } = {}) {
             user_id: userId,
             id: g.id,
             payload_json: { ...g, history: undefined },
+            // Row 72: the goal's fields carry their own time, which a log doesn't move.
+            fields_at_ms: goalFieldsTimeOf(g),
             updated_at_ms: g.updatedAt,
             deleted_at: null,
         })), { onConflict: 'user_id,id' }));
@@ -161,10 +164,12 @@ async function pushGoals(client, userId, goals, { removedGoals = [] } = {}) {
     // Row 45: a deleted goal is a tombstone, so a phone with an older copy can't upload it back. Its
     // progress stays: if a later change brings the goal back, so does it.
     const keptIds = new Set(goals.map((g) => g.id));
-    const goalTombstones = removedGoals.filter(({ id }) => !keptIds.has(id)).map(({ id, at }) => ({
+    // Row 72: a tombstone keeps the fields the delete removed, with their time; one without them keeps none.
+    const goalTombstones = removedGoals.filter(({ id }) => !keptIds.has(id)).map(({ id, at, goal }) => ({
         user_id: userId,
         id,
-        payload_json: { id },
+        payload_json: goal ? { ...goal, history: undefined } : { id },
+        fields_at_ms: goal ? goalFieldsTimeOf(goal) : 0,
         updated_at_ms: at,
         deleted_at: new Date(at).toISOString(),
     }));

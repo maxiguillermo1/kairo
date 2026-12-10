@@ -281,6 +281,7 @@ export async function upsertGoal(input) {
             durationDays: input.durationDays !== undefined ? input.durationDays : existing?.durationDays,
             createdAt: existing?.createdAt ?? now,
             updatedAt: now,
+            fieldsAt: now,
             completedAt: input.completedAt ?? existing?.completedAt ?? null,
             archivedAt: input.archivedAt ?? existing?.archivedAt ?? null,
         });
@@ -302,7 +303,8 @@ export async function createGoal(fields) {
 }
 /**
  * Changes only what `patch` returns for the goal as stored now, under the write lock, so nothing a
- * screen loaded earlier is written back (audit row 65). Writes nothing when nothing changes.
+ * screen loaded earlier is written back (audit row 65). Writes nothing when nothing changes. A change
+ * to the goal's fields moves their time (`fieldsAt`, row 72), which a log doesn't.
  */
 async function patchGoal(goalId, patch) {
     return withWriteLock(async () => {
@@ -313,7 +315,8 @@ async function patchGoal(goalId, patch) {
         const changes = patch(goal);
         if (Object.entries(changes).every(([key, value]) => goal[key] === value))
             return cloneGoal(goal);
-        record.goalsById[goalId] = canonicalizeGoalModel({ ...goal, ...changes, updatedAt: Date.now() });
+        const now = Date.now();
+        record.goalsById[goalId] = canonicalizeGoalModel({ ...goal, ...changes, updatedAt: now, fieldsAt: now });
         await persistRecord(record);
         return cloneGoal(record.goalsById[goalId]);
     });
@@ -356,6 +359,8 @@ export async function addGoalProgress(goalId, date, value, noteRaw = '') {
                 { id: newId('goal-history'), date, value, note, createdAt: now },
             ].slice(-MAX_GOAL_HISTORY);
         }
+        // Row 72: a log changes its day and the goal's activity time, not the goal's fields, so a log on a
+        // phone that missed the other phone's change to the goal can't carry this phone's older fields.
         let next = canonicalizeGoalModel({
             ...goal,
             history: nextHistory,
@@ -371,7 +376,8 @@ export async function addGoalProgress(goalId, date, value, noteRaw = '') {
             completionTarget > 0 &&
             uniqueLoggedDays >= completionTarget &&
             next.status === 'active') {
-            next = { ...next, status: 'completed', completedAt: now };
+            // Completing the goal is a change to its fields, so its time moves (row 72).
+            next = { ...next, status: 'completed', completedAt: now, fieldsAt: now };
         }
         record.goalsById[goalId] = next;
         await persistRecord(record);
@@ -385,7 +391,7 @@ export async function completeGoal(goalId) {
         if (!goal || goal.status !== 'active')
             return goal ? cloneGoal(goal) : null;
         const now = Date.now();
-        const next = { ...goal, status: 'completed', completedAt: now, updatedAt: now };
+        const next = { ...goal, status: 'completed', completedAt: now, updatedAt: now, fieldsAt: now };
         record.goalsById[goalId] = canonicalizeGoalModel(next);
         await persistRecord(record);
         return cloneGoal(record.goalsById[goalId]);
@@ -397,17 +403,21 @@ export async function archiveGoal(goalId) {
         const goal = record.goalsById[goalId];
         if (!goal)
             return;
-        record.goalsById[goalId] = { ...goal, status: 'archived', archivedAt: Date.now(), updatedAt: Date.now() };
+        const now = Date.now();
+        record.goalsById[goalId] = { ...goal, status: 'archived', archivedAt: now, updatedAt: now, fieldsAt: now };
         await persistRecord(record);
     });
 }
 export async function deleteGoal(goalId) {
     return withWriteLock(async () => {
         const record = cloneRecord(await getRecord());
-        if (!record.goalsById[goalId])
+        const goal = record.goalsById[goalId];
+        if (!goal)
             return;
         delete record.goalsById[goalId];
-        await persistRecord(record, { removedGoals: [{ id: goalId, at: Date.now() }] });
+        // Row 72: the delete carries the goal's fields as it removed them, so a later change from another
+        // phone that brings the goal back brings it with its newest fields.
+        await persistRecord(record, { removedGoals: [{ id: goalId, at: Date.now(), goal: { ...goal, history: undefined } }] });
     });
 }
 export function resetGoalsStorageSessionStateForTests() {

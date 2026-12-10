@@ -425,6 +425,62 @@ describe('two phones, one account: a screen loaded before a sync', () => {
         expect({ A: await phoneGoals(phones.A), B: await phoneGoals(phones.B) }).toEqual({ A: renamed, B: renamed });
     });
 
+    // Row 72: a log moved the goal's time, so a log on B, which hadn't heard of A's change to the goal,
+    // made B's older copy of the goal win, on both phones. A log now changes its day, not the goal.
+    const newGoal = async (phone) => {
+        tick();
+        await phone.goals.createGoal({ type: 'habit', title: 'Run', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: 7 });
+        await settle();
+        return (await phone.goals.getGoals())[0].id;
+    };
+    const logOn = async (phone, id, date) => {
+        tick();
+        await phone.goals.addGoalProgress(id, date, 1);
+        await settle();
+    };
+    it('row 72: a goal paused on one phone stays paused after the other phone logs a day on it', async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.goals.archiveGoal(id);
+        await settle();
+        await sync(phones.A);
+        await logOn(phones.B, id, '2026-03-02');
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await phone.goals.getGoalById(id)).toMatchObject({ status: 'archived', history: [expect.objectContaining({ date: '2026-03-02', value: 1 })] });
+    });
+    it("row 72: a goal's new length stays after the other phone logs a day on it", async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.goals.setGoalLength(id, 30);
+        await settle();
+        await sync(phones.A);
+        await logOn(phones.B, id, '2026-03-02');
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await phone.goals.getGoalById(id)).toMatchObject({ durationDays: 30, history: [expect.objectContaining({ date: '2026-03-02' })] });
+    });
+    it('row 72: a day logged after the other phone changed and deleted the goal brings it back with that change', async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.goals.setGoalLength(id, 30);
+        await settle();
+        tick();
+        await phones.A.goals.deleteGoal(id);
+        await settle();
+        await sync(phones.A);
+        await logOn(phones.B, id, '2026-03-02');
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await phone.goals.getGoalById(id)).toMatchObject({ durationDays: 30, status: 'active', history: [expect.objectContaining({ date: '2026-03-02' })] });
+    });
+
     // Row 66: the Habits screen and Today's strip flipped what the phone held, and the Habits screen
     // saved the whole tracked list it loaded. A pull doesn't refresh an open screen, so a tap there
     // undid the other phone's change, and the tap seemed to bounce back.
@@ -1527,18 +1583,21 @@ async function phoneGoals(phone) {
 }
 
 /**
- * Each goal as its last change left it: any change after a delete brings it back, the title is the
- * one the phone making the last change showed, and each day keeps its last logged value. A goal that
- * was ever deleted is checked for its title only: which days come back with it depends on which ones
- * reached the cloud before the delete.
+ * Each goal as its changes left it (row 72): any change after a delete brings it back, the title is
+ * the one its last rename chose, and each day keeps its last logged value. A log changes its day,
+ * not the goal's title. A goal that was ever deleted is checked for its title only: which days come
+ * back with it depends on which ones reached the cloud before the delete.
  */
 function expectedGoals(events) {
     const out = {};
     const last = {};
+    const titles = {};
     const days = {};
     const deleted = new Set();
     for (const e of events) {
         last[e.goalId] = e;
+        if (e.type === 'name')
+            titles[e.goalId] = e.title;
         if (e.type === 'log')
             (days[e.goalId] ??= {})[e.date] = e.value;
         if (e.type === 'deleteGoal')
@@ -1546,7 +1605,7 @@ function expectedGoals(events) {
     }
     for (const [id, e] of Object.entries(last)) {
         if (e.type !== 'deleteGoal')
-            out[id] = { title: e.title, days: deleted.has(id) ? expect.any(Object) : days[id] ?? {} };
+            out[id] = { title: titles[id], days: deleted.has(id) ? expect.any(Object) : days[id] ?? {} };
     }
     return out;
 }

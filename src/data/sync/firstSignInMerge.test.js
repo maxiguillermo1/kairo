@@ -28,6 +28,16 @@ describe('first sign-in merge rules', () => {
         expect(g1.history.map((h) => [h.date, h.value])).toEqual([['2026-11-01', 1], ['2026-11-02', 5], ['2026-11-03', 1]]);
     });
 
+    // Row 72: a log moves a goal's activity time, not its fields' time. The fields that changed later win,
+    // and the goal keeps the later activity time.
+    it("for a goal on both, keeps the fields that changed later, not the copy with the later log", () => {
+        const account = [{ id: 'g1', title: 'Run 5k', durationDays: 30, createdAt: 1, updatedAt: 2000, fieldsAt: 2000, history: [] }];
+        const device = [{ id: 'g1', title: 'Run', durationDays: 7, createdAt: 1, updatedAt: 3000, fieldsAt: 1000, history: [{ id: 'h', date: '2026-11-03', value: 1, note: '', createdAt: 3000 }] }];
+        const [g1] = unionGoals(account, device);
+        expect(g1).toMatchObject({ title: 'Run 5k', durationDays: 30, fieldsAt: 2000, updatedAt: 3000 });
+        expect(g1.history.map((h) => h.date)).toEqual(['2026-11-03']);
+    });
+
     it("keeps the account's reminders for a day and adds the device's by id", () => {
         const item = (id) => ({ id, title: id, done: false, createdAt: 1, sortIndex: 0, reminderMinutes: null });
         expect(unionDayItems([item('a'), item('b')], [item('b'), item('c')]).map((i) => i.id)).toEqual(['a', 'b', 'c']);

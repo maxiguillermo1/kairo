@@ -12,6 +12,7 @@ import { getAllEntries } from '../storage/moodStorage';
 import { getHabitSelectionsRecordSnapshot, setAllHabitSelectionsRecord } from '../storage/habitSelectionsStorage';
 import { getTrackedHabitIds, setTrackedHabitIdsForSync } from '../storage/habitTrackingStorage';
 import { getGoals, replaceGoalsForSync } from '../storage/goalsStorage';
+import { goalFieldsTimeOf } from '../model/goal';
 import { getTaskDayIndexSnapshot, getTasksForDate, getTasksRecordSnapshot, replaceTaskDayShardForSync, replaceTasksRecordForSync, } from '../storage/tasksStorage';
 
 /** Per date, the account's habit ids, then the device's that the account lacks. */
@@ -30,8 +31,9 @@ export function unionIds(account, device) {
 }
 
 /**
- * Goals by id. A goal on both sides keeps its newer version, with every progress day from either
- * side; a day on both keeps its newer entry.
+ * Goals by id. A goal on both sides keeps the fields that changed later (row 72: a log doesn't change
+ * them) and the later activity time, with every progress day from either side; a day on both keeps
+ * its newer entry.
  */
 export function unionGoals(account, device) {
     const byId = new Map(account.map((goal) => [goal.id, goal]));
@@ -41,7 +43,7 @@ export function unionGoals(account, device) {
             byId.set(goal.id, goal);
             continue;
         }
-        const newer = (goal.updatedAt ?? 0) > (other.updatedAt ?? 0) ? goal : other;
+        const newer = goalFieldsTimeOf(goal) > goalFieldsTimeOf(other) ? goal : other;
         const days = new Map();
         for (const entry of [...(other.history ?? []), ...(goal.history ?? [])]) {
             const seen = days.get(entry.date);
@@ -49,7 +51,7 @@ export function unionGoals(account, device) {
                 days.set(entry.date, entry);
         }
         const history = [...days.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-        byId.set(goal.id, { ...newer, history });
+        byId.set(goal.id, { ...newer, history, updatedAt: Math.max(goal.updatedAt ?? 0, other.updatedAt ?? 0) });
     }
     return [...byId.values()];
 }

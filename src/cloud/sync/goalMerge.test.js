@@ -12,6 +12,13 @@ describe('applyGoalRows', () => {
         const out = applyGoalRows(local, [{ id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Run 5k', updatedAt: 5 }, updated_at_ms: 5, deleted_at: null }], []);
         expect(out.g1).toEqual({ id: 'g1', type: 'habit', title: 'Run 5k', updatedAt: 5, history: [day('g1', '2026-05-01', 1)] });
     });
+    // Row 72: the database keeps the newer fields and the newer activity of a goal apart, so the row
+    // can carry fields from one phone and a later log's time from the other. The goal takes both.
+    it("keeps the fields' own time, and the later of the row's and the fields' activity times", () => {
+        const local = { g1: goal('g1', 'Run') };
+        const row = { id: 'g1', payload_json: { id: 'g1', type: 'habit', title: 'Run 5k', updatedAt: 2000, fieldsAt: 2000 }, fields_at_ms: 2000, updated_at_ms: 3000, deleted_at: null };
+        expect(applyGoalRows(local, [row], []).g1).toMatchObject({ title: 'Run 5k', fieldsAt: 2000, updatedAt: 3000 });
+    });
     it('adds a goal the phone lacks, and its days, and keeps goals the rows do not mention', () => {
         const local = { g2: goal('g2', 'Read') };
         const out = applyGoalRows(local,

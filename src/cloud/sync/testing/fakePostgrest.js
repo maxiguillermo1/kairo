@@ -7,7 +7,8 @@
  * - An upsert older than the row it conflicts with in `KEEP_NEWER_TABLES` leaves that row alone, as
  *   the database's keep-newer trigger does (audit rows 43 to 46, `supabase/migrations/`). A mood row
  *   keeps the newer of each part instead: whether the day exists by `updated_at_ms`, the grade by
- *   `mood_at_ms` (row 71), the note by `note_at_ms` (decision 20). A column an upsert leaves out keeps
+ *   `mood_at_ms` (row 71), the note by `note_at_ms` (decision 20). A goal row keeps whether it exists
+ *   by `updated_at_ms` and its fields by `fields_at_ms` (row 72). A column an upsert leaves out keeps
  *   its value, or gets its default on insert.
  *   `rpc('remove_journal_notes')` clears every note in the table, as the database function does for
  *   its caller's rows (a fake holds one account's rows; row-level security is checked against Postgres).
@@ -21,7 +22,7 @@
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
 /** Column defaults a new row gets when a write leaves the column out, as the schema declares them. */
-const COLUMN_DEFAULTS = { mood_entries: { note: '', note_at_ms: 0, mood_at_ms: 0 } };
+const COLUMN_DEFAULTS = { mood_entries: { note: '', note_at_ms: 0, mood_at_ms: 0 }, goals: { fields_at_ms: 0 } };
 const MOOD_DAY = ['updated_at_ms', 'deleted_at'];
 const MOOD_GRADE = ['mood', 'created_at_ms', 'mood_at_ms'];
 const MOOD_NOTE = ['note', 'note_at_ms'];
@@ -43,8 +44,28 @@ function mergeMoodRow(stored, incoming) {
         keepStored(MOOD_NOTE);
     return [...MOOD_DAY, ...MOOD_GRADE, ...MOOD_NOTE].every((column) => next[column] === stored[column]) ? null : next;
 }
-/** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. Mood rows keep each part instead (`mergeMoodRow`). */
-export const KEEP_NEWER_TABLES = new Set(['habit_selections', 'goals', 'goal_progress', 'reminder_items', 'setting_items']);
+const GOAL_DAY = ['updated_at_ms', 'deleted_at'];
+const GOAL_FIELDS = ['payload_json', 'fields_at_ms'];
+const sameValue = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/**
+ * `keep_newer_goal_parts()` (`supabase/migrations/20261210020000_goal_fields_time.sql`, row 72): whether
+ * the goal exists keeps its newer value by `updated_at_ms`, its fields by `fields_at_ms`. Equal times
+ * keep the incoming part, and a write that changes nothing is skipped.
+ */
+function mergeGoalRow(stored, incoming) {
+    const next = { ...stored, ...incoming };
+    const keepStored = (columns) => {
+        for (const column of columns)
+            next[column] = stored[column];
+    };
+    if (next.updated_at_ms < stored.updated_at_ms)
+        keepStored(GOAL_DAY);
+    if (next.fields_at_ms < stored.fields_at_ms)
+        keepStored(GOAL_FIELDS);
+    return [...GOAL_DAY, ...GOAL_FIELDS].every((column) => sameValue(next[column], stored[column])) ? null : next;
+}
+/** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. Mood and goal rows keep each part instead (`mergeMoodRow`, `mergeGoalRow`). */
+export const KEEP_NEWER_TABLES = new Set(['habit_selections', 'goal_progress', 'reminder_items', 'setting_items']);
 
 /** PostgREST sends filter values as text, and Postgres compares them as the column's type. */
 function compare(rowValue, value) {
@@ -325,8 +346,8 @@ export function createFakePostgrest() {
                     for (const row of Array.isArray(input) ? input : [input]) {
                         const list = rows(table);
                         const i = list.findIndex((r) => keys.every((k) => r[k] === row[k]));
-                        if (i >= 0 && table === 'mood_entries') {
-                            const merged = mergeMoodRow(list[i], row);
+                        if (i >= 0 && (table === 'mood_entries' || table === 'goals')) {
+                            const merged = (table === 'goals' ? mergeGoalRow : mergeMoodRow)(list[i], row);
                             if (merged)
                                 list[i] = { ...merged, changed_xid: xid };
                             continue;

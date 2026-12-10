@@ -111,8 +111,21 @@ describe('pushOutboxToCloud', () => {
         }]);
         await pushOutboxToCloud({ id: 'user-1' });
         expect(mockUpsert).toHaveBeenCalledWith([expect.objectContaining({ id: 'g1', updated_at_ms: 2, deleted_at: null })], { onConflict: 'user_id,id' });
-        expect(mockUpsert).toHaveBeenCalledWith([{ user_id: 'user-1', id: 'g2', payload_json: { id: 'g2' }, updated_at_ms: 5, deleted_at: new Date(5).toISOString() }], { onConflict: 'user_id,id' });
+        expect(mockUpsert).toHaveBeenCalledWith([{ user_id: 'user-1', id: 'g2', payload_json: { id: 'g2' }, fields_at_ms: 0, updated_at_ms: 5, deleted_at: new Date(5).toISOString() }], { onConflict: 'user_id,id' });
         expect(mockDeletes).toEqual([]);
+    });
+    // Row 72: a goal uploads its fields' own time, which a log doesn't move, and a delete uploads the
+    // fields it removed with their time, so the database keeps them for a later change that brings it back.
+    it("a goal uploads its fields' own time, and a delete the fields it removed", async () => {
+        await enqueueSyncOperationsBatch([{
+            kind: 'goals_snapshot',
+            record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 9, fieldsAt: 4, history: [] } } },
+            removedGoals: [{ id: 'g2', at: 8, goal: { id: 'g2', title: 'Read', createdAt: 1, updatedAt: 7, fieldsAt: 6 } }],
+        }]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        const rows = Object.fromEntries(mockUpsert.mock.calls.flatMap(([rows]) => rows).filter((row) => row.payload_json).map((row) => [row.id, row]));
+        expect(rows.g1).toMatchObject({ fields_at_ms: 4, updated_at_ms: 9, deleted_at: null });
+        expect(rows.g2).toMatchObject({ payload_json: expect.objectContaining({ title: 'Read' }), fields_at_ms: 6, updated_at_ms: 8, deleted_at: new Date(8).toISOString() });
     });
     it('an empty goals_snapshot uploads only the tombstones of the goals it removed, and leaves their progress', async () => {
         await enqueueSyncOperationsBatch([{ kind: 'goals_snapshot', record: { version: 2, goalsById: {} }, removedGoals: [{ id: 'g1', at: 5 }] }]);

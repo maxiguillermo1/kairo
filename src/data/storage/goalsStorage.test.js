@@ -73,6 +73,55 @@ describe('goalsStorage foundation', () => {
             at.mockRestore();
         }
     });
+    // Row 72: a goal's fields keep their own time. A change to them moves it; a log moves only the
+    // goal's activity time, unless the log completes the goal, which changes its status.
+    it("a log moves the goal's activity time, and only a change to its fields moves their time", async () => {
+        const goals = require('./goalsStorage');
+        let now = 1_000_000;
+        const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const made = await goals.createGoal({ title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: 2 });
+            expect(made).toMatchObject({ updatedAt: now, fieldsAt: now });
+            now += 1000;
+            expect(await goals.addGoalProgress(made.id, '2026-05-11', 1)).toMatchObject({ status: 'active', updatedAt: 1_001_000, fieldsAt: 1_000_000 });
+            now += 1000;
+            expect(await goals.setGoalLength(made.id, 3)).toMatchObject({ updatedAt: 1_002_000, fieldsAt: 1_002_000 });
+            now += 1000;
+            expect(await goals.addGoalProgress(made.id, '2026-05-12', 1)).toMatchObject({ status: 'active', fieldsAt: 1_002_000 });
+            now += 1000;
+            expect(await goals.addGoalProgress(made.id, '2026-05-13', 1)).toMatchObject({ status: 'completed', updatedAt: 1_004_000, fieldsAt: 1_004_000 });
+            now += 1000;
+            expect(await goals.resumeGoal(made.id)).toMatchObject({ fieldsAt: 1_005_000 });
+            now += 1000;
+            await goals.archiveGoal(made.id);
+            expect(await goals.getGoalById(made.id)).toMatchObject({ status: 'archived', fieldsAt: 1_006_000 });
+            now += 1000;
+            await goals.resumeGoal(made.id);
+            now += 1000;
+            expect(await goals.completeGoal(made.id)).toMatchObject({ status: 'completed', fieldsAt: 1_008_000 });
+        }
+        finally {
+            at.mockRestore();
+        }
+    });
+    // Row 72: a delete carries the goal's fields as it removed them, so a later change from another
+    // phone brings the goal back with its newest fields.
+    it("a delete hands sync the goal's fields as it removed them", async () => {
+        const bridge = require('../sync/syncBridge');
+        const notified = jest.spyOn(bridge, 'notifyGoalsChanged');
+        const goals = require('./goalsStorage');
+        try {
+            const made = await goals.createGoal({ title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: 7 });
+            await goals.setGoalLength(made.id, 30);
+            const before = await goals.getGoalById(made.id);
+            await goals.deleteGoal(made.id);
+            const [, { removedGoals }] = notified.mock.calls.at(-1);
+            expect(removedGoals).toEqual([{ id: made.id, at: expect.any(Number), goal: expect.objectContaining({ id: made.id, durationDays: 30, fieldsAt: before.fieldsAt }) }]);
+        }
+        finally {
+            notified.mockRestore();
+        }
+    });
     // Row 65: a screen makes new goals with createGoal and changes one by id, so it has no call that
     // saves a goal it loaded.
     it('createGoal makes a new goal and refuses one with an id', async () => {

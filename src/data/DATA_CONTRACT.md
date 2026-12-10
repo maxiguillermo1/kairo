@@ -224,11 +224,14 @@ interface Goal {
   history: GoalHistory[]
   notes: string
   createdAt: number
-  updatedAt: number
+  updatedAt: number   // unix ms of the goal's newest change or log (its activity)
+  fieldsAt: number    // unix ms its fields last changed; a log moves it only when it completes the goal (audit row 72)
   completedAt: number | null
   archivedAt: number | null
 }
 ```
+
+`fieldsAt <= updatedAt`. Reads go through `goalFieldsTimeOf` (`src/data/model/goal.js`): a goal without a valid `fieldsAt`, written before audit row 72, counts its fields as changed at `updatedAt`. It lives inside the goal, so the stored record keeps `version: 2`. A delete queues the goal's fields as it removed them (`docs/engineering/SYNC_DESIGN.md` §22).
 
 Goal writes are normalized at the storage boundary: invalid local date keys and non-finite progress values are rejected, notes/labels are bounded, and very long history/milestone arrays are capped for current single-blob storage safety.
 

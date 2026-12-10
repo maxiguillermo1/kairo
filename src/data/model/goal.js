@@ -88,6 +88,17 @@ function normalizeDurationDays(raw) {
         return Math.floor(raw);
     return undefined;
 }
+/**
+ * When the goal's own fields last changed (audit row 72): its name, length, status and the rest, not
+ * its logged days. A log moves `updatedAt` only, unless it completes the goal. A goal without a valid
+ * `fieldsAt` (written before row 72) counts its fields as changed at `updatedAt`.
+ */
+export function goalFieldsTimeOf(goal) {
+    const at = goal.fieldsAt;
+    if (Number.isFinite(at) && at > 0 && at <= goal.updatedAt)
+        return at;
+    return goal.updatedAt;
+}
 export function normalizeGoal(raw) {
     if (!raw || typeof raw !== 'object')
         return null;
@@ -102,6 +113,7 @@ export function normalizeGoal(raw) {
     const targetValue = finiteNumber(progressRaw?.targetValue, 1);
     const currentValue = finiteNumber(progressRaw?.currentValue, 0);
     const createdAt = typeof o.createdAt === 'number' ? o.createdAt : Date.now();
+    const updatedAt = typeof o.updatedAt === 'number' ? o.updatedAt : createdAt;
     const draft = {
         id,
         type,
@@ -132,7 +144,8 @@ export function normalizeGoal(raw) {
         notes: typeof o.notes === 'string' ? normalizeNote(o.notes).slice(0, 1000) : '',
         durationDays: normalizeDurationDays(o.durationDays),
         createdAt,
-        updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : createdAt,
+        updatedAt,
+        fieldsAt: goalFieldsTimeOf({ fieldsAt: o.fieldsAt, updatedAt }),
         completedAt: typeof o.completedAt === 'number' ? o.completedAt : null,
         archivedAt: typeof o.archivedAt === 'number' ? o.archivedAt : null,
     };
