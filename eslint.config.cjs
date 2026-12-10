@@ -110,6 +110,15 @@ module.exports = [
     rules: {
       // UI should never log directly; use security logger (redacted + prod-safe).
       'no-console': 'error',
+      // Audit rows 65 and 66, by property: no object a screen can reach may carry these calls either.
+      'no-restricted-properties': [
+        'error',
+        ...['toggleHabitForDate', 'setTrackedHabitIds', 'upsertGoal'].map((property) => ({
+          property,
+          message:
+            "A screen sends one change, applied to what the phone holds now: setHabitChecked with the state it showed flipped, setHabitTracked, createGoal, or a goal change by id. A flip, a whole list or a whole goal from a screen undoes another phone's change that a pull brought after the screen loaded (audit rows 65 and 66).",
+        })),
+      ],
       'no-restricted-imports': [
         'error',
         {
@@ -300,6 +309,13 @@ module.exports = [
     rules: {
       'no-restricted-imports': 'off',
       'no-console': 'off',
+    },
+  },
+  {
+    // Tests name the stale-copy writes to check a screen never calls them, or to set up a phone.
+    files: ['src/**/*.test.{js,jsx}'],
+    rules: {
+      'no-restricted-properties': 'off',
     },
   },
 ];

@@ -6,7 +6,8 @@
  * implementations remain swappable (AsyncStorage today → SQLite/remote later).
  *
  * - AsyncStorage is only touched inside `src/data/storage/asyncStorage.ts` and migrations’ {@link KeyValueStore}.
- * - Prefer named functions (`getAllEntries`, …) or repository objects (`entriesRepository`, …) from this module.
+ * - Prefer named functions (`getAllEntries`, …) from this module. Lint keeps UI off the calls that write
+ *   a screen's old copy, by import and by property (audit rows 65 and 66).
  */
 export * from '../data/repositories';
 export * from './userDataTransfer';

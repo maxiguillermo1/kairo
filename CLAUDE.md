@@ -78,7 +78,7 @@ A PostToolUse hook (`.claude/hooks/lint-edited-file.mjs`) lints every JS file yo
 - No `console.*` in UI code. Use `logger` from `src/security` with metadata only. Never log note text or settings blobs.
 - Calendar day keys are local `YYYY-MM-DD`. Never `toISOString().slice(...)`.
 - Every `Pressable` or `Touchable` has an `accessibilityRole` and a name VoiceOver can read, an `accessibilityLabel` or text inside it, unless it is hidden from VoiceOver (`kairo/pressable-has-name`, `docs/ACCESSIBILITY.md`).
-- A screen writes one change, applied to what the phone holds now: `setHabitChecked` with the state it showed, flipped, `setHabitTracked`, `createGoal`, or a goal change by id. It doesn't hear about a pull, so a flip, a whole list or a whole goal from it undoes the other phone's change. UI code can't import `toggleHabitForDate`, `setTrackedHabitIds` or `upsertGoal` (audit rows 65 and 66).
+- A screen writes one change, applied to what the phone holds now: `setHabitChecked` with the state it showed, flipped, `setHabitTracked`, `createGoal`, or a goal change by id. It doesn't hear about a pull, so a flip, a whole list or a whole goal from it undoes the other phone's change. UI code can't import `toggleHabitForDate`, `setTrackedHabitIds` or `upsertGoal`, or call them as a property of any object (audit rows 65 and 66).
 - No `InteractionManager`: React Native 0.87 removes it. Defer work with `afterCurrentWork` from `src/utils` (the next `setImmediate`, the timing the stub gave), or `afterNextFrame` for work that must wait for layout.
 
 When the hook reports an error, fix the code. Do not disable the rule.

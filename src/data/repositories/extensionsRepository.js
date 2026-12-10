@@ -17,12 +17,10 @@ export const extensionsRepository = {
         getHabitSelectionsForDate: habitSelections.getHabitSelectionsForDate,
         getHabitSelectionsRecordSnapshot: habitSelections.getHabitSelectionsRecordSnapshot,
         getHabitMarkedDayCounts: habitSelections.getHabitMarkedDayCounts,
-        toggleHabitForDate: habitSelections.toggleHabitForDate,
         clearAllHabitSelections: habitSelections.clearAllHabitSelections,
     },
     habitTracking: {
         getTrackedHabitIds: habitTracking.getTrackedHabitIds,
-        setTrackedHabitIds: habitTracking.setTrackedHabitIds,
     },
     dayReminders: {
         getDayTodosForDate: dayTodos.getDayTodosForDate,

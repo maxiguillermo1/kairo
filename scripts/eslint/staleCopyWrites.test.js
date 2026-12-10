@@ -10,7 +10,7 @@ const config = require('../../eslint.config.cjs');
 const root = path.resolve(__dirname, '../..');
 const restrictions = (file, code) => new Linter({ cwd: root })
     .verify(`${code}\nexport default 1;\n`, config, { filename: path.join(root, file) })
-    .filter((message) => message.ruleId === 'no-restricted-imports')
+    .filter((message) => message.ruleId === 'no-restricted-imports' || message.ruleId === 'no-restricted-properties')
     .map((message) => message.message);
 
 describe("storage calls that write a screen's old copy", () => {
@@ -19,6 +19,9 @@ describe("storage calls that write a screen's old copy", () => {
         ['src/hooks/useProbe.js', "import { setTrackedHabitIds } from '../storage';"],
         ['src/features/goals/screens/Probe.jsx', "import { upsertGoal } from '@/storage';"],
         ['src/components/habits/Probe.jsx', "import * as storage from '../../storage';"],
+        // A repository object reached the same calls, and lint said nothing (2026-12-10).
+        ['src/features/goals/screens/Probe.jsx', "import { goalsRepository } from '@/storage'; goalsRepository.upsertGoal({});"],
+        ['src/hooks/useProbe.js', "import { extensionsRepository } from '../storage'; extensionsRepository.habitTracking.setTrackedHabitIds([]);"],
     ])('fail lint in %s: %s', (file, code) => {
         expect(restrictions(file, code)).toEqual([expect.stringContaining('audit rows 65 and 66')]);
     });
