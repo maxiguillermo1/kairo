@@ -17,6 +17,8 @@ EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
 ```
 
+   Use the project's own URL, never a read replica load balancer's (`YOUR_PROJECT-all.supabase.co`). That endpoint sends GET requests, which are a pull's table reads, to read replicas, while the pull's watermark comes from the primary (Supabase's Read Replicas guide). A replica that lags would let a pull move its cursor past rows it hasn't received yet, and those rows would never download (`docs/engineering/SYNC_DESIGN.md` §14).
+
 **CLI workflow (recommended for this repo):**
 
 ```bash
