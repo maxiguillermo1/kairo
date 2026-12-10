@@ -6,6 +6,35 @@ import { mergeMoodEntries, notesNewerThanCloud, supersededPendingDates } from '.
 function entry(date, mood, updatedAt, note = '', noteAt = 0, moodAt = updatedAt) {
     return { date, mood, note, createdAt: 1, updatedAt, noteAt, moodAt };
 }
+// Ties and part times. Each rule below is in mergeDay's comment, and a mutation scan on 2026-12-10
+// flipped it with every test still passing.
+describe('mergeMoodEntries at ties and with only a time changed', () => {
+    const d = '2026-05-20';
+    it('a cloud delete at the same time as the day here loses the tie', () => {
+        const local = { [d]: entry(d, 'A', 500, 'mine', 100) };
+        expect(mergeMoodEntries(local, {}, { cloudDeletes: { [d]: 500 } })[d]).toMatchObject({ mood: 'A' });
+    });
+    it('a delete queued here wins a tie against a live cloud row', () => {
+        expect(mergeMoodEntries({}, { [d]: entry(d, 'B', 500) }, { pending: { [d]: 500 } })[d]).toBeUndefined();
+    });
+    it("takes the cloud's note at a tie of the note's time, and the creation time of a grade it takes at a tie", () => {
+        const local = { [d]: entry(d, 'A', 50, 'mine', 40) };
+        expect(mergeMoodEntries(local, { [d]: entry(d, 'A', 50, 'theirs', 40) })[d]).toMatchObject({ note: 'theirs' });
+        expect(mergeMoodEntries({ [d]: entry(d, 'A', 50) }, { [d]: { ...entry(d, 'A', 50), createdAt: 7 } })[d]).toMatchObject({ createdAt: 7 });
+    });
+    it("takes a newer time of a part even when the part's value is the same", () => {
+        const grade = mergeMoodEntries({ [d]: entry(d, 'A', 50, 'n', 50, 10) }, { [d]: entry(d, 'A', 40, 'n', 40, 30) })[d];
+        expect(grade).toMatchObject({ mood: 'A', moodAt: 30, updatedAt: 50 });
+        const note = mergeMoodEntries({ [d]: entry(d, 'A', 50, 'n', 10, 50) }, { [d]: entry(d, 'A', 40, 'n', 30, 20) })[d];
+        expect(note).toMatchObject({ note: 'n', noteAt: 30, moodAt: 50 });
+        const day = mergeMoodEntries({ [d]: entry(d, 'A', 10, 'n', 5, 5) }, { [d]: entry(d, 'A', 30, 'n', 5, 5) })[d];
+        expect(day).toMatchObject({ updatedAt: 30, noteAt: 5, moodAt: 5 });
+    });
+    it("supersedes a queued op when the cloud's day is newer and its grade and note are as new, at equal times too", () => {
+        const cloud = { [d]: entry(d, 'B', 200, 'x', 40, 30) };
+        expect(supersededPendingDates({ [d]: 100 }, { [d]: 40 }, cloud, {}, { pendingGrades: { [d]: { mood: 'A', createdAt: 1, at: 30 } } })).toEqual([d]);
+    });
+});
 describe('mergeMoodEntries', () => {
     it('keeps local-only dates for outbox push', () => {
         const local = { '2026-05-01': entry('2026-05-01', 'A', 100) };

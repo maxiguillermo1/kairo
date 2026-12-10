@@ -37,4 +37,13 @@ describe('habitMerge', () => {
         expect(cloud.size).toBe(0);
         expect(mergeHabitSelections({ '2026-05-04': ['workout'] }, cloud, new Map())).toEqual({ '2026-05-04': ['workout'] });
     });
+
+    // A mutation scan on 2026-12-10 flipped this tie with every test still passing.
+    it('keeps the later of two queued changes of a check-off made at the same time', () => {
+        const queued = queuedHabitChanges([
+            { id: 'first', kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: true, at: 20 },
+            { id: 'second', kind: 'habit_change', date: '2026-05-01', habitId: 'workout', checked: false, at: 20 },
+        ]);
+        expect(queued.get('2026-05-01|workout').id).toBe('second');
+    });
 });

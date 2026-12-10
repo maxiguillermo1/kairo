@@ -63,4 +63,36 @@ describe('reminderMerge', () => {
         expect(cloud.size).toBe(0);
         expect(mergeReminderDay([item('d', 'keep')], [], new Map())).toEqual([item('d', 'keep')]);
     });
+
+    // Ties, a queued delete's parts, and what supersedes an op. Each rule below is in this module's
+    // comments, and a mutation scan on 2026-12-10 flipped it with every test still passing.
+    it('keeps the later of two queued changes of a reminder made at the same time', () => {
+        const queued = queuedReminderChanges([
+            { id: 'first', kind: 'reminder_change', itemId: 'a', at: 20, item: item('a', 'first') },
+            { id: 'second', kind: 'reminder_change', itemId: 'a', at: 20, item: item('a', 'second') },
+        ]);
+        expect(queued.get('a').id).toBe('second');
+    });
+
+    it("without a change waiting here, the cloud wins a tie of a part and of the reminder's other fields, and a tombstone loses one", () => {
+        expect(merge([item('a', 'here', { at: 20 })], [row('a', 20, { title: 'there', done: true })])).toEqual([expect.objectContaining({ title: 'there', done: true })]);
+        expect(merge([item('a', 'here', { at: 20 })], [row('a', 20, { deleted: true })])).toEqual([expect.objectContaining({ id: 'a', title: 'here' })]);
+    });
+
+    it('a reminder deleted here, the delete still queued, brings the parts it removed against a newer cloud row', () => {
+        const removed = item('a', 'Pay rent', { at: 5, done: true, doneAt: 25 });
+        const queued = queuedReminderChanges([{ id: 'del', kind: 'reminder_change', itemId: 'a', at: 30, deleted: true, item: removed }]);
+        const merged = merge([], [row('a', 40, { doneAt: 5, orderAt: 5, reminderMinutes: 540 })], queued);
+        expect(merged).toEqual([expect.objectContaining({ id: 'a', done: true, doneAt: 25, reminderMinutes: 540, remindAt: 40 })]);
+    });
+
+    it('supersedes an op only when the cloud is strictly newer: in its time, by the delete, and in every part', () => {
+        const cloud = (at, parts) => parseReminderRows([row('a', at, parts)]);
+        const change = (at) => queuedReminderChanges([{ id: 'op', kind: 'reminder_change', itemId: 'a', at, item: item('a', 'Pay rent', { at }) }]);
+        const remove = (at, removed) => queuedReminderChanges([{ id: 'op', kind: 'reminder_change', itemId: 'a', at, deleted: true, item: removed }]);
+        expect(supersededReminderChanges(cloud(40, { doneAt: 30, remindAt: 30, orderAt: 30 }), change(30))).toEqual([]);
+        expect(supersededReminderChanges(cloud(40, { doneAt: 40, remindAt: 40, orderAt: 40 }), remove(50, item('a', 'Pay rent', { at: 10 })))).toEqual([]);
+        expect(supersededReminderChanges(cloud(40, { doneAt: 50, remindAt: 50, orderAt: 50 }), remove(40, null))).toEqual([]);
+        expect(supersededReminderChanges(cloud(60, { doneAt: 60, remindAt: 60, orderAt: 60 }), remove(50, item('a', 'Pay rent', { at: 10 })))).toEqual(['op']);
+    });
 });
