@@ -13,7 +13,7 @@
  * - Immutable-on-write to keep state predictable and memoization-friendly
  */
 import { logger } from '../../lib/security/logger';
-import { isValidISODateKey, moodTimeOf, normalizeNote, noteTimeOf, validateEntriesRecord, VALID_MOOD_SET, MAX_NOTE_LEN } from '../model/entry';
+import { isValidISODateKey, moodTimeOf, normalizeNote, noteTimeOf, validateEntriesRecord, VALID_MOOD_SET, MAX_NOTE_LEN, UNCHANGED_GRADE_TIME } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { clearMoodEntriesOnDisk, deleteMoodEntryRow, loadMoodEntriesFromDisk, moodEntriesUsesSqlite, MOOD_ENTRIES_STORAGE_KEY, persistMoodEntriesBlob, persistMoodEntryRow, quarantineRawMoodEntriesJson, readRawMoodEntriesJson, } from './moodEntriesBackend';
 import { notifyMoodEntryDeleted, notifyMoodEntryUpserted } from '../sync/syncBridge';
@@ -553,19 +553,21 @@ export async function upsertEntry({ baseNote, baseMood, ...entry }) {
             const createdAt = existing?.createdAt ?? now;
             // Never allow updatedAt < createdAt (clock skew, imports, or legacy rows); keeps saves working.
             const updatedAt = Math.max(now, createdAt);
+            // Rows 64 and 75: a change is measured against what the editor opened with, also when a sync
+            // removed the day while it was open. Nothing changed is no write, so the day stays deleted.
             const heldNote = existing?.note ?? '';
             const noteChanged = safeNote !== (typeof baseNote === 'string' ? normalizeNote(baseNote) : heldNote);
-            const gradeChanged = !existing || entry.mood !== (typeof baseMood === 'string' ? baseMood : existing.mood);
+            const gradeChanged = entry.mood !== (typeof baseMood === 'string' ? baseMood : existing?.mood);
             if (!gradeChanged && !noteChanged)
-                return cloneEntry(existing);
+                return existing ? cloneEntry(existing) : null;
             const next = {
                 ...entry,
-                mood: gradeChanged ? entry.mood : existing.mood,
+                mood: gradeChanged || !existing ? entry.mood : existing.mood,
                 note: noteChanged ? safeNote : heldNote,
                 createdAt,
                 updatedAt,
                 noteAt: noteChanged ? updatedAt : existing ? noteTimeOf(existing) : 0,
-                moodAt: gradeChanged ? updatedAt : moodTimeOf(existing),
+                moodAt: gradeChanged ? updatedAt : existing ? moodTimeOf(existing) : UNCHANGED_GRADE_TIME,
             };
             // Dev-only invariant checks to fail fast during development.
             if (typeof __DEV__ !== 'undefined' && __DEV__) {

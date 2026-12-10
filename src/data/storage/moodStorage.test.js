@@ -306,6 +306,28 @@ describe('moodStorage reliability edge cases', () => {
             jest.restoreAllMocks();
         }
     });
+    // Row 75: a sync removed the day while an editor still showed it. A save that changes nothing from
+    // what the editor opened with writes nothing, so the day stays deleted. A save that changes only the
+    // note brings the day back with the grade the editor showed, timed as the earliest a grade can be, so
+    // a newer grade the other phone's delete carried wins once it syncs.
+    it('a save on a day a sync removed while its editor was open changes only what the person changed', async () => {
+        const { upsertEntry, mergeAllEntriesForSync, getEntry } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            await upsertEntry({ date: '2026-02-06', mood: 'B', note: 'first' });
+            // A pull brings the other phone's delete while an editor still shows B and "first".
+            await mergeAllEntriesForSync((local) => Object.fromEntries(Object.entries(local).filter(([date]) => date !== '2026-02-06')));
+            at(2000);
+            expect(await upsertEntry({ date: '2026-02-06', mood: 'B', note: 'first', baseMood: 'B', baseNote: 'first' })).toBeNull();
+            expect(await getEntry('2026-02-06')).toBeFalsy();
+            at(3000);
+            expect(await upsertEntry({ date: '2026-02-06', mood: 'B', note: 'second', baseMood: 'B', baseNote: 'first' })).toMatchObject({ mood: 'B', moodAt: 1, note: 'second', noteAt: 3000, updatedAt: 3000 });
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
     // Row 71: the grade keeps its own time, which a save moves only when it changes the grade. A save
     // that changes only the note keeps the time of the grade the phone holds, so a newer grade another
     // phone chose still wins over it. The day's time moves on any change.

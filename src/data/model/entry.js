@@ -43,6 +43,12 @@ export function noteTimeOf(entry) {
  * before grades had their own time, or uploaded by a build from before) counts its grade as written
  * at the entry's time. A grade is always written at some time, so 0 is no time.
  */
+/**
+ * The grade time a save gives a grade it didn't change, on a day this phone no longer holds: a sync
+ * removed the day while the editor still showed it (audit row 75). It is earlier than any grade written,
+ * so a grade the other phone's delete carried wins when the two meet.
+ */
+export const UNCHANGED_GRADE_TIME = 1;
 export function moodTimeOf(entry) {
     const at = entry.moodAt;
     if (Number.isFinite(at) && at > 0 && at <= entry.updatedAt)

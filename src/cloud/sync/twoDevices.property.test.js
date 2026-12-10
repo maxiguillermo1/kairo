@@ -952,6 +952,52 @@ describe('two phones, one account: journal notes', () => {
             .toEqual({ A: latest, B: latest, cloud: latest });
     });
 
+    // Row 75: B's editor opened on the day before A's delete arrived, and the sync that brought the
+    // delete removed the day while the editor was open. Save with nothing changed is still no change, so
+    // the day stays deleted. Found by the notes property in CI (seed 480481880).
+    it("row 75: an untouched save from an editor opened before the other phone's delete arrived leaves the day deleted", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        const opened = await phones.B.mood.getEntry(day);
+        tick();
+        await phones.A.mood.deleteEntry(day);
+        await settle();
+        await syncUntilQuiet(phones);
+        expect(await phones.B.mood.getEntry(day)).toBeFalsy();
+        tick();
+        await phones.B.mood.upsertEntry({ date: day, mood: opened.mood, note: opened.note, baseMood: opened.mood, baseNote: opened.note });
+        await settle();
+        await syncUntilQuiet(phones);
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: {}, B: {}, cloud: {} });
+    });
+
+    // Row 75: the same editor, but A changed the grade before deleting, and B writes a note. The note is
+    // newer than the delete, so the day comes back with it, and with A's grade, which the delete carried:
+    // B left the grade as the editor showed it.
+    it("row 75: a note saved from an editor opened before the other phone's grade and delete arrived brings the day back with that grade", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        const opened = await phones.B.mood.getEntry(day);
+        await save(phones.A, day, 'D', 'first');
+        tick();
+        await phones.A.mood.deleteEntry(day);
+        await settle();
+        await syncUntilQuiet(phones);
+        expect(await phones.B.mood.getEntry(day)).toBeFalsy();
+        tick();
+        await phones.B.mood.upsertEntry({ date: day, mood: opened.mood, note: 'from B', baseMood: opened.mood, baseNote: opened.note });
+        await settle();
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'D', note: 'from B' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: latest, B: latest, cloud: latest });
+    });
+
     // Row 51, in the database: an older note that lands after a newer one leaves the newer one, even
     // once the phone holding the newer one has signed out and can't upload it again.
     it("an older note uploaded after the other phone's newer one leaves the newer one in the cloud", async () => {
