@@ -809,6 +809,28 @@ describe('two phones, one account: a reminder changed on both', () => {
         for (const phone of [phones.A, phones.B])
             expect(await shown(phone, day, first.id)).toMatchObject({ done: true });
     });
+    // Row 81: a reorder took the time only for the reminders it moved, so one that kept its place kept
+    // the place the other phone's earlier reorder gave it, and the two orders interleaved.
+    it("row 81: two phones that reorder the same day both end with the later reorder's order", async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        const [x, y] = await twoReminders(day);
+        tick();
+        await phones.A.reminders.addTaskForDate(day, 'Third');
+        await settle();
+        await syncUntilQuiet(phones);
+        const z = (await phones.A.reminders.getTasksForDate(day)).find((i) => i.title === 'Third');
+        tick();
+        await phones.A.reminders.reorderOpenTasksForDate(day, [y.id, z.id, x.id]);
+        await settle();
+        // B hasn't pulled: it drags the day into the reverse order, which leaves y where it was.
+        tick();
+        await phones.B.reminders.reorderOpenTasksForDate(day, [z.id, y.id, x.id]);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, order: (await phone.reminders.getTasksForDate(day)).map((i) => i.id) }).toEqual({ phone: phone.name, order: [z.id, y.id, x.id] });
+    });
     it("row 74: a reorder on a phone that missed the other phone's delete doesn't bring the reminder back", async () => {
         phones = createPhones();
         const day = '2026-03-01';
@@ -2284,11 +2306,12 @@ const reminderView = async (phone) => {
 /**
  * Each reminder as its changes left it (rows 46 and 74): done as last marked, with the time last set,
  * present unless a delete came after its last such change. A reorder changes only the order, which
- * this view leaves out, and doesn't bring a deleted reminder back.
+ * this view leaves out and the property checks on its own (row 81), and doesn't bring a deleted
+ * reminder back.
  */
 function expectedReminders(events) {
     const byId = new Map();
-    for (const e of events) {
+    for (const e of events.filter((change) => change.type !== 'reorder')) {
         const r = byId.get(e.id) ?? { date: e.date, live: false, done: false, minutes: null };
         if (e.type === 'add')
             Object.assign(r, { live: true, done: false, minutes: null });
@@ -2372,8 +2395,11 @@ async function runReminderCommands(commands, s) {
             if (c.type === 'reorder') {
                 // Row 74: the person drags the open reminders into the reverse order.
                 const open = items.filter((i) => !i.done);
-                if (open.length > 1)
-                    await phone.reminders.reorderOpenTasksForDate(c.date, open.map((i) => i.id).reverse());
+                if (open.length > 1) {
+                    const ids = open.map((i) => i.id).reverse();
+                    await phone.reminders.reorderOpenTasksForDate(c.date, ids);
+                    events.push({ type: 'reorder', date: c.date, ids, at });
+                }
                 await settle();
                 continue;
             }
@@ -2396,6 +2422,16 @@ async function runReminderCommands(commands, s) {
         await settle();
     }
     return events;
+}
+
+/** Each day's last reorder, which every open reminder it arranged takes its place from (row 81). */
+function lastReorders(events) {
+    const last = new Map();
+    for (const e of events) {
+        if (e.type === 'reorder' && !(last.get(e.date)?.at > e.at))
+            last.set(e.date, e);
+    }
+    return [...last.values()];
 }
 
 describe('two phones, one account: reminders', () => {
@@ -2423,6 +2459,13 @@ describe('two phones, one account: reminders', () => {
                 expect(await reminderView(phones.B)).toEqual(expected);
                 expect(await phones.A.outbox.peekOutbox()).toEqual([]);
                 expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+                // Row 81: the reminders a day's last reorder arranged keep the order it gave them.
+                for (const { date, ids } of lastReorders(events)) {
+                    for (const phone of [phones.A, phones.B]) {
+                        const order = (await phone.reminders.getTasksForDate(date)).map((i) => i.id).filter((id) => ids.includes(id));
+                        expect({ phone: phone.name, date, order }).toEqual({ phone: phone.name, date, order: ids.filter((id) => order.includes(id)) });
+                    }
+                }
             }
             finally {
                 teardown(phones);

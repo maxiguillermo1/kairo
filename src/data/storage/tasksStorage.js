@@ -827,14 +827,12 @@ export async function reorderOpenTasksForDate(date, openIdsInOrder) {
             }
             seen.add(id);
         }
-        // Row 74: only reminders whose place changed take the reorder's time for their place.
+        // Row 81: a reorder is the person's choice of the whole day's order, so every open reminder
+        // takes its time, moved or not. Another phone's earlier reorder then can't keep one in place.
         const now = Date.now();
+        const byId = new Map(current.map((item) => [item.id, item]));
         openIdsInOrder.forEach((id, idx) => {
-            const item = current.find((x) => x.id === id);
-            if (item && item.sortIndex !== idx) {
-                item.sortIndex = idx;
-                item.orderAt = now;
-            }
+            Object.assign(byId.get(id), { sortIndex: idx, orderAt: now });
         });
         await persistDayShard(date, current);
         return sortDayItems(current).map(cloneDayItem);

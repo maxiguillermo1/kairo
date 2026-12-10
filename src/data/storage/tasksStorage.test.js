@@ -24,9 +24,8 @@ describe('tasksStorage foundation', () => {
         await tasks.replaceTaskDayShardForSync('2026-09-03', [{ ...added, id: 'restored', title: 'Pack for the trip' }]);
         expect(at()).toBeGreaterThan(generation);
     });
-    // Row 74: a reminder's parts each keep the time they last changed, and a reorder moves only the
-    // place of the reminders it moved. Row 78: choosing what a part already is keeps its value and takes
-    // the time, since it is the person's latest choice.
+    // Row 74: a reminder's parts each keep the time they last changed. Row 78: choosing what a part
+    // already is keeps its value and takes the time, since it is the person's latest choice.
     it("each change moves only its part's time, and choosing what a part already is takes the time", async () => {
         const tasks = require('./tasksStorage');
         let now = 1_000_000;
@@ -53,6 +52,34 @@ describe('tasksStorage foundation', () => {
             expect(byId[first.id]).toMatchObject({ done: false, doneAt: 1_005_000, reminderMinutes: 540, remindAt: 1_004_000, sortIndex: 1, orderAt: 1_006_000 });
             expect(byId[second.id]).toMatchObject({ sortIndex: 0, orderAt: 1_006_000 });
             expect(byId[second.id]).not.toHaveProperty('doneAt');
+        }
+        finally {
+            at.mockRestore();
+        }
+    });
+    // Row 81: a reorder is the person's choice of the day's whole order, so every open reminder takes
+    // its time, the ones that kept their places too. A done reminder isn't in the order it chose.
+    it('a reorder gives every open reminder its time, moved or not', async () => {
+        const tasks = require('./tasksStorage');
+        let now = 2_000_000;
+        const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const day = '2026-09-05';
+            for (const title of ['First', 'Second', 'Third', 'Done']) {
+                now += 1000;
+                await tasks.addTaskForDate(day, title);
+            }
+            const [first, second, third, done] = await tasks.getTasksForDate(day);
+            await tasks.setTaskDoneForDate(day, done.id, true);
+            now += 1000;
+            await tasks.reorderOpenTasksForDate(day, [third.id, second.id, first.id]);
+            const byId = Object.fromEntries((await tasks.getTasksForDate(day)).map((i) => [i.id, i]));
+            expect([first, second, third].map((i) => byId[i.id])).toEqual([
+                expect.objectContaining({ sortIndex: 2, orderAt: now }),
+                expect.objectContaining({ sortIndex: 1, orderAt: now }),
+                expect.objectContaining({ sortIndex: 0, orderAt: now }),
+            ]);
+            expect(byId[done.id].orderAt ?? 0).toBeLessThan(now);
         }
         finally {
             at.mockRestore();
