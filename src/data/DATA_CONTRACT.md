@@ -234,12 +234,13 @@ interface Goal {
   fieldsAt: number    // unix ms its fields last changed; a log moves it only when it completes the goal (audit row 72)
   statusAt: number    // unix ms its status (with completedAt, archivedAt) last changed (audit row 77)
   lengthAt: number    // unix ms durationDays last changed
+  detailsAt: number   // unix ms type, title, category, colour, target, reminder, milestones or notes last changed
   completedAt: number | null
   archivedAt: number | null
 }
 ```
 
-`fieldsAt <= updatedAt`. Reads go through `goalFieldsTimeOf` (`src/data/model/goal.js`): a goal without a valid `fieldsAt`, written before audit row 72, counts its fields as changed at `updatedAt`. It lives inside the goal, so the stored record keeps `version: 2`. A delete queues the goal's fields as it removed them (`docs/engineering/SYNC_DESIGN.md` §22). `statusAt` and `lengthAt` are each `<= fieldsAt`; read through `goalPartTime`, a missing one counts as `fieldsAt`, and loading writes both out (audit row 77, §26).
+`fieldsAt <= updatedAt`. Reads go through `goalFieldsTimeOf` (`src/data/model/goal.js`): a goal without a valid `fieldsAt`, written before audit row 72, counts its fields as changed at `updatedAt`. It lives inside the goal, so the stored record keeps `version: 2`. A delete queues the goal's fields as it removed them (`docs/engineering/SYNC_DESIGN.md` §22). `statusAt`, `lengthAt` and `detailsAt` are each `<= fieldsAt`; read through `goalPartTime`, a missing one counts as `fieldsAt`, and loading writes all three out (audit row 77, §26).
 
 Goal writes are normalized at the storage boundary: invalid local date keys and non-finite progress values are rejected, notes/labels are bounded, and very long history/milestone arrays are capped for current single-blob storage safety.
 

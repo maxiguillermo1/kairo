@@ -52,7 +52,11 @@ const sameValue = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
  * the goal exists keeps its newer value by `updated_at_ms`, its fields by `fields_at_ms`. Equal times
  * keep the incoming part, and a write that changes nothing is skipped.
  */
-const GOAL_PARTS = [[['status', 'completedAt', 'archivedAt'], 'statusAt'], [['durationDays'], 'lengthAt']];
+const GOAL_PARTS = [
+    [['status', 'completedAt', 'archivedAt'], 'statusAt'],
+    [['durationDays'], 'lengthAt'],
+    [['type', 'title', 'category', 'customCategory', 'accentColor', 'progress', 'reminder', 'milestones', 'notes'], 'detailsAt'],
+];
 /** A part's time inside a goal payload; without one, when the goal's fields last changed (row 77). */
 function goalPartTime(payload, at, fieldsAt) {
     const t = Number(payload?.[at]);

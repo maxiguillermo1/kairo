@@ -1,16 +1,19 @@
--- A goal's status and its length keep their own times (audit row 77, docs/engineering/SYNC_DESIGN.md §26).
+-- A goal's status, its length and its details keep their own times (audit row 77,
+-- docs/engineering/SYNC_DESIGN.md §26).
 --
 -- A goal's fields kept one time between them (fields_at_ms, 20261210020000), so a change to one on a
 -- phone that missed the other phone's change to another sent its older copy of that one: pausing on
--- one phone and changing the length on the other kept only the later change.
+-- one phone and changing the length on the other kept only the later change, and a length change on
+-- a phone holding an older title brought the older title back.
 --
--- The two parts of a goal that change after it is made now carry their own times inside payload_json:
--- its status with when it completed or paused (status, completedAt, archivedAt; statusAt), and its
--- length (durationDays; lengthAt). A part without a time counts as changed at the row's fields_at_ms,
--- so a goal from a build from before keeps its parts together, as it did. The goal's other fields
--- come from the side whose fields changed last, as before; each part then takes the newer side's
--- values and time, whichever side the rest came from. Equal times keep the incoming part. Whether the
--- goal exists keeps its newer value, as before. No column changes.
+-- Each part of a goal now carries its own time inside payload_json: its status with when it completed
+-- or paused (status, completedAt, archivedAt; statusAt), its length (durationDays; lengthAt), and its
+-- details, set when it is made (type, title, category, customCategory, accentColor, progress,
+-- reminder, milestones, notes; detailsAt). A part without a time counts as changed at the row's
+-- fields_at_ms, so a goal from a build from before keeps its parts together, as it did. The rest of
+-- the payload comes from the side whose fields changed last, as before; each part then takes the newer
+-- side's values and time, whichever side the rest came from. Equal times keep the incoming part.
+-- Whether the goal exists keeps its newer value, as before. No column changes.
 
 create or replace function public.keep_newer_goal_parts()
 returns trigger
@@ -35,7 +38,8 @@ begin
   -- Each part takes the newer side's values and time, whichever side the other fields came from.
   for part in select * from (values
       (array['status', 'completedAt', 'archivedAt'], 'statusAt'),
-      (array['durationDays'], 'lengthAt')) as p(keys, at) loop
+      (array['durationDays'], 'lengthAt'),
+      (array['type', 'title', 'category', 'customCategory', 'accentColor', 'progress', 'reminder', 'milestones', 'notes'], 'detailsAt')) as p(keys, at) loop
     old_has := coalesce(old.payload_json, '{}'::jsonb) ?| part.keys;
     new_has := coalesce(new.payload_json, '{}'::jsonb) ?| part.keys;
     continue when not (old_has or new_has);

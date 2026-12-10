@@ -228,6 +228,10 @@ async function main() {
     const staleLength = await b.client.from('goals').upsert(goal77({ status: 'active', durationDays: 30, statusAt: 1000, lengthAt: 3000 }, 3000, 3000), { onConflict: 'user_id,id' });
     const afterStaleLength = await goal77State();
     check(!staleLength.error && afterStaleLength === 'archived 30', "a new length from a phone that missed the other phone's pause keeps both", staleLength.error?.message ?? afterStaleLength);
+    await b.client.from('goals').upsert(goal77({ title: 'Run 5k', status: 'archived', archivedAt: 2000, durationDays: 30, statusAt: 2000, lengthAt: 3000, detailsAt: 4000 }, 4000, 4000), { onConflict: 'user_id,id' });
+    const staleTitle = await b.client.from('goals').upsert(goal77({ title: 'Run', status: 'archived', archivedAt: 2000, durationDays: 60, statusAt: 2000, lengthAt: 5000, detailsAt: 1000 }, 5000, 5000), { onConflict: 'user_id,id' });
+    const titleNow = (await b.client.from('goals').select('payload_json').eq('user_id', b.id).eq('id', 'goal-row-77').maybeSingle()).data?.payload_json;
+    check(!staleTitle.error && titleNow?.title === 'Run 5k' && titleNow?.durationDays === 60, "a new length from a phone that missed the other phone's rename keeps the new name", staleTitle.error?.message ?? JSON.stringify(titleNow));
 
     console.log('\nRow 50: a setting keeps its newer change');
     const settingRow = (value, at) => ({ user_id: b.id, key: 'appearance', value_json: value, updated_at_ms: at });

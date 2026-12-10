@@ -100,13 +100,15 @@ export function goalFieldsTimeOf(goal) {
     return goal.updatedAt;
 }
 /**
- * The parts of a goal that change after it is made, each with the time it last changed (audit row
- * 77): its status, with when it completed or paused, and its length. Its other fields are set when it
- * is made. Two phones that change different parts keep both.
+ * A goal's parts, each with the time it last changed (audit row 77): its status, with when it
+ * completed or paused; its length; and its details, which are set when it is made and change only
+ * by a rename or an edit. Two phones that change different parts keep both, and a change to one part
+ * on a phone holding an older copy of another can't carry that older copy.
  */
 export const GOAL_PARTS = [
     { keys: ['status', 'completedAt', 'archivedAt'], at: 'statusAt' },
     { keys: ['durationDays'], at: 'lengthAt' },
+    { keys: ['type', 'title', 'category', 'customCategory', 'accentColor', 'progress', 'reminder', 'milestones', 'notes'], at: 'detailsAt' },
 ];
 /** When `part` last changed. A part without a valid time counts as changed with the goal's fields. */
 export function goalPartTime(goal, part) {

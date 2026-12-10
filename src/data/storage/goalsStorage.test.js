@@ -115,14 +115,14 @@ describe('goalsStorage foundation', () => {
         const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
         try {
             const made = await goals.createGoal({ title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 10, unit: '', frequency: 'daily' }, durationDays: 2 });
-            expect(made).toMatchObject({ statusAt: 2_000_000, lengthAt: 2_000_000 });
+            expect(made).toMatchObject({ statusAt: 2_000_000, lengthAt: 2_000_000, detailsAt: 2_000_000 });
             now += 1000;
             expect(await goals.archiveGoal(made.id)).toMatchObject({ status: 'archived', statusAt: 2_001_000, lengthAt: 2_000_000 });
             now += 1000;
             // Row 78: pausing a goal already paused keeps when it paused and takes the time.
             expect(await goals.archiveGoal(made.id)).toMatchObject({ status: 'archived', archivedAt: 2_001_000, statusAt: 2_002_000, lengthAt: 2_000_000 });
             now += 1000;
-            expect(await goals.setGoalLength(made.id, 3)).toMatchObject({ statusAt: 2_002_000, lengthAt: 2_003_000 });
+            expect(await goals.setGoalLength(made.id, 3)).toMatchObject({ statusAt: 2_002_000, lengthAt: 2_003_000, detailsAt: 2_000_000 });
             now += 1000;
             await goals.resumeGoal(made.id);
             for (const day of ['2026-05-11', '2026-05-12']) {
@@ -131,8 +131,27 @@ describe('goalsStorage foundation', () => {
             }
             now += 1000;
             expect(await goals.addGoalProgress(made.id, '2026-05-13', 1)).toMatchObject({ status: 'completed', statusAt: 2_007_000, lengthAt: 2_003_000 });
+            now += 1000;
+            expect(await goals.upsertGoal({ ...(await goals.getGoalById(made.id)), title: 'Run 5k' })).toMatchObject({ title: 'Run 5k', detailsAt: 2_008_000, statusAt: 2_007_000, lengthAt: 2_003_000 });
             goals.resetGoalsStorageSessionStateForTests();
-            expect(await goals.getGoalById(made.id)).toMatchObject({ statusAt: 2_007_000, lengthAt: 2_003_000 });
+            expect(await goals.getGoalById(made.id)).toMatchObject({ statusAt: 2_007_000, lengthAt: 2_003_000, detailsAt: 2_008_000 });
+        }
+        finally {
+            at.mockRestore();
+        }
+    });
+    // Row 77: a goal's progress count comes from its logged days, so a copy loaded before a log counts
+    // fewer. Saving that copy with a new length changes the length, not the goal's details.
+    it("a save from a copy with an older progress count doesn't move the details' time", async () => {
+        const goals = require('./goalsStorage');
+        let now = 3_000_000;
+        const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const made = await goals.createGoal({ title: 'Run', type: 'habit', progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+            now += 1000;
+            await goals.addGoalProgress(made.id, '2026-05-11', 1);
+            now += 1000;
+            expect(await goals.upsertGoal({ ...made, durationDays: 30 })).toMatchObject({ durationDays: 30, lengthAt: 3_002_000, detailsAt: 3_000_000 });
         }
         finally {
             at.mockRestore();

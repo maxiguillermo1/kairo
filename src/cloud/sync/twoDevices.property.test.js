@@ -482,6 +482,24 @@ describe('two phones, one account: a screen loaded before a sync', () => {
         for (const phone of [phones.A, phones.B])
             expect(await phone.goals.getGoalById(id)).toMatchObject({ status: 'archived', durationDays: 30 });
     });
+    // Row 77: a change to a goal's length moved the time of all its fields, so B, which missed A's rename,
+    // sent its older name as the newest. The goal's details keep their own time. Found by the goals
+    // property in CI (seed 1513292172).
+    it("row 77: a goal renamed on one phone keeps its name when the other phone, which missed it, changes its length", async () => {
+        phones = createPhones();
+        const id = await newGoal(phones.A);
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.goals.upsertGoal({ ...(await phones.A.goals.getGoalById(id)), title: 'Run 5k' });
+        await settle();
+        await sync(phones.A);
+        tick();
+        await phones.B.goals.setGoalLength(id, 30);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect(await phone.goals.getGoalById(id)).toMatchObject({ title: 'Run 5k', durationDays: 30 });
+    });
     it("row 77: a goal's new length stays when the other phone, which missed it, pauses the goal", async () => {
         phones = createPhones();
         const id = await newGoal(phones.A);

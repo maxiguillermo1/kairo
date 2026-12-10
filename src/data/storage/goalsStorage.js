@@ -333,7 +333,11 @@ async function patchGoal(goalId, patch, chosen = []) {
  * goal's length on a phone that missed the other phone's pause can't carry this phone's older status.
  */
 function partTimesAfter(goal, next, now) {
-    return Object.fromEntries(GOAL_PARTS.map((part) => [part.at, part.keys.some((key) => goal[key] !== next[key]) ? now : goalPartTime(goal, part)]));
+    return Object.fromEntries(GOAL_PARTS.map((part) => [part.at, part.keys.some((key) => JSON.stringify(partValue(goal, key)) !== JSON.stringify(partValue(next, key))) ? now : goalPartTime(goal, part)]));
+}
+/** A part's value as the person set it. A goal's progress count comes from its logged days, not from them. */
+function partValue(goal, key) {
+    return key === 'progress' && goal.progress ? { ...goal.progress, currentValue: undefined } : goal[key];
 }
 /** A positive number of days, or null for never ending, which reopens a completed goal. */
 export async function setGoalLength(goalId, durationDays) {
