@@ -1846,6 +1846,7 @@ const habitCommand = fc.oneof(
     fc.record({ type: fc.constant('syncBoth') }),
     fc.record({ type: fc.constant('look'), device, date }),
     fc.record({ type: fc.constant('tap'), device, date, habit }),
+    fc.record({ type: fc.constant('set'), device, date, habit, checked: fc.boolean() }),
 );
 
 const checkOff = (day, id) => `${day} ${id}`;
@@ -1892,6 +1893,14 @@ async function runHabitCommands(commands, s) {
             shown[c.device].set(c.date, new Set(habitIdsForDate));
             expect(habitIdsForDate.includes(c.habit)).toBe(want);
             toggles.push({ key: checkOff(c.date, c.habit), checked: want, at });
+        }
+        else if (c.type === 'set') {
+            // A tap on a screen that showed the other state: the two phones can write opposite values
+            // for one check-off without either having synced, which a keep-newer rule must order.
+            const at = tick();
+            await phone.habits.setHabitChecked(c.date, c.habit, c.checked);
+            await settle();
+            toggles.push({ key: checkOff(c.date, c.habit), checked: c.checked, at });
         }
         else if (c.type === 'sync') {
             await sync(phone);
