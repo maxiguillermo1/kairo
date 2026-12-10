@@ -2360,7 +2360,12 @@ async function runHabitCommands(commands, s) {
     const look = async (device, day) => {
         shown[device].set(day, new Set(await phones[device].habits.getHabitSelectionsForDate(day)));
     };
+    // A sign-out ends a phone's session: what it changed before belongs to the cloud from then on.
+    const session = { A: 0, B: 0 };
     for (const c of commands) {
+        await checkOwnCheckOffs(toggles, session);
+        if (c.type === 'signOutAndIn')
+            session[c.device] = clock;
         if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
@@ -2376,7 +2381,7 @@ async function runHabitCommands(commands, s) {
             await settle();
             shown[c.device].set(c.date, new Set(habitIdsForDate));
             expect(habitIdsForDate.includes(c.habit)).toBe(want);
-            toggles.push({ key: checkOff(c.date, c.habit), checked: want, at });
+            toggles.push({ key: checkOff(c.date, c.habit), checked: want, at, device: c.device, date: c.date, habit: c.habit });
         }
         else if (c.type === 'set') {
             // A tap on a screen that showed the other state: the two phones can write opposite values
@@ -2384,7 +2389,7 @@ async function runHabitCommands(commands, s) {
             const at = tick();
             await phone.habits.setHabitChecked(c.date, c.habit, c.checked);
             await settle();
-            toggles.push({ key: checkOff(c.date, c.habit), checked: c.checked, at });
+            toggles.push({ key: checkOff(c.date, c.habit), checked: c.checked, at, device: c.device, date: c.date, habit: c.habit });
         }
         else if (c.type === 'sync') {
             await sync(phone);
@@ -2409,12 +2414,28 @@ async function runHabitCommands(commands, s) {
             }
             await settle();
             const checked = result.habitIdsForDate.includes(c.habit);
-            toggles.push({ key: checkOff(c.date, c.habit), checked, at });
+            toggles.push({ key: checkOff(c.date, c.habit), checked, at, device: c.device, date: c.date, habit: c.habit });
             // Row 8: the toggle is the newest change anywhere, so the phone must still show it.
             expect((await phone.habits.getHabitSelectionsForDate(c.date)).includes(c.habit)).toBe(checked);
         }
     }
+    await checkOwnCheckOffs(toggles, session);
     return toggles;
+}
+
+/**
+ * Read your writes (Terry et al., 1994), between every step and not only once the phones agree: the
+ * phone that made the newest change to a check-off anywhere shows it, until the phone signs out. A pull
+ * that undoes it breaks this even when a later sync brings it back.
+ */
+async function checkOwnCheckOffs(toggles, session) {
+    const latest = new Map(toggles.map((t) => [t.key, t]));
+    for (const t of latest.values()) {
+        if (t.at <= session[t.device])
+            continue;
+        const checked = (await phones[t.device].habits.getHabitSelectionsForDate(t.date)).includes(t.habit);
+        expect({ phone: t.device, checkOff: t.key, checked }).toEqual({ phone: t.device, checkOff: t.key, checked: t.checked });
+    }
 }
 
 describe('two phones, one account: habit check-offs', () => {
@@ -2474,7 +2495,11 @@ const trackedView = (ids) => Object.fromEntries(HABITS.map((id) => [id, ids.incl
  */
 async function runTrackedCommands(commands, s) {
     const switches = [];
+    const session = { A: 0, B: 0 };
     for (const c of commands) {
+        await checkOwnSwitches(switches, session);
+        if (c.type === 'signOutAndIn')
+            session[c.device] = clock;
         if (applyFault(c) || (await applyAccount(c)))
             continue;
         const phone = phones[c.device];
@@ -2507,10 +2532,22 @@ async function runTrackedCommands(commands, s) {
             // it landed in too.
             expect(ids.includes(c.habit)).toBe(c.on);
             expect((await phone.tracked.getTrackedHabitIds()).includes(c.habit)).toBe(c.on);
-            switches.push({ habit: c.habit, on: c.on, at });
+            switches.push({ habit: c.habit, on: c.on, at, device: c.device });
         }
     }
+    await checkOwnSwitches(switches, session);
     return switches;
+}
+
+/** Read your writes, as for check-offs: the phone that made the newest switch of a habit shows it. */
+async function checkOwnSwitches(switches, session) {
+    const latest = new Map(switches.map((w) => [w.habit, w]));
+    for (const w of latest.values()) {
+        if (w.at <= session[w.device])
+            continue;
+        const on = (await phones[w.device].tracked.getTrackedHabitIds()).includes(w.habit);
+        expect({ phone: w.device, habit: w.habit, on }).toEqual({ phone: w.device, habit: w.habit, on: w.on });
+    }
 }
 
 describe('two phones, one account: tracked habits', () => {
