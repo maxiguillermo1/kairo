@@ -45,7 +45,7 @@ npm run measure:launch -- --runs 5
 
 Twenty to forty minutes. Results land in `/tmp/kairo-release/.tmp-release-measure/`. Send back the five times and the results file there, then remove the copy with `cd ~/Developer/kairo && git worktree remove --force /tmp/kairo-release`.
 
-This gives the trend. The gate asks for one second on the oldest supported iPhone, and the harness drives only the Simulator, so the gate's own number needs a way to time a launch on a phone. None exists yet.
+This gives the trend. The gate asks for one second on the oldest supported iPhone, and the harness drives only the Simulator, so the gate's own number needs a way to time a launch on a phone. None exists yet. A first try, untested here: with a build installed on a connected iPhone, `xcrun xctrace record --template 'App Launch' --device <UDID> --launch -- <app>` records a launch into a trace Instruments opens (the `xctrace` manual's `record` options). It shows the launch, not the moment Today is usable, which Kairo marks nowhere a trace can see yet.
 
 ## 5. Checks with the iPhone (gates 1 and 5)
 
