@@ -165,6 +165,18 @@ function createPhones({ notesOn = true } = {}) {
     return { A: createDevice('A', { notesOn }), B: createDevice('B', { notesOn }) };
 }
 
+/**
+ * A third phone that signs in once the two have settled, as a new or restored phone would, so it holds
+ * what the cloud holds. The two phones can agree while the cloud keeps an older change, which only a
+ * new phone shows (gate 1: a user restores completely on a new phone).
+ */
+async function newPhone() {
+    phones.C = createDevice('C', { notesOn: true, signedIn: false });
+    await phones.C.signIn();
+    await settle();
+    return phones.C;
+}
+
 async function sync(device) {
     tick();
     await device.engine.runSyncCycle(SESSION);
@@ -2374,6 +2386,7 @@ describe('two phones, one account: goals', () => {
                 expect(await phoneGoalStates(phones.B)).toEqual(expected);
                 expect(await phones.A.outbox.peekOutbox()).toEqual([]);
                 expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+                expect(await phoneGoalStates(await newPhone())).toEqual(expected);
             }
             finally {
                 teardown(phones);
@@ -2585,9 +2598,10 @@ describe('two phones, one account: reminders', () => {
                 expect(await reminderView(phones.B)).toEqual(expected);
                 expect(await phones.A.outbox.peekOutbox()).toEqual([]);
                 expect(await phones.B.outbox.peekOutbox()).toEqual([]);
+                expect(await reminderView(await newPhone())).toEqual(expected);
                 // Row 81: the reminders a day's last reorder arranged keep the order it gave them.
                 for (const { date, ids } of lastReorders(events)) {
-                    for (const phone of [phones.A, phones.B]) {
+                    for (const phone of [phones.A, phones.B, phones.C]) {
                         const order = (await phone.reminders.getTasksForDate(date)).map((i) => i.id).filter((id) => ids.includes(id));
                         expect({ phone: phone.name, date, order }).toEqual({ phone: phone.name, date, order: ids.filter((id) => order.includes(id)) });
                     }
