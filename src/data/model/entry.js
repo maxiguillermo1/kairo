@@ -36,6 +36,19 @@ export function noteTimeOf(entry) {
         return at;
     return entry.note ? entry.updatedAt : 0;
 }
+/**
+ * When the entry's grade last changed (audit row 71). The grade keeps its own time, as the note does,
+ * so a save that changes only the note can't make the phone's older grade the newer one. `updatedAt`
+ * stays the day's time: its newest change of either part. An entry without a valid `moodAt` (written
+ * before grades had their own time, or uploaded by a build from before) counts its grade as written
+ * at the entry's time. A grade is always written at some time, so 0 is no time.
+ */
+export function moodTimeOf(entry) {
+    const at = entry.moodAt;
+    if (Number.isFinite(at) && at > 0 && at <= entry.updatedAt)
+        return at;
+    return entry.updatedAt;
+}
 export function isValidMoodEntry(v) {
     const e = v;
     return (!!e &&
@@ -67,7 +80,7 @@ export function validateEntriesRecord(raw) {
         const e = v;
         if (e.date !== k)
             continue;
-        out[k] = { ...e, noteAt: noteTimeOf(e) };
+        out[k] = { ...e, noteAt: noteTimeOf(e), moodAt: moodTimeOf(e) };
     }
     return out;
 }

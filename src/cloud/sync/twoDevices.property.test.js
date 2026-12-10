@@ -296,6 +296,37 @@ describe('two phones, one account', () => {
             .toEqual({ A: { [day]: { mood: 'A', note: 'later' } }, B: { [day]: { mood: 'A', note: 'later' } } });
     });
 
+    // Rows 43 and 71: whether a day exists keeps its own newer value in the cloud. With a note on the
+    // later save, the phone that holds it uploads it again (decision 20) and hides a cloud that took the
+    // older delete; with none, only the cloud's rule keeps the day.
+    it('a delete that uploads after the other phone synced a later save without a note leaves the day, in the cloud too', async () => {
+        phones = createPhones();
+        const day = '2026-03-01';
+        await save(phones.A, day, 'B', '');
+        await syncUntilQuiet(phones);
+        tick();
+        await phones.A.mood.deleteEntry(day);
+        await settle();
+        await save(phones.B, day, 'A', '');
+        let releaseA;
+        const bSynced = new Promise((resolve) => (releaseA = resolve));
+        mockCloud.setRequestGate(async (r) => {
+            if (r.from === 'A' && r.op === 'upsert' && r.table === 'mood_entries')
+                await bSynced;
+        });
+        tick();
+        const aSyncing = phones.A.engine.runSyncCycle(SESSION);
+        await settle();
+        await sync(phones.B);
+        releaseA();
+        await aSyncing;
+        mockCloud.setRequestGate(null);
+        await syncUntilQuiet(phones);
+        const later = { [day]: { mood: 'A', note: '' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: later, B: later, cloud: later });
+    });
+
     it('row 43: an upload that lands after the other phone synced a later change of the same day leaves both with the later one', async () => {
         phones = createPhones();
         await save(phones.A, '2026-03-01', 'C', 'long day');
@@ -729,6 +760,63 @@ describe('two phones, one account: journal notes', () => {
             .toEqual({ A: latest, B: latest, cloud: [`${day} from B`] });
     });
 
+    // Row 71: a save that changed only the note sent the grade the phone held with the save's time. B
+    // never got A's newer grade, so B's note made B's older grade win, on both phones and in the cloud.
+    // The grade now keeps its own time, as the note does.
+    it("row 71: a note saved on a phone that never got the other phone's newer grade keeps that grade", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        await save(phones.A, day, 'D', 'first');
+        await sync(phones.A);
+        // B has not pulled A's new grade. Its editor opens on B and "first", and the person changes the note.
+        await save(phones.B, day, 'B', 'from B');
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'D', note: 'from B' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: latest, B: latest, cloud: latest });
+    });
+
+    // Row 71: A changes the grade, then deletes the day, before either reaches the cloud. B missed both
+    // and writes a note. The note is the newest change, so the day comes back, with the newest grade
+    // either phone chose for it: the delete carries the grade it removed.
+    it('row 71: a note written after the other phone deleted the day brings it back with the newest grade', async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        await save(phones.A, day, 'D', 'first');
+        tick();
+        await phones.A.mood.deleteEntry(day);
+        await settle();
+        await sync(phones.A);
+        await save(phones.B, day, 'B', 'from B');
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'D', note: 'from B' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: latest, B: latest, cloud: latest });
+    });
+
+    // Row 71: the other order. B's note lands first, then A's delete, still queued with the grade it
+    // removed. The note is the newest change, so the day stays, and A's grade is still the newest one.
+    it("row 71: a delete queued before the other phone's note uploaded keeps its grade for the day", async () => {
+        phones = twoPhones();
+        await switchNotes(phones.A, true);
+        await save(phones.A, day, 'B', 'first');
+        await syncUntilQuiet(phones);
+        await save(phones.A, day, 'D', 'first');
+        tick();
+        await phones.A.mood.deleteEntry(day);
+        await settle();
+        await save(phones.B, day, 'B', 'from B');
+        await sync(phones.B);
+        await syncUntilQuiet(phones);
+        const latest = { [day]: { mood: 'D', note: 'from B' } };
+        expect({ A: await phoneView(phones.A), B: await phoneView(phones.B), cloud: cloudView() })
+            .toEqual({ A: latest, B: latest, cloud: latest });
+    });
+
     // Row 51, in the database: an older note that lands after a newer one leaves the newer one, even
     // once the phone holding the newer one has signed out and can't upload it again.
     it("an older note uploaded after the other phone's newer one leaves the newer one in the cloud", async () => {
@@ -880,6 +968,8 @@ const command = fc.oneof(
     fc.record({ type: fc.constant('syncBoth') }),
     fc.record({ type: fc.constant('saveUntouched'), device, date }),
     fc.record({ type: fc.constant('saveUntouchedWhileSyncing'), device, date }),
+    fc.record({ type: fc.constant('saveNoteOnly'), device, date, note }),
+    fc.record({ type: fc.constant('saveGradeOnly'), device, date, mood }),
 );
 
 /**
@@ -965,6 +1055,17 @@ async function runCommands(commands, s) {
             if (done.gradeChanged || done.noteChanged)
                 writes.push({ ...c, ...done });
         }
+        else if (c.type === 'saveNoteOnly' || c.type === 'saveGradeOnly') {
+            // Row 71: the person changes one part of a day the phone shows and leaves the other as the
+            // editor opened it. Most journaling is a note added to a day already graded.
+            const opened = await editorOpens(phone, c.date);
+            if (opened.mood) {
+                const change = c.type === 'saveNoteOnly' ? { mood: opened.mood, note: c.note } : { mood: c.mood, note: opened.note };
+                const done = await save(phone, c.date, change.mood, change.note);
+                if (done.gradeChanged || done.noteChanged)
+                    writes.push({ type: 'save', device: c.device, date: c.date, note: change.note, ...done });
+            }
+        }
         else if (c.type === 'saveUntouched' || c.type === 'saveUntouchedWhileSyncing') {
             // Row 64: the editor opens on what this phone holds, and Save is tapped with nothing changed.
             // That changes nothing, so it is no write, and every day must still end as its changes left it.
@@ -1011,16 +1112,24 @@ async function runCommands(commands, s) {
 }
 
 /**
- * Each day as its writes left it (decision 20): the grade of its last save, and the note of its last
- * save that changed the note; a delete removes both. Writes come in time order.
+ * Each day as its writes left it (decision 20, row 71): the grade of its last save that changed the
+ * grade, and the note of its last save that changed the note. A delete removes the day and clears its
+ * note as of the delete. A later save brings the day back, with the newest grade any save chose. Writes
+ * come in time order.
  */
 function lastChanges(writes) {
-    const view = {};
+    const days = {};
     for (const w of writes) {
+        const day = days[w.date] ?? { live: false, mood: null, note: '' };
         if (w.type === 'delete')
-            delete view[w.date];
+            days[w.date] = { ...day, live: false, note: '' };
         else
-            view[w.date] = { mood: w.mood, note: w.noteChanged ? w.note : (view[w.date]?.note ?? '') };
+            days[w.date] = { live: true, mood: w.gradeChanged ? w.mood : day.mood, note: w.noteChanged ? w.note : day.note };
+    }
+    const view = {};
+    for (const [date, day] of Object.entries(days)) {
+        if (day.live)
+            view[date] = { mood: day.mood, note: day.note };
     }
     return view;
 }
@@ -1080,6 +1189,8 @@ describe('two phones, one account: properties', () => {
             fc.record({ type: fc.constant('switchNotes'), device, on: fc.boolean() }),
             fc.record({ type: fc.constant('saveUntouched'), device, date }),
             fc.record({ type: fc.constant('saveUntouchedWhileSyncing'), device, date }),
+            fc.record({ type: fc.constant('saveNoteOnly'), device, date, note }),
+            fc.record({ type: fc.constant('saveGradeOnly'), device, date, mood }),
         );
         await fc.assert(fc.asyncProperty(fc.array(notesCommand, { maxLength: 14 }), fc.constantFrom('A', 'B'), fc.scheduler(), async (commands, last, s) => {
             clock = START;

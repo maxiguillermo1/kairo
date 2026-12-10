@@ -138,6 +138,20 @@ describe('pushOutboxToCloud', () => {
         expect(mockUpsert).toHaveBeenCalled();
         expect(mockDelete).not.toHaveBeenCalled();
     });
+    // Row 71: a day uploads its grade's own time, and a delete uploads the grade it removed with that
+    // grade's time, so the database keeps it for a later change that brings the day back.
+    it("a saved day uploads its grade's own time, and a delete the grade it removed", async () => {
+        await enqueueSyncOperationsBatch([
+            { kind: 'mood_upsert', entry: { date: '2026-05-01', mood: 'A', note: '', createdAt: 1, updatedAt: 9, noteAt: 0, moodAt: 4 } },
+            { kind: 'mood_delete', date: '2026-05-02', deletedAt: 8, grade: { mood: 'C', createdAt: 2, moodAt: 6 } },
+            { kind: 'mood_delete', date: '2026-05-03', deletedAt: 7 },
+        ]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        const sent = Object.fromEntries(mockUpsert.mock.calls.flatMap(([rows]) => rows).map((row) => [row.date, row]));
+        expect(sent['2026-05-01']).toMatchObject({ mood: 'A', mood_at_ms: 4, updated_at_ms: 9, deleted_at: null });
+        expect(sent['2026-05-02']).toMatchObject({ mood: 'C', mood_at_ms: 6, created_at_ms: 2, updated_at_ms: 8, deleted_at: new Date(8).toISOString() });
+        expect(sent['2026-05-03']).toMatchObject({ mood_at_ms: 0, updated_at_ms: 7, deleted_at: new Date(7).toISOString() });
+    });
     // Decision 20: a note uploads with its own time while note sync is on. While it is off, note text
     // stays on the phone, but an empty note, which has none, still goes.
     describe('journal notes', () => {

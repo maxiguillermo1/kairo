@@ -3,8 +3,8 @@
  * (docs/DECISIONS.md § 20), and a queued op is decided against the cloud's parts.
  */
 import { mergeMoodEntries, notesNewerThanCloud, supersededPendingDates } from './moodMerge';
-function entry(date, mood, updatedAt, note = '', noteAt = 0) {
-    return { date, mood, note, createdAt: 1, updatedAt, noteAt };
+function entry(date, mood, updatedAt, note = '', noteAt = 0, moodAt = updatedAt) {
+    return { date, mood, note, createdAt: 1, updatedAt, noteAt, moodAt };
 }
 describe('mergeMoodEntries', () => {
     it('keeps local-only dates for outbox push', () => {
@@ -121,6 +121,49 @@ describe('mergeMoodEntries, each part on its own time', () => {
         const pending = { [day]: 500 };
         expect(mergeMoodEntries(local, cloud, { pending })[day]).toEqual(entry(day, 'C', 900, 'mine', 500));
         expect(supersededPendingDates(pending, { [day]: 500 }, cloud, {})).toEqual([]);
+    });
+});
+
+// Row 71: the grade keeps its own time too, and a tombstone keeps the grade it removed.
+describe('mergeMoodEntries, the grade on its own time', () => {
+    const day = '2026-06-04';
+    it("takes the cloud's newer grade under the phone's newer note, queued or not", () => {
+        // B changed only the note at 700, holding a grade from 300. A changed the grade at 500.
+        const local = { [day]: entry(day, 'B', 700, 'from B', 700, 300) };
+        const cloud = { [day]: entry(day, 'D', 500, 'first', 200, 500) };
+        const latest = entry(day, 'D', 700, 'from B', 700, 500);
+        expect(mergeMoodEntries(local, cloud)[day]).toEqual(latest);
+        expect(mergeMoodEntries(local, cloud, { pending: { [day]: 700 }, pendingNotes: { [day]: 700 } })[day]).toEqual(latest);
+    });
+    it("keeps the phone's newer grade under the cloud's newer day", () => {
+        const local = { [day]: entry(day, 'A', 500, '', 0, 500) };
+        const cloud = { [day]: entry(day, 'C', 900, 'later', 900, 200) };
+        expect(mergeMoodEntries(local, cloud)[day]).toEqual(entry(day, 'A', 900, 'later', 900, 500));
+    });
+    it('a note written after a delete brings the day back, with the grade the tombstone keeps when it is newer', () => {
+        const local = { [day]: entry(day, 'B', 700, 'from B', 700, 100) };
+        const cloudDeletes = { [day]: 600 };
+        const options = { pending: { [day]: 700 }, pendingNotes: { [day]: 700 }, cloudDeletes };
+        expect(mergeMoodEntries(local, {}, { ...options, cloudDeletedGrades: { [day]: { mood: 'D', createdAt: 1, at: 400 } } })[day])
+            .toEqual(entry(day, 'D', 700, 'from B', 700, 400));
+        expect(mergeMoodEntries(local, {}, options)[day]).toEqual(entry(day, 'B', 700, 'from B', 700, 100));
+    });
+    it('a delete queued here keeps the grade it removed against a later note from the cloud, and still uploads', () => {
+        const cloud = { [day]: entry(day, 'B', 700, 'from B', 700, 100) };
+        const pending = { [day]: 600 };
+        const pendingGrades = { [day]: { mood: 'D', createdAt: 1, at: 400 } };
+        expect(mergeMoodEntries({}, cloud, { pending, pendingNotes: pending, pendingGrades })[day]).toEqual(entry(day, 'D', 700, 'from B', 700, 400));
+        expect(supersededPendingDates(pending, pending, cloud, {}, { pendingGrades })).toEqual([]);
+    });
+    it('a queued op whose grade is newer than the cloud\'s is not superseded by a newer day and note', () => {
+        const pending = { [day]: 500 };
+        const cloud = { [day]: entry(day, 'B', 900, 'later', 900, 300) };
+        expect(supersededPendingDates(pending, { [day]: 0 }, cloud, {}, { pendingGrades: { [day]: { mood: 'A', createdAt: 1, at: 500 } } })).toEqual([]);
+        expect(supersededPendingDates(pending, { [day]: 0 }, cloud, {}, { pendingGrades: { [day]: { mood: 'A', createdAt: 1, at: 300 } } })).toEqual([day]);
+    });
+    it('a tombstone keeps the grade it removed when nothing newer is left', () => {
+        const local = { [day]: entry(day, 'A', 500, 'x', 500, 500) };
+        expect(mergeMoodEntries(local, {}, { cloudDeletes: { [day]: 900 }, cloudDeletedGrades: { [day]: { mood: 'A', createdAt: 1, at: 500 } } })[day]).toBeUndefined();
     });
 });
 

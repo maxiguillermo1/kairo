@@ -6,8 +6,9 @@
  * - A select returns only the columns it names. An upsert merges into the row it conflicts with.
  * - An upsert older than the row it conflicts with in `KEEP_NEWER_TABLES` leaves that row alone, as
  *   the database's keep-newer trigger does (audit rows 43 to 46, `supabase/migrations/`). A mood row
- *   keeps the newer of each part instead: the grade by `updated_at_ms`, the note by `note_at_ms`
- *   (decision 20). A column an upsert leaves out keeps its value, or gets its default on insert.
+ *   keeps the newer of each part instead: whether the day exists by `updated_at_ms`, the grade by
+ *   `mood_at_ms` (row 71), the note by `note_at_ms` (decision 20). A column an upsert leaves out keeps
+ *   its value, or gets its default on insert.
  *   `rpc('remove_journal_notes')` clears every note in the table, as the database function does for
  *   its caller's rows (a fake holds one account's rows; row-level security is checked against Postgres).
  * - Each write is one transaction. It takes the next transaction id when its request starts, and
@@ -20,22 +21,27 @@
  */
 export const SUPABASE_DEFAULT_MAX_ROWS = 1000;
 /** Column defaults a new row gets when a write leaves the column out, as the schema declares them. */
-const COLUMN_DEFAULTS = { mood_entries: { note: '', note_at_ms: 0 } };
-const MOOD_GRADE = ['mood', 'created_at_ms', 'updated_at_ms', 'deleted_at'];
+const COLUMN_DEFAULTS = { mood_entries: { note: '', note_at_ms: 0, mood_at_ms: 0 } };
+const MOOD_DAY = ['updated_at_ms', 'deleted_at'];
+const MOOD_GRADE = ['mood', 'created_at_ms', 'mood_at_ms'];
 const MOOD_NOTE = ['note', 'note_at_ms'];
 /**
- * `keep_newer_mood_parts()` (`supabase/migrations/20261207070000_mood_note_time.sql`): each part keeps
+ * `keep_newer_mood_parts()` (`supabase/migrations/20261210010000_mood_grade_time.sql`): each part keeps
  * its newer value, equal times keep the incoming one, and a write that changes nothing is skipped.
  */
 function mergeMoodRow(stored, incoming) {
     const next = { ...stored, ...incoming };
+    const keepStored = (columns) => {
+        for (const column of columns)
+            next[column] = stored[column];
+    };
     if (next.updated_at_ms < stored.updated_at_ms)
-        for (const column of MOOD_GRADE)
-            next[column] = stored[column];
+        keepStored(MOOD_DAY);
+    if (next.mood_at_ms < stored.mood_at_ms)
+        keepStored(MOOD_GRADE);
     if (next.note_at_ms < stored.note_at_ms)
-        for (const column of MOOD_NOTE)
-            next[column] = stored[column];
-    return [...MOOD_GRADE, ...MOOD_NOTE].every((column) => next[column] === stored[column]) ? null : next;
+        keepStored(MOOD_NOTE);
+    return [...MOOD_DAY, ...MOOD_GRADE, ...MOOD_NOTE].every((column) => next[column] === stored[column]) ? null : next;
 }
 /** Tables whose database trigger keeps the stored row when an upsert carries an older `updated_at_ms`. Mood rows keep each part instead (`mergeMoodRow`). */
 export const KEEP_NEWER_TABLES = new Set(['habit_selections', 'goals', 'goal_progress', 'reminder_items', 'setting_items']);

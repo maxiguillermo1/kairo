@@ -102,8 +102,9 @@ export function notifyMoodEntriesUpserted(entries) {
     if (entries.length > 0)
         queueWhenLinked(() => enqueueSyncOperationsBatch(entries.map((entry) => ({ kind: 'mood_upsert', entry }))));
 }
-export function notifyMoodEntryDeleted(date) {
-    enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: Date.now() });
+/** `grade`: the grade the delete removed, `{ mood, createdAt, moodAt }` (row 71). */
+export function notifyMoodEntryDeleted(date, grade) {
+    enqueueWhenLinked({ kind: 'mood_delete', date, deletedAt: Date.now(), ...(grade ? { grade } : {}) });
 }
 /** Each change sets or clears one check-off: `{ date, habitId, checked, at }` (SYNC_DESIGN.md §10). */
 export function notifyHabitChanges(changes) {

@@ -4,7 +4,7 @@
  */
 import { logger } from '../../lib/security/logger';
 import { getSupabaseClient } from '../supabase/client';
-import { noteTimeOf } from '../../data/model/entry';
+import { moodTimeOf, noteTimeOf } from '../../data/model/entry';
 import { moodDeleteTime, peekOutbox, removeFromOutbox } from './syncOutbox';
 import { journalNotesSyncEnabled } from './notePolicy';
 function check({ error }) {
@@ -49,7 +49,7 @@ async function upsertOps(table, onConflict, ops, rowsOf) {
 }
 /**
  * A day's grade and note each carry their own time, and the database keeps the newer of each
- * (decision 20). Note text leaves the phone only while Sync journal notes is on (D1): otherwise the
+ * (decision 20, row 71). Note text leaves the phone only while Sync journal notes is on (D1): otherwise the
  * row has no note columns, so the cloud's note stays as it is. An empty note has no text, so it goes
  * either way: a note cleared while sync was off, or by a delete this save replaced, must still win
  * over an older note on the other phone.
@@ -57,15 +57,17 @@ async function upsertOps(table, onConflict, ops, rowsOf) {
 function moodRow(userId, op, notesOn) {
     if (op.kind === 'mood_delete') {
         // The tombstone carries the time of the delete, so other devices order it against edits.
-        // It clears the note as of the delete too, which uploads no text.
+        // It clears the note as of the delete too, which uploads no text. It keeps the grade it
+        // removed, with that grade's own time (row 71); a delete queued without one writes no grade.
         const deletedAt = moodDeleteTime(op) || Date.now();
         return {
             user_id: userId,
             date: op.date,
-            mood: 'F',
+            mood: op.grade?.mood ?? 'F',
+            mood_at_ms: op.grade?.moodAt ?? 0,
             note: '',
             note_at_ms: deletedAt,
-            created_at_ms: deletedAt,
+            created_at_ms: op.grade?.createdAt ?? deletedAt,
             updated_at_ms: deletedAt,
             deleted_at: new Date(deletedAt).toISOString(),
         };
@@ -74,6 +76,7 @@ function moodRow(userId, op, notesOn) {
         user_id: userId,
         date: op.entry.date,
         mood: op.entry.mood,
+        mood_at_ms: moodTimeOf(op.entry),
         created_at_ms: op.entry.createdAt,
         updated_at_ms: op.entry.updatedAt,
         deleted_at: null,

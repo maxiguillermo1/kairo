@@ -76,6 +76,7 @@ describe('sqliteWriteLock', () => {
                 createdAt: 1,
                 updatedAt: 1,
                 noteAt: 0,
+                moodAt: 1,
             },
         });
     });

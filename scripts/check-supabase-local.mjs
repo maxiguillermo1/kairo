@@ -117,7 +117,7 @@ async function main() {
 
     console.log('\nRow 43: the cloud keeps the newer change of a day');
     const day = { user_id: a.id, date: '2031-02-01', note: '', created_at_ms: 1, deleted_at: null };
-    const upload = (mood, at) => a.client.from('mood_entries').upsert({ ...day, mood, updated_at_ms: at }, { onConflict: 'user_id,date' });
+    const upload = (mood, at) => a.client.from('mood_entries').upsert({ ...day, mood, mood_at_ms: at, updated_at_ms: at }, { onConflict: 'user_id,date' });
     const stored = async () => (await a.client.from('mood_entries').select('mood').eq('user_id', a.id).eq('date', day.date).maybeSingle()).data?.mood;
     await upload('A', 2000);
     const older = await upload('C', 1000);
@@ -216,27 +216,59 @@ async function main() {
       const state = await noteState();
       check(!result.error && state === expected, message, result.error?.message ?? state);
     };
-    await noteUpload({ mood: 'B', updated_at_ms: 2000, note: 'from A', note_at_ms: 2000 });
-    await expectNote(await noteUpload({ mood: 'C', updated_at_ms: 3000 }), 'C "from A" @2000', 'an upload without the note columns changes the grade and leaves the note (row 52)');
-    await expectNote(await noteUpload({ mood: 'D', updated_at_ms: 4000, note: 'older', note_at_ms: 1000 }), 'D "from A" @2000', 'a newer grade carries no older note over a newer one (row 51)');
-    await expectNote(await noteUpload({ mood: 'A', updated_at_ms: 2500, note: 'newer', note_at_ms: 2500 }), 'D "newer" @2500', 'a newer note applies under a newer grade');
+    await noteUpload({ mood: 'B', mood_at_ms: 2000, updated_at_ms: 2000, note: 'from A', note_at_ms: 2000 });
+    await expectNote(await noteUpload({ mood: 'C', mood_at_ms: 3000, updated_at_ms: 3000 }), 'C "from A" @2000', 'an upload without the note columns changes the grade and leaves the note (row 52)');
+    await expectNote(await noteUpload({ mood: 'D', mood_at_ms: 4000, updated_at_ms: 4000, note: 'older', note_at_ms: 1000 }), 'D "from A" @2000', 'a newer grade carries no older note over a newer one (row 51)');
+    await expectNote(await noteUpload({ mood: 'A', mood_at_ms: 2500, updated_at_ms: 2500, note: 'newer', note_at_ms: 2500 }), 'D "newer" @2500', 'a newer note applies under a newer grade');
     const beforeSame = await readSyncWatermark(a.client);
-    const same = await noteUpload({ mood: 'D', updated_at_ms: 4000, note: 'newer', note_at_ms: 2500 });
+    const same = await noteUpload({ mood: 'D', mood_at_ms: 4000, updated_at_ms: 4000, note: 'newer', note_at_ms: 2500 });
     const rereads = await selectAllRows(a.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries, since: beforeSame });
     check(!same.error && rereads.length === 0, 'an upload that changes nothing is skipped, so no pull reads the row again', same.error?.message ?? `${rereads.length} rows`);
     const deletedDay = '2031-04-03';
     await a.client.from('mood_entries').upsert({ ...noteDay, date: deletedDay, mood: 'F', note: '', note_at_ms: 6000, updated_at_ms: 6000, deleted_at: new Date(6000).toISOString() }, { onConflict: 'user_id,date' });
-    const zombie = await a.client.from('mood_entries').upsert({ ...noteDay, date: deletedDay, mood: 'B', note: 'from before', note_at_ms: 5000, updated_at_ms: 5000 }, { onConflict: 'user_id,date' });
-    check(!zombie.error && (await noteState(deletedDay)) === 'F "" @6000 deleted', 'an older note does not come back onto a day deleted later', zombie.error?.message ?? await noteState(deletedDay));
-    await b.client.from('mood_entries').upsert({ user_id: b.id, date: '2031-04-02', mood: 'B', note: 'b words', note_at_ms: 10, created_at_ms: 1, updated_at_ms: 10, deleted_at: null }, { onConflict: 'user_id,date' });
+    const zombie = await a.client.from('mood_entries').upsert({ ...noteDay, date: deletedDay, mood: 'B', mood_at_ms: 5000, note: 'from before', note_at_ms: 5000, updated_at_ms: 5000 }, { onConflict: 'user_id,date' });
+    // Row 71: the tombstone keeps the newest grade, for a later change that brings the day back.
+    check(!zombie.error && (await noteState(deletedDay)) === 'B "" @6000 deleted', 'an older note does not come back onto a day deleted later', zombie.error?.message ?? await noteState(deletedDay));
+    await b.client.from('mood_entries').upsert({ user_id: b.id, date: '2031-04-02', mood: 'B', mood_at_ms: 10, note: 'b words', note_at_ms: 10, created_at_ms: 1, updated_at_ms: 10, deleted_at: null }, { onConflict: 'user_id,date' });
     const removal = await a.client.rpc('remove_journal_notes');
     const aNotes = (await selectAllRows(a.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries })).filter((row) => row.note !== '');
     check(!removal.error && aNotes.length === 0 && (await noteState()) === 'D "" @0', "removing notes empties every one of the caller's notes and keeps the grades", removal.error?.message ?? `${aNotes.length} notes left, ${await noteState()}`);
     const bNote = (await b.client.from('mood_entries').select('note').eq('user_id', b.id).eq('date', '2031-04-02').maybeSingle()).data?.note;
     check(bNote === 'b words', "removing notes leaves another user's notes", bNote);
-    await expectNote(await noteUpload({ mood: 'D', updated_at_ms: 4000, note: 'newer', note_at_ms: 2500 }), 'D "newer" @2500', 'turning note sync on again brings back a note a phone still holds');
+    await expectNote(await noteUpload({ mood: 'D', mood_at_ms: 4000, updated_at_ms: 4000, note: 'newer', note_at_ms: 2500 }), 'D "newer" @2500', 'turning note sync on again brings back a note a phone still holds');
     const anonRemoval = await anon.rpc('remove_journal_notes');
     check(Boolean(anonRemoval.error), 'a signed-out client cannot remove notes');
+
+    console.log("\nRow 71: a day's grade keeps its own time too");
+    const gradeDay = { user_id: a.id, date: '2031-05-01', created_at_ms: 1, deleted_at: null };
+    const gradeUpload = (fields) => a.client.from('mood_entries').upsert({ ...gradeDay, ...fields }, { onConflict: 'user_id,date' });
+    const gradeState = async (date) => {
+      const row = (await a.client.from('mood_entries').select('mood,mood_at_ms,note,updated_at_ms,deleted_at').eq('user_id', a.id).eq('date', date).maybeSingle()).data;
+      return row && `${row.mood}@${Number(row.mood_at_ms)} "${row.note}" day@${Number(row.updated_at_ms)}${row.deleted_at ? ' deleted' : ''}`;
+    };
+    const expectGrade = async (result, date, expected, message) => {
+      const state = await gradeState(date);
+      check(!result.error && state === expected, message, result.error?.message ?? state);
+    };
+    const tombstone = (at, grade) => ({ ...grade, note: '', note_at_ms: at, updated_at_ms: at, deleted_at: new Date(at).toISOString() });
+    await gradeUpload({ mood: 'B', mood_at_ms: 1000, note: 'first', note_at_ms: 1000, updated_at_ms: 1000 });
+    await gradeUpload({ mood: 'D', mood_at_ms: 2000, note: 'first', note_at_ms: 1000, updated_at_ms: 2000 });
+    await expectGrade(await gradeUpload({ mood: 'B', mood_at_ms: 1000, note: 'from B', note_at_ms: 3000, updated_at_ms: 3000 }), gradeDay.date,
+      'D@2000 "from B" day@3000', "a note saved on a phone that never got the newer grade keeps that grade");
+    const beforeOlder = await readSyncWatermark(a.client);
+    const olderEverywhere = await gradeUpload({ mood: 'B', mood_at_ms: 1000, note: 'first', note_at_ms: 1000, updated_at_ms: 1000 });
+    const olderRereads = (await selectAllRows(a.client, 'mood_entries', { userId: a.id, ...MULTI_ROW_TABLES.mood_entries, since: beforeOlder })).filter((row) => row.date === gradeDay.date);
+    check(!olderEverywhere.error && olderRereads.length === 0 && (await gradeState(gradeDay.date)) === 'D@2000 "from B" day@3000', 'an upload older in every part changes nothing and is skipped', olderEverywhere.error?.message ?? `${olderRereads.length} rows`);
+    const revived = '2031-05-02';
+    await gradeUpload({ date: revived, mood: 'B', mood_at_ms: 1000, note: 'first', note_at_ms: 1000, updated_at_ms: 1000 });
+    await expectGrade(await gradeUpload({ date: revived, ...tombstone(2500, { mood: 'D', mood_at_ms: 2000, created_at_ms: 1 }) }), revived,
+      'D@2000 "" day@2500 deleted', 'a delete keeps the grade it removed and clears the note');
+    await expectGrade(await gradeUpload({ date: revived, mood: 'B', mood_at_ms: 1000, note: 'from B', note_at_ms: 3000, updated_at_ms: 3000 }), revived,
+      'D@2000 "from B" day@3000', 'a note written after the delete brings the day back, with the grade the delete kept');
+    const kept = '2031-05-03';
+    await gradeUpload({ date: kept, mood: 'B', mood_at_ms: 1000, note: 'from B', note_at_ms: 3000, updated_at_ms: 3000 });
+    await expectGrade(await gradeUpload({ date: kept, ...tombstone(2500, { mood: 'F', mood_at_ms: 0, created_at_ms: 2500 }) }), kept,
+      'B@1000 "from B" day@3000', "a delete older than the day's newest change leaves the day, and a delete with no grade takes none");
   } finally {
     for (const user of users) await admin.auth.admin.deleteUser(user.id);
   }

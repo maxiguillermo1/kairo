@@ -3,7 +3,7 @@
  * @module cloud/sync/cloudPull
  */
 import { isHabitId } from '../../lib/constants/habitsCatalog';
-import { isValidISODateKey, noteTimeOf } from '../../data/model/entry';
+import { isValidISODateKey, moodTimeOf, noteTimeOf, VALID_MOOD_SET } from '../../data/model/entry';
 import { getSupabaseClient } from '../supabase/client';
 import { mergeMoodEntries, notesNewerThanCloud, supersededPendingDates } from './moodMerge';
 import { mergeHabitSelections, parseHabitRows, queuedHabitChanges, supersededHabitChanges } from './habitMerge';
@@ -15,15 +15,22 @@ import { journalNotesSyncEnabled } from './notePolicy';
 import { readSyncWatermark, selectAllRows, selectUserRow } from './cloudRead';
 import { loadSyncCursors, saveSyncCursors } from './syncCursors';
 import { MULTI_ROW_TABLES, SINGLE_ROW_TABLES } from './cloudTables';
-/** Live rows by date, plus cloud tombstones (date → updated_at_ms). */
+/**
+ * Live rows by date, cloud tombstones (date → updated_at_ms), and the grade each tombstone keeps
+ * (row 71): the newest grade the day had, with its own time, or none (`mood_at_ms` 0).
+ */
 function parseCloudMoods(rows) {
     const cloudMoods = {};
     const cloudDeletes = {};
+    const cloudDeletedGrades = {};
     for (const row of rows ?? []) {
         if (!isValidISODateKey(row.date))
             continue;
         if (row.deleted_at) {
             cloudDeletes[row.date] = Number(row.updated_at_ms) || 0;
+            const at = Number(row.mood_at_ms);
+            if (at > 0 && VALID_MOOD_SET.has(row.mood))
+                cloudDeletedGrades[row.date] = { mood: row.mood, createdAt: Number(row.created_at_ms), at };
             continue;
         }
         cloudMoods[row.date] = {
@@ -33,32 +40,37 @@ function parseCloudMoods(rows) {
             createdAt: row.created_at_ms,
             updatedAt: row.updated_at_ms,
             noteAt: Number(row.note_at_ms),
+            moodAt: moodTimeOf({ updatedAt: row.updated_at_ms, moodAt: Number(row.mood_at_ms) }),
         };
     }
-    return { cloudMoods, cloudDeletes };
+    return { cloudMoods, cloudDeletes, cloudDeletedGrades };
+}
+/** The grade a queued op uploads, with its own time: a save's, or the one a delete removed (row 71). */
+function queuedGrade(op) {
+    if (op.kind === 'mood_upsert')
+        return { mood: op.entry.mood, createdAt: op.entry.createdAt, at: moodTimeOf(op.entry) };
+    return op.grade ? { mood: op.grade.mood, createdAt: op.grade.createdAt, at: op.grade.moodAt } : null;
 }
 /**
- * Mood dates with a queued op, when it happened, and when its note changed: the dirty set
- * (docs/engineering/SYNC_DESIGN.md §3). A queued delete is the tombstone for audit row 35, and it
- * clears the note as of the delete.
+ * Mood dates with a queued op, when it happened, when its note changed, and the grade it uploads:
+ * the dirty set (docs/engineering/SYNC_DESIGN.md §3). A queued delete is the tombstone for audit row
+ * 35, and it clears the note as of the delete.
  */
 function pendingMoodOps(ops) {
     const pending = {};
     const pendingNotes = {};
+    const pendingGrades = {};
     const opIds = {};
     for (const op of ops) {
-        if (op.kind === 'mood_upsert') {
-            pending[op.entry.date] = op.entry.updatedAt;
-            pendingNotes[op.entry.date] = noteTimeOf(op.entry);
-            opIds[op.entry.date] = op.id;
-        }
-        else if (op.kind === 'mood_delete') {
-            pending[op.date] = moodDeleteTime(op);
-            pendingNotes[op.date] = moodDeleteTime(op);
-            opIds[op.date] = op.id;
-        }
+        if (op.kind !== 'mood_upsert' && op.kind !== 'mood_delete')
+            continue;
+        const date = op.kind === 'mood_upsert' ? op.entry.date : op.date;
+        pending[date] = op.kind === 'mood_upsert' ? op.entry.updatedAt : moodDeleteTime(op);
+        pendingNotes[date] = op.kind === 'mood_upsert' ? noteTimeOf(op.entry) : moodDeleteTime(op);
+        pendingGrades[date] = queuedGrade(op);
+        opIds[date] = op.id;
     }
-    return { pending, pendingNotes, opIds };
+    return { pending, pendingNotes, pendingGrades, opIds };
 }
 /** True when this device has a queued change for the domain: pull leaves it alone (audit row 8). */
 async function hasQueuedOp(kind, date) {
@@ -97,21 +109,21 @@ export async function pullCloudDataToLocal(user, applier) {
     // Dirty set: everything queued on this device, read after the network round trip so writes made
     // during it count. Pull never overwrites a record with a queued change; for moods only a strictly
     // newer cloud part does, and an op that lost both parts is dropped.
-    const { cloudMoods, cloudDeletes } = parseCloudMoods(moodRows);
-    const { pending, pendingNotes, opIds } = pendingMoodOps(await peekOutbox());
+    const { cloudMoods, cloudDeletes, cloudDeletedGrades } = parseCloudMoods(moodRows);
+    const { pending, pendingNotes, pendingGrades, opIds } = pendingMoodOps(await peekOutbox());
     const notesSync = await journalNotesSyncEnabled();
     // Row 39: the local read, the merge and the write happen in one step under the entries write
     // lock, so a save made during the merge applies after it instead of being overwritten.
     let notesToUpload = [];
     await applier.mergeMoodEntries((localMoods) => {
-        const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, pendingNotes, cloudDeletes });
+        const merged = mergeMoodEntries(localMoods, cloudMoods, { pending, pendingNotes, pendingGrades, cloudDeletes, cloudDeletedGrades });
         // Decision 20: with note sync on, a note newer than the cloud's uploads again, for example
         // after a removal raced with the switch being turned back on.
         if (notesSync)
             notesToUpload = notesNewerThanCloud(merged, cloudMoods, cloudDeletes, pending).map((date) => merged[date]);
         return merged;
     });
-    const superseded = supersededPendingDates(pending, pendingNotes, cloudMoods, cloudDeletes);
+    const superseded = supersededPendingDates(pending, pendingNotes, cloudMoods, cloudDeletes, { pendingGrades, cloudDeletedGrades });
     if (superseded.length > 0)
         await removeFromOutbox(new Set(superseded.map((date) => opIds[date])));
     applier.queueMoodUploads(notesToUpload);

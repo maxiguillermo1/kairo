@@ -53,12 +53,24 @@ describe('sqlite mood entries persistence', () => {
         const { loadAllMoodEntriesFromSqlite, upsertMoodEntrySqlite } = require('./moodEntriesStore');
         const { readSqlUserVersion } = require('./migrations/runSqlMigrations');
         const db = await ensureKairoSqliteReady();
-        expect(await readSqlUserVersion(db)).toBe(5);
+        expect(await readSqlUserVersion(db)).toBe(6);
         await db.runAsync('INSERT OR REPLACE INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?)', '2026-03-01', 'B', 'old words', 1, 400);
         await db.runAsync('INSERT OR REPLACE INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?)', '2026-03-02', 'B', '', 1, 400);
         await upsertMoodEntrySqlite(db, { date: '2026-03-03', mood: 'C', note: 'kept', createdAt: 1, updatedAt: 900, noteAt: 300 });
         const loaded = await loadAllMoodEntriesFromSqlite(db);
         expect(Object.fromEntries(Object.entries(loaded).map(([date, e]) => [date, e.noteAt]))).toEqual({ '2026-03-01': 400, '2026-03-02': 0, '2026-03-03': 300 });
+    });
+    // Schema 6 (row 71): a day's grade keeps its own time. Rows written before it have none.
+    it("keeps a grade's own time, and reads a row from before schema 6 as its grade written at the row's time", async () => {
+        const { ensureLocalPersistenceReady } = require('../bootstrap');
+        await ensureLocalPersistenceReady();
+        const { ensureKairoSqliteReady } = require('./database');
+        const { loadAllMoodEntriesFromSqlite, upsertMoodEntrySqlite } = require('./moodEntriesStore');
+        const db = await ensureKairoSqliteReady();
+        await db.runAsync('INSERT OR REPLACE INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms, note_at_ms) VALUES (?, ?, ?, ?, ?, ?)', '2026-03-01', 'B', 'words', 1, 400, 400);
+        await upsertMoodEntrySqlite(db, { date: '2026-03-02', mood: 'C', note: 'later words', createdAt: 1, updatedAt: 900, noteAt: 900, moodAt: 300 });
+        const loaded = await loadAllMoodEntriesFromSqlite(db);
+        expect(Object.fromEntries(Object.entries(loaded).map(([date, e]) => [date, e.moodAt]))).toEqual({ '2026-03-01': 400, '2026-03-02': 300 });
     });
     it('upsert and delete single rows without rewriting full blob', async () => {
         const { ensureLocalPersistenceReady } = require('../bootstrap');

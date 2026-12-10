@@ -61,4 +61,9 @@ export const SQL_MIGRATIONS = [
     async ({ db }) => {
         await db.execAsync('ALTER TABLE mood_entries ADD COLUMN note_at_ms INTEGER');
     },
+    // A day's grade keeps its own time too (audit row 71). Rows from before have NULL, which
+    // `moodTimeOf` reads as the row's own time.
+    async ({ db }) => {
+        await db.execAsync('ALTER TABLE mood_entries ADD COLUMN mood_at_ms INTEGER');
+    },
 ];

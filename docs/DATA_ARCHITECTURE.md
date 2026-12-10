@@ -109,7 +109,7 @@ Invalid JSON or invalid shapes are handled by **quarantine + safe defaults** (se
 Mood/journal rows are normalized in **`kairo.db`** (`expo-sqlite`):
 
 - **Module rail**: `src/data/persistence/sqlite/` — connection singleton, `SQL_MIGRATIONS`, `CURRENT_SQL_SCHEMA_VERSION`.
-- **Table**: `mood_entries(date PRIMARY KEY, mood, note, created_at_ms, updated_at_ms, note_at_ms)` + indexes on `updated_at_ms` and year-month prefix. `note_at_ms` (schema 5) is when the note's text last changed (`docs/DECISIONS.md` § 20).
+- **Table**: `mood_entries(date PRIMARY KEY, mood, note, created_at_ms, updated_at_ms, note_at_ms, mood_at_ms)` + indexes on `updated_at_ms` and year-month prefix. `mood_at_ms` (schema 6) is when the grade last changed (audit row 71). `note_at_ms` (schema 5) is when the note's text last changed (`docs/DECISIONS.md` § 20).
 - **Bootstrap** (`ensureLocalPersistenceReady`): AsyncStorage JSON migrations → open SQLite → SQL migrations → **import** legacy `kairo.entries` once → set `kairo.entries.backend` = `sqlite`.
 - **Storage module**: `moodStorage.js` unchanged at the repository/façade boundary; persists via `moodEntriesBackend.js` (row upserts, not full JSON blob rewrites).
 - **Session caches** (`entriesByMonthCache`, journal sorted cache, year index) unchanged — still protect calendar/journal hot paths.

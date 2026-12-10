@@ -13,7 +13,7 @@
  * - Immutable-on-write to keep state predictable and memoization-friendly
  */
 import { logger } from '../../lib/security/logger';
-import { isValidISODateKey, normalizeNote, noteTimeOf, validateEntriesRecord, VALID_MOOD_SET, MAX_NOTE_LEN } from '../model/entry';
+import { isValidISODateKey, moodTimeOf, normalizeNote, noteTimeOf, validateEntriesRecord, VALID_MOOD_SET, MAX_NOTE_LEN } from '../model/entry';
 import { assertLocalPersistenceWritable, ensureLocalPersistenceReady } from '../persistence/bootstrap';
 import { clearMoodEntriesOnDisk, deleteMoodEntryRow, loadMoodEntriesFromDisk, moodEntriesUsesSqlite, MOOD_ENTRIES_STORAGE_KEY, persistMoodEntriesBlob, persistMoodEntryRow, quarantineRawMoodEntriesJson, readRawMoodEntriesJson, } from './moodEntriesBackend';
 import { notifyMoodEntryDeleted, notifyMoodEntryUpserted } from '../sync/syncBridge';
@@ -528,7 +528,9 @@ export async function getEntry(date) {
  * saved over a note this phone never received, or received while the editor was open, doesn't
  * replace it (rows 53, 54). The grade is the person's only when it differs from `entry.baseMood`, the
  * grade the editor opened with, or, without one, from the grade the phone holds. Otherwise the held
- * grade stays (row 64). A save that changes neither writes nothing, so an untouched day can't come
+ * grade stays (row 64), with its own time (`moodAt`, row 71), so a note saved on a phone that never
+ * got another phone's newer grade doesn't make its older one the newer. `updatedAt`, the day's time,
+ * moves on any change. A save that changes neither writes nothing, so an untouched day can't come
  * out newer than another phone's change. Resolves to the saved entry, or to the stored one when
  * nothing changed.
  */
@@ -563,6 +565,7 @@ export async function upsertEntry({ baseNote, baseMood, ...entry }) {
                 createdAt,
                 updatedAt,
                 noteAt: noteChanged ? updatedAt : existing ? noteTimeOf(existing) : 0,
+                moodAt: gradeChanged ? updatedAt : moodTimeOf(existing),
             };
             // Dev-only invariant checks to fail fast during development.
             if (typeof __DEV__ !== 'undefined' && __DEV__) {
@@ -631,7 +634,9 @@ export async function deleteEntry(date) {
             }
             onDeleteUpdateDerivedCaches(existing, date);
             setEntriesCache(entries);
-            notifyMoodEntryDeleted(date);
+            // Row 71: the delete carries the grade it removed, so a later change on another phone that
+            // brings the day back brings it with its newest grade.
+            notifyMoodEntryDeleted(date, { mood: existing.mood, createdAt: existing.createdAt, moodAt: moodTimeOf(existing) });
         }
         catch (error) {
             logger.error('storage.entries.delete.failed', { key: STORAGE_KEY, error });

@@ -2,9 +2,12 @@
  * @fileoverview Normalized mood_entries CRUD (SQLite backend).
  * @module data/persistence/sqlite/moodEntriesStore
  */
-import { isValidISODateKey, noteTimeOf, VALID_MOOD_SET } from '../../model/entry';
+import { isValidISODateKey, moodTimeOf, noteTimeOf, VALID_MOOD_SET } from '../../model/entry';
 import { runInKairoSqliteTransaction } from './sqliteWriteLock';
-/** `note_at_ms` is NULL on rows written before schema 5; `noteTimeOf` reads those as before. */
+/**
+ * `note_at_ms` is NULL on rows written before schema 5, and `mood_at_ms` on rows written before
+ * schema 6; `noteTimeOf` and `moodTimeOf` read those as before.
+ */
 function rowToEntry(row) {
     if (!isValidISODateKey(row.date))
         return null;
@@ -19,7 +22,11 @@ function rowToEntry(row) {
         createdAt: row.created_at_ms,
         updatedAt: row.updated_at_ms,
     };
-    return { ...entry, noteAt: noteTimeOf({ ...entry, noteAt: row.note_at_ms }) };
+    return {
+        ...entry,
+        noteAt: noteTimeOf({ ...entry, noteAt: row.note_at_ms }),
+        moodAt: moodTimeOf({ ...entry, moodAt: row.mood_at_ms }),
+    };
 }
 /** An entry as a row, for `rowToEntry` to check. */
 function entryToRow(entry) {
@@ -30,6 +37,7 @@ function entryToRow(entry) {
         created_at_ms: entry.createdAt,
         updated_at_ms: entry.updatedAt,
         note_at_ms: entry.noteAt,
+        mood_at_ms: entry.moodAt,
     };
 }
 export async function countMoodEntries(db) {
@@ -47,8 +55,8 @@ export async function loadAllMoodEntriesFromSqlite(db) {
     return out;
 }
 export async function upsertMoodEntrySqlite(db, entry) {
-    await db.runAsync(`INSERT OR REPLACE INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms, note_at_ms)
-     VALUES (?, ?, ?, ?, ?, ?)`, entry.date, entry.mood, entry.note, entry.createdAt, entry.updatedAt, noteTimeOf(entry));
+    await db.runAsync(`INSERT OR REPLACE INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms, note_at_ms, mood_at_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`, entry.date, entry.mood, entry.note, entry.createdAt, entry.updatedAt, noteTimeOf(entry), moodTimeOf(entry));
 }
 export async function deleteMoodEntrySqlite(db, date) {
     await db.runAsync('DELETE FROM mood_entries WHERE date = ?', date);

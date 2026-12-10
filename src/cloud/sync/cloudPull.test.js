@@ -127,6 +127,22 @@ describe('pullCloudDataToLocal', () => {
         expect(merged['2026-05-02']).toBeUndefined();
         expect(merged['2026-05-03']?.mood).toBe('C');
     });
+    // Row 71: a row's grade carries its own time, and a tombstone keeps the grade it removed. A phone's
+    // note written after the delete brings the day back with the newer of its grade and the tombstone's.
+    it("reads each grade's own time, and the grade a tombstone keeps", async () => {
+        mockCloud.tables.mood_entries = owned([
+            { date: '2026-05-01', mood: 'D', mood_at_ms: 150, note: '', note_at_ms: 0, created_at_ms: 1, updated_at_ms: 150, deleted_at: null },
+            { date: '2026-05-02', mood: 'D', mood_at_ms: 400, note: '', note_at_ms: 600, created_at_ms: 1, updated_at_ms: 600, deleted_at: new Date(600).toISOString() },
+        ]);
+        const local = {
+            '2026-05-01': { date: '2026-05-01', mood: 'B', note: 'from B', noteAt: 700, moodAt: 100, createdAt: 1, updatedAt: 700 },
+            '2026-05-02': { date: '2026-05-02', mood: 'B', note: 'from B', noteAt: 700, moodAt: 100, createdAt: 1, updatedAt: 700 },
+        };
+        let merged;
+        await pullCloudDataToLocal({ id: USER_ID }, noopApplier({ mergeMoodEntries: async (merge) => { merged = merge(local); } }));
+        expect(merged['2026-05-01']).toMatchObject({ mood: 'D', moodAt: 150, note: 'from B', noteAt: 700, updatedAt: 700 });
+        expect(merged['2026-05-02']).toMatchObject({ mood: 'D', moodAt: 400, note: 'from B', noteAt: 700, updatedAt: 700 });
+    });
     // Row 44: check-offs merge as records, with cleared ones as tombstones.
     it('merges habit check-offs: a newer cloud row wins, and a newer queued change stays queued', async () => {
         const { clearOutbox, enqueueSyncOperation, peekOutbox } = require('./syncOutbox');

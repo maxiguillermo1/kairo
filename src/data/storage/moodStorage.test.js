@@ -306,6 +306,45 @@ describe('moodStorage reliability edge cases', () => {
             jest.restoreAllMocks();
         }
     });
+    // Row 71: the grade keeps its own time, which a save moves only when it changes the grade. A save
+    // that changes only the note keeps the time of the grade the phone holds, so a newer grade another
+    // phone chose still wins over it. The day's time moves on any change.
+    it("a save moves the grade's time only when it changes the grade", async () => {
+        const { upsertEntry, getEntry } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            expect(await upsertEntry({ date: '2026-02-05', mood: 'B', note: '' })).toMatchObject({ updatedAt: 1000, moodAt: 1000 });
+            at(2000);
+            expect(await upsertEntry({ date: '2026-02-05', mood: 'B', note: 'slept well', baseMood: 'B', baseNote: '' })).toMatchObject({ mood: 'B', updatedAt: 2000, noteAt: 2000, moodAt: 1000 });
+            at(3000);
+            expect(await upsertEntry({ date: '2026-02-05', mood: 'C', note: 'slept well', baseMood: 'B', baseNote: 'slept well' })).toMatchObject({ mood: 'C', updatedAt: 3000, noteAt: 2000, moodAt: 3000 });
+            expect(await getEntry('2026-02-05')).toMatchObject({ updatedAt: 3000, noteAt: 2000, moodAt: 3000 });
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
+    // Row 71: a delete carries the grade it removed, with that grade's own time, so a later change from
+    // another phone that brings the day back brings it with its newest grade.
+    it('a delete hands sync the grade it removed, with its own time', async () => {
+        const bridge = require('../sync/syncBridge');
+        const notified = jest.spyOn(bridge, 'notifyMoodEntryDeleted');
+        const { upsertEntry, deleteEntry } = require('./moodStorage');
+        const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
+        try {
+            at(1000);
+            await upsertEntry({ date: '2026-02-06', mood: 'B', note: '' });
+            at(2000);
+            await upsertEntry({ date: '2026-02-06', mood: 'B', note: 'later', baseMood: 'B', baseNote: '' });
+            at(3000);
+            await deleteEntry('2026-02-06');
+            expect(notified).toHaveBeenCalledWith('2026-02-06', { mood: 'B', createdAt: 1000, moodAt: 1000 });
+        }
+        finally {
+            jest.restoreAllMocks();
+        }
+    });
     it('upsertEntry throws on impossible calendar day (no partial write)', async () => {
         const { upsertEntry, getAllEntries } = require('./moodStorage');
         const mod = require('@react-native-async-storage/async-storage');

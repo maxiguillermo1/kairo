@@ -60,12 +60,12 @@ Settings → **Export My Data** / **Import Data** uses the in-code envelope **`k
 
 ### SQLite (local relational store — v0.7 foundation)
 
-File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_version` via `src/data/persistence/sqlite/` (`CURRENT_SQL_SCHEMA_VERSION` = **5**). Steps: 1 meta table and mood entries, 2 habit selections, 3 goals, 4 rename legacy `moodly_meta` to `kairo_meta`, 5 add `mood_entries.note_at_ms` (nullable; adding a column keeps every row, so it needs no backup copy). `npm run check:agent-docs` fails if this number drifts from `src/data/persistence/sqlite/schemaConstants.js`.
+File: **`kairo.db`** (`expo-sqlite`, WAL mode). Schema rail: `PRAGMA user_version` via `src/data/persistence/sqlite/` (`CURRENT_SQL_SCHEMA_VERSION` = **6**). Steps: 1 meta table and mood entries, 2 habit selections, 3 goals, 4 rename legacy `moodly_meta` to `kairo_meta`, 5 add `mood_entries.note_at_ms` (nullable; adding a column keeps every row, so it needs no backup copy), 6 add `mood_entries.mood_at_ms` (nullable, the same way; audit row 71). `npm run check:agent-docs` fails if this number drifts from `src/data/persistence/sqlite/schemaConstants.js`.
 
 | Table | Columns | Notes |
 |-------|---------|--------|
 | `kairo_meta` | `key`, `value` | Import markers (`entries_imported_from_async_v1`, `habits_imported_from_async_v1`, `goals_imported_from_async_v1`, backend flags). |
-| `mood_entries` | `date`, `mood`, `note`, `created_at_ms`, `updated_at_ms`, `note_at_ms` | Primary key `date` (`YYYY-MM-DD`). Indexed by `updated_at_ms` and `substr(date,1,7)`. `note_at_ms` is `MoodEntry.noteAt`; NULL on rows from before schema 5. |
+| `mood_entries` | `date`, `mood`, `note`, `created_at_ms`, `updated_at_ms`, `note_at_ms`, `mood_at_ms` | Primary key `date` (`YYYY-MM-DD`). Indexed by `updated_at_ms` and `substr(date,1,7)`. `mood_at_ms` is `MoodEntry.moodAt`; NULL on rows from before schema 6. `note_at_ms` is `MoodEntry.noteAt`; NULL on rows from before schema 5. |
 | `habit_selections` | `date`, `habit_id` | Composite PK `(date, habit_id)`. Index on `date`. |
 | `goals` | `id`, `payload_json`, `updated_at_ms` | Goal metadata without embedded history. |
 | `goal_progress` | `goal_id`, `date`, `value`, `note`, `created_at_ms` | Composite PK `(goal_id, date)`. |
@@ -103,8 +103,9 @@ interface MoodEntry {
   mood: MoodGrade;   // categorical grade
   note: string;      // user-provided text (trimmed; clamped at boundary)
   createdAt: number; // unix ms (first creation)
-  updatedAt: number; // unix ms (last modification)
+  updatedAt: number; // unix ms the day last changed: its grade, its note, or a delete it came back from
   noteAt?: number;   // unix ms the note's text last changed; 0 = never written (docs/DECISIONS.md § 20)
+  moodAt?: number;   // unix ms the grade last changed (audit row 71)
 }
 ```
 
@@ -116,6 +117,7 @@ interface MoodEntry {
 - `note` is treated as **sensitive** data; do not log it
 - `createdAt <= updatedAt`
 - `0 <= noteAt <= updatedAt`. A save moves `noteAt` only when the person changed the note: Today, the calendar sheet and Journal pass `baseNote`, the text they opened with, which is compared and never stored (audit row 54). They also pass `baseMood`, the grade they opened with: an untouched grade keeps the one the phone holds, and a save that changes neither the grade nor the note writes nothing and keeps `updatedAt` (audit row 64). Reads go through `noteTimeOf` (`src/data/model/entry.js`): an entry without a valid `noteAt` (written before it existed, or an export from before) counts its note as written at `updatedAt`, and an empty note as never written. Loads from disk, validated records and pull merges always carry it.
+- `0 < moodAt <= updatedAt`. A save moves `moodAt` only when the person changed the grade (audit row 71), and `updatedAt` on any change, so a save that changes only the note can't make this phone's older grade the newer one. Reads go through `moodTimeOf`: an entry without a valid `moodAt`, or with 0, counts its grade as written at `updatedAt`. Loads from disk, validated records and pull merges always carry it. A delete queues the grade it removed, with its `moodAt` (`docs/engineering/SYNC_DESIGN.md` §21).
 
 ### `AppSettings`
 
