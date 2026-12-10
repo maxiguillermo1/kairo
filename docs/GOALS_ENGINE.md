@@ -40,7 +40,7 @@ This note complements **`docs/AGENTS.md`** § Goals — it is the **technical co
 
 ## APIs (repository)
 
-`getGoals`, `createGoal`, `upsertGoal`, `addGoalProgress`, `setGoalLength`, `resumeGoal`, `archiveGoal`, `completeGoal`, `deleteGoal`, plus read-optimized **`getGoalSummaries`** / **`getTodayGoalSummaries`**.
+`getGoals`, `createGoal`, `upsertGoal`, `addGoalProgress`, `setGoalLength`, `resumeGoal`, `archiveGoal`, `completeGoal`, `deleteGoal`, plus read-optimized **`getTodayGoalSummaries`** for Today.
 
 ## Tests
 

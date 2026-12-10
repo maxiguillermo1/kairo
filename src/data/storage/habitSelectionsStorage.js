@@ -316,37 +316,6 @@ async function writeHabitCheck(date, habitId, decide) {
         return { habitIdsForDate: next.slice(), markedDayCounts };
     });
 }
-/** Remove one habit from a single day’s selection (e.g. when it’s hidden from Today). */
-export async function removeHabitFromDate(date, habitId) {
-    if (!isValidISODateKey(date)) {
-        throw new Error(`[habitSelectionsStorage] Invalid date key: ${String(date)}`);
-    }
-    if (!isHabitId(habitId)) {
-        throw new Error(`[habitSelectionsStorage] Invalid habit id: ${String(habitId)}`);
-    }
-    return withWriteLock(async () => {
-        const all = await getMutableBundleForWrite();
-        const current = [...(all.selections[date] ?? [])];
-        if (!current.includes(habitId))
-            return current;
-        const next = orderHabitIdsForPersist(current.filter((id) => id !== habitId));
-        if (next.length === 0)
-            delete all.selections[date];
-        else
-            all.selections[date] = next;
-        try {
-            await persistBundle(all, [{ date, habitId, checked: false, at: Date.now() }]);
-        }
-        catch (error) {
-            logger.error('storage.habitSelections.removeOne.failed', { error });
-            throw error;
-        }
-        return [...next];
-    });
-}
-/**
- * Clear all per-day habit selections (e.g. alongside “Clear all data”).
- */
 export async function clearAllHabitSelections() {
     return withWriteLock(async () => {
         try {
@@ -402,7 +371,7 @@ export async function setAllHabitSelectionsRecord(next) {
 }
 /**
  * Read-only snapshot of all per-day habit selections for composed read models (e.g. Daily Activity range).
- * Shallow-cloned day arrays — **do not mutate**; writes go through `toggleHabitForDate` / `removeHabitFromDate`.
+ * Shallow-cloned day arrays — **do not mutate**; writes go through `setHabitChecked` and `toggleHabitForDate`.
  */
 export async function getHabitSelectionsRecordSnapshot() {
     try {

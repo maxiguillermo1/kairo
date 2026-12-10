@@ -21,8 +21,6 @@ let cache = null;
 let loadPromise = null;
 let cacheGeneration = 0;
 let writeTail = Promise.resolve();
-let summaryCacheRecord = null;
-let summaryCache = null;
 function cloneGoal(goal) {
     return {
         ...goal,
@@ -54,20 +52,12 @@ function goalSummary(goal, today = getToday()) {
         updatedAt: goal.updatedAt,
     };
 }
-function statusRank(status) {
-    return status === 'active' ? 0 : status === 'completed' ? 1 : 2;
-}
-function summariesForRecord(record) {
-    if (summaryCacheRecord === record && summaryCache)
-        return summaryCache;
-    const summaries = Object.values(record.goalsById)
-        .map((goal) => goalSummary(goal))
-        .sort((a, b) => statusRank(a.status) - statusRank(b.status) || b.updatedAt - a.updatedAt || a.title.localeCompare(b.title));
-    if (record === cache) {
-        summaryCacheRecord = record;
-        summaryCache = summaries;
-    }
-    return summaries;
+/** Today's goals: the active ones, the most recently changed first, at most `limit`. */
+function todaySummaries(goalsById, limit) {
+    const today = getToday();
+    const active = Object.values(goalsById).filter((g) => g.status === 'active');
+    active.sort((a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title));
+    return active.slice(0, Math.max(0, limit)).map((g) => goalSummary(g, today));
 }
 function parseRecord(json) {
     if (!json)
@@ -181,8 +171,6 @@ async function persistGoalsRecordCore(record, { notify = true, removals } = {}) 
     await persistGoalsRecordToDisk(safeNext);
     cacheGeneration += 1;
     loadPromise = null;
-    summaryCacheRecord = null;
-    summaryCache = null;
     cache = safeNext;
     if (notify) {
         lastLocalChangeAt = Date.now();
@@ -200,15 +188,8 @@ export async function getGoalById(goalId) {
     const goal = (await getRecord()).goalsById[goalId];
     return goal ? cloneGoal(goal) : null;
 }
-export async function getGoalSummaries() {
-    return summariesForRecord(await getRecord()).map((summary) => ({ ...summary }));
-}
 export async function getTodayGoalSummaries(limit = 3) {
-    const record = await getRecord();
-    const today = getToday();
-    const active = Object.values(record.goalsById).filter((g) => g.status === 'active');
-    active.sort((a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title));
-    return active.slice(0, Math.max(0, limit)).map((g) => ({ ...goalSummary(g, today) }));
+    return todaySummaries((await getRecord()).goalsById, limit);
 }
 /**
  * Dev-only: replace the entire goals map (destructive). Goals are normalized like disk loads.
@@ -432,8 +413,6 @@ export function invalidateGoalsSessionCache() {
     loadPromise = null;
     cacheGeneration = 0;
     writeTail = Promise.resolve();
-    summaryCacheRecord = null;
-    summaryCache = null;
 }
 /** Sync read from warmed goals cache. */
 export function peekGoalsFromSessionCache() {
@@ -443,12 +422,7 @@ export function peekGoalsFromSessionCache() {
 }
 /** Sync read from warmed goals cache (active goals for Today extension). */
 export function peekTodayGoalSummariesFromSessionCache(limit = 3) {
-    if (!cache)
-        return undefined;
-    const today = getToday();
-    const active = Object.values(cache.goalsById).filter((g) => g.status === 'active');
-    active.sort((a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title));
-    return active.slice(0, Math.max(0, limit)).map((g) => ({ ...goalSummary(g, today) }));
+    return cache ? todaySummaries(cache.goalsById, limit) : undefined;
 }
 /** Session write generation — stable across tab switches until goals mutate. */
 export function getGoalsCacheGeneration() {

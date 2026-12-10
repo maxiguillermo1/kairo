@@ -208,12 +208,6 @@ export async function peekOutbox() {
     return loadOutbox();
 }
 
-export async function replaceOutbox(ops) {
-    await withOutboxWriteLock(async () => {
-        await persistOutbox(coalesceOps(ops));
-    });
-}
-
 /**
  * Removes the ops with these ids, reading the outbox inside the lock so ops enqueued
  * while the caller was busy (e.g. during a network push) are kept.

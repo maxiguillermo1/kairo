@@ -385,7 +385,7 @@ describe('sync design observations', () => {
         const days = dayKeys(1200);
         mockCloud.tables.habit_selections = days.map((date) => ({ user_id: USER.id, date, habit_id: 'workout', updated_at_ms: 1 }));
         await habits.setAllHabitSelectionsRecord(Object.fromEntries(days.map((date) => [date, ['workout']])));
-        await saveThenSync(() => habits.removeHabitFromDate(days[1100], 'workout'));
+        await saveThenSync(() => habits.setHabitChecked(days[1100], 'workout', false));
         expect(mockCloud.tables.habit_selections.some((r) => r.date === days[1100] && !r.deleted_at)).toBe(false);
     });
 

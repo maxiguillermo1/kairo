@@ -303,7 +303,7 @@ describe('goalsStorage foundation', () => {
         expect(computeGoalProgress(endless).percent).toBe(0);
         expect(endless.status).toBe('active');
     });
-    it('getGoalSummaries streak and percent match computeGoalProgress', async () => {
+    it("Today's goal summaries have the streak and percent computeGoalProgress gives", async () => {
         const goals = require('./goalsStorage');
         const { computeGoalProgress } = require('../../lib/goals');
         const { getToday } = require('../../lib/utils/date');
@@ -322,7 +322,7 @@ describe('goalsStorage foundation', () => {
             ],
         });
         const list = await goals.getGoals();
-        const summaries = await goals.getGoalSummaries();
+        const summaries = await goals.getTodayGoalSummaries();
         expect(summaries).toHaveLength(1);
         const g = list[0];
         const c = computeGoalProgress(g, today);
@@ -330,6 +330,29 @@ describe('goalsStorage foundation', () => {
         expect(summaries[0].completedToday).toBe(c.completedToday);
         expect(summaries[0].percent).toBeCloseTo(c.percent, 10);
         expect(summaries[0].loggedDays).toBe(2);
+    });
+    it('shows Today the active goals, the most recently changed first, up to its limit, from disk and from the cache alike', async () => {
+        const goals = require('./goalsStorage');
+        let now = 1_000;
+        const at = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const made = {};
+            for (const title of ['Older', 'Newer', 'Newest', 'Done', 'Paused']) {
+                now += 1_000;
+                made[title] = (await goals.createGoal({ title, type: 'habit', progress: { currentValue: 0, targetValue: 1, unit: '', frequency: 'daily' } })).id;
+            }
+            now += 1_000;
+            await goals.completeGoal(made.Done);
+            await goals.archiveGoal(made.Paused);
+            const titles = (summaries) => summaries.map((g) => g.title);
+            expect(titles(await goals.getTodayGoalSummaries())).toEqual(['Newest', 'Newer', 'Older']);
+            expect(titles(await goals.getTodayGoalSummaries(2))).toEqual(['Newest', 'Newer']);
+            expect(titles(await goals.getTodayGoalSummaries(-1))).toEqual([]);
+            expect(titles(goals.peekTodayGoalSummariesFromSessionCache(2))).toEqual(['Newest', 'Newer']);
+        }
+        finally {
+            at.mockRestore();
+        }
     });
     it('does not mutate paused goals through progress writes', async () => {
         const goals = require('./goalsStorage');

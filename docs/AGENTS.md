@@ -161,7 +161,7 @@ Types are defined in `src/types/goals.types.js` (`GoalType`). The **Goals** scre
 ### Persistence & performance
 
 - **`kairo.goals`**: **`GoalsRecord`** at **`GOALS_RECORD_VERSION` 2** (`goalsStorage.js`). Legacy **v1** payloads migrate on first read (idempotent), with a **`kairo.goals.migrate_backup.*`** snapshot of the pre-migrate JSON when upgrading from v1.
-- **List / Today previews**: use **`getGoalSummaries`** for full sorted summaries; **`getTodayGoalSummaries`** only materializes **active** goals (sorted by `updatedAt`, then title) up to the limit — avoid cloning full histories on Today.
+- **List / Today previews**: the Goals list sorts `getGoals()` with `sortGoalsForDisplay`; **`getTodayGoalSummaries`** only materializes **active** goals (sorted by `updatedAt`, then title) up to the limit — avoid cloning full histories on Today.
 - Summary fields (**percent, streak, `completedToday`, `loggedDays`**) all come from **`computeGoalProgress`** so UI cannot drift from the canonical model.
 - **Insights**: `buildGoalInsight` / `computeGoalProgress` generate short **encouraging** strings — keep new copy in that spirit.
 - History is **capped** (`MAX_GOAL_HISTORY` in `goalsStorage.js`); milestones capped (`MAX_GOAL_MILESTONES`).
@@ -308,7 +308,7 @@ Kairo should feel **responsive and tactile** — interaction quality is part of 
 
 - **Shard** high-churn day data (Reminders day keys) rather than growing one unbounded JSON array for all history in a single key.
 - **Bound** expensive loops: recurrence generation caps, history tail caps, max items per day.
-- **Select** lightweight projections (`getGoalSummaries`, calendar snapshot) for render-heavy surfaces.
+- **Select** lightweight projections (`getTodayGoalSummaries`, calendar snapshot) for render-heavy surfaces.
 
 ### Future sync / AI / collaboration
 
