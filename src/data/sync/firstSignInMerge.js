@@ -64,6 +64,15 @@ export function unionGoals(account, device) {
     return [...byId.values()];
 }
 
+/**
+ * Row 76: the account's tracked habits, plus each habit checked off on the device that the account
+ * doesn't track, switched on at `now` so it holds against an older switch on the account.
+ */
+export function trackedAfterFirstSignIn({ ids, syncTimes }, checkedHere, now) {
+    const added = checkedHere.filter((id) => !ids.includes(id));
+    return { ids: unionIds(ids, added), syncTimes: { ...syncTimes, ...Object.fromEntries(added.map((id) => [id, now])) } };
+}
+
 /** A day's reminders: the account's, then the device's that it lacks, by id. */
 export function unionDayItems(account, device) {
     const ids = new Set(account.map((item) => item.id));
@@ -118,12 +127,8 @@ export async function mergeCapturedIntoLocal(captured) {
     ]);
     const checkedHere = [...new Set(Object.values(captured.selections).flat())];
     await setAllHabitSelectionsRecord(unionSelections(selections, captured.selections));
-    // Row 76: a habit this adds is switched on now, so it holds against an older switch on the account.
     const now = Date.now();
-    await mergeTrackedHabitsForSync(({ ids, syncTimes }) => {
-        const added = checkedHere.filter((id) => !ids.includes(id));
-        return { ids: unionIds(ids, added), syncTimes: { ...syncTimes, ...Object.fromEntries(added.map((id) => [id, now])) } };
-    });
+    await mergeTrackedHabitsForSync((tracked) => trackedAfterFirstSignIn(tracked, checkedHere, now));
     await replaceGoalsForSync(unionGoals(goals, captured.goals));
     await replaceTasksRecordForSync(unionTasksRecord(tasksRecord, captured.tasksRecord));
     for (const [date, items] of Object.entries(captured.days))

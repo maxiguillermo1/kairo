@@ -144,6 +144,17 @@ describe('pushOutboxToCloud', () => {
         expect(mockDeletes).toEqual([]);
     });
     // Row 40: a row this device doesn't have came from another device. Push never deletes it.
+    // Gate 8: a push with no goal removed sends no tombstone request. A mutation scan on 2026-12-10
+    // flipped the check with every test passing.
+    it('a goals push with nothing removed sends no empty request', async () => {
+        await enqueueSyncOperationsBatch([{
+            kind: 'goals_snapshot',
+            record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 2, history: [] } } },
+            removedGoals: [],
+        }]);
+        await pushOutboxToCloud({ id: 'user-1' });
+        expect(mockUpsert.mock.calls.map(([rows]) => rows.length)).toEqual([1]);
+    });
     it('goals_snapshot leaves a goal another device added', async () => {
         mockCloudRows.goals = [{ id: 'g1' }, { id: 'g2' }];
         await enqueueSyncOperationsBatch([{ kind: 'goals_snapshot', record: { version: 2, goalsById: { g1: { id: 'g1', title: 'Run', createdAt: 1, updatedAt: 2, history: [] } } } }]);

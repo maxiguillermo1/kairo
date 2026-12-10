@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Ship bar gate 1: every rule in pull's merge modules, and in the models whose times they compare, is
- * pinned by a unit test.
+ * Ship bar gate 1: every rule in pull's merge modules, the models whose times they compare, a first
+ * sign-in's merge and push's rows is pinned by a unit test.
  *
  * Mutation testing. For each module below, every comparison, logical operator, Math.min/max, boolean
  * and negation is flipped one at a time, and the module's unit tests run against each flipped copy.
@@ -33,6 +33,8 @@ const MODULES = [
     // The models: their part times, and the checks every load and pull runs on stored or downloaded data.
     ['src/data/model/entry.js', 'src/data/model/entry.test.js'],
     ['src/data/model/goal.js', 'src/data/model/goal.test.js'],
+    ['src/data/sync/firstSignInMerge.js', 'src/data/sync/firstSignInMerge.test.js'],
+    ['src/cloud/sync/cloudPush.js', 'src/cloud/sync/cloudPush.test.js'],
 ];
 
 const OPERATORS = [
@@ -68,6 +70,12 @@ const EQUIVALENT = [
       why: 'An empty id is rejected on the next line.' },
     { file: 'src/data/model/goal.js', line: 'targetValue: targetValue > 0 ? targetValue : 1,', flip: '> -> >=',
       why: 'canonicalizeGoalModel reads a target of 0 as 1 too.' },
+    { file: 'src/data/sync/firstSignInMerge.js', line: 'const history = [...days.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));', flip: '> -> >=',
+      why: 'The merged history has one entry per date, so the sort never compares two equal dates.' },
+    { file: 'src/data/sync/firstSignInMerge.js', line: 'const history = [...days.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));', flip: '< -> <=',
+      why: 'The merged history has one entry per date, so the sort never compares two equal dates.' },
+    { file: 'src/cloud/sync/cloudPush.js', line: 'for (let i = 0; i < ops.length; i += ROWS_PER_REQUEST) {', flip: '< -> <=',
+      why: 'The extra pass gets an empty slice, which builds no rows and sends no request.' },
     { file: 'src/cloud/sync/trackedHabitsMerge.js', line: "const raw = row?.habit_times && typeof row.habit_times === 'object' && !Array.isArray(row.habit_times) ? row.habit_times : {};", flip: '&& -> ||', occurrence: 0,
       why: 'Only catalog habit ids are read from it, and an array or a string has none.' },
 ];

@@ -2,7 +2,7 @@
  * @fileoverview The merge rules a first sign-in uses to keep what the device made before it (audit
  * row 41). The whole flow is tested in src/cloud/sync/syncDesign.prototype.test.js, "row 41".
  */
-import { hasLocalData, unionDayItems, unionGoals, unionIds, unionSelections, unionTasksRecord } from './firstSignInMerge';
+import { captureLocalBeforeFirstSignIn, hasLocalData, trackedAfterFirstSignIn, unionDayItems, unionGoals, unionIds, unionSelections, unionTasksRecord } from './firstSignInMerge';
 
 describe('first sign-in merge rules', () => {
     it("adds the device's check-offs to the account's, per day", () => {
@@ -71,5 +71,29 @@ describe('first sign-in merge rules', () => {
         expect(hasLocalData({ ...empty, goals: [{ id: 'g1' }] })).toBe(true);
         expect(hasLocalData({ ...empty, days: { '2026-11-01': [{ id: 'a' }] } })).toBe(true);
         expect(hasLocalData({ ...empty, tasksRecord: { tasksById: { t1: {} } } })).toBe(true);
+    });
+
+    // Ties and the tracked list. A mutation scan on 2026-12-10 flipped each with every test passing.
+    it("for a goal on both changed at the same times, keeps the account's fields, parts and logged day", () => {
+        const goal = (title, createdAt, value) => ({
+            id: 'g1', title, createdAt, updatedAt: 100, fieldsAt: 100, statusAt: 100, lengthAt: 100, detailsAt: 100, status: 'active',
+            history: [{ id: `h-${title}`, date: '2026-11-01', value, note: '', createdAt: 50 }],
+        });
+        const [merged] = unionGoals([goal('Account', 1, 1)], [goal('Device', 2, 2)]);
+        expect(merged).toMatchObject({ title: 'Account', createdAt: 1, history: [expect.objectContaining({ value: 1 })] });
+    });
+
+    it('tracks each habit checked off on the device that the account lacks, switched on at sign-in', () => {
+        expect(trackedAfterFirstSignIn({ ids: ['workout'], syncTimes: { workout: 10 } }, ['workout', 'read_book'], 99))
+            .toEqual({ ids: ['workout', 'read_book'], syncTimes: { workout: 10, read_book: 99 } });
+    });
+
+    it("doesn't count a day whose reminders were all deleted as something the device made", async () => {
+        const tasks = require('../storage/tasksStorage');
+        const [item] = await tasks.addTaskForDate('2026-11-02', 'Call the bank');
+        await tasks.deleteTaskForDate('2026-11-02', item.id);
+        const captured = await captureLocalBeforeFirstSignIn();
+        expect(captured.days).toEqual({});
+        expect(hasLocalData(captured)).toBe(false);
     });
 });
