@@ -2288,7 +2288,7 @@ const reminderCommand = fc.oneof(
     fc.record({ type: fc.constant('addWhileSyncing'), device, date }),
     fc.record({ type: fc.constant('syncBoth') }),
     fc.record({ type: fc.constant('setTime'), device, date, k: fc.nat(3), minutes: fc.constantFrom(null, 540, 1200) }),
-    fc.record({ type: fc.constant('reorder'), device, date }),
+    fc.record({ type: fc.constant('reorder'), device, date, arrangement: fc.constantFrom('reverse', 'firstToLast', 'swapFirstTwo') }),
     fc.record({ type: fc.constant('look'), device, date }),
     fc.record({ type: fc.constant('tapDone'), device, date, k: fc.nat(3) }),
 );
@@ -2333,8 +2333,28 @@ function expectedReminders(events) {
     return out;
 }
 
-async function runReminderCommands(commands, s) {
+/** How a reorder command arranges the open reminders it sees: each leaves a different one in place. */
+const ARRANGEMENTS = {
+    reverse: (ids) => [...ids].reverse(),
+    firstToLast: ([first, ...rest]) => [...rest, first],
+    swapFirstTwo: ([first, second, ...rest]) => [second, first, ...rest],
+};
+
+/** Row 81: both phones start with three reminders on the first day, so their reorders can disagree. */
+async function seedReminderDay() {
     const events = [];
+    for (const title of ['Seeded 1', 'Seeded 2', 'Seeded 3']) {
+        const at = tick();
+        const items = await phones.A.reminders.addTaskForDate(DATES[0], title);
+        events.push({ type: 'add', id: items.find((i) => i.title === title).id, date: DATES[0], done: false, at });
+    }
+    await settle();
+    await syncUntilQuiet(phones);
+    return events;
+}
+
+async function runReminderCommands(commands, s) {
+    const events = await seedReminderDay();
     let n = 0;
     // Row 78: what each phone's Reminders screen shows, as of its last look; a pull doesn't redraw it.
     const screens = { A: new Map(), B: new Map() };
@@ -2393,10 +2413,10 @@ async function runReminderCommands(commands, s) {
             if (items.length === 0)
                 continue;
             if (c.type === 'reorder') {
-                // Row 74: the person drags the open reminders into the reverse order.
+                // Row 74: the person drags the open reminders into a new order.
                 const open = items.filter((i) => !i.done);
                 if (open.length > 1) {
-                    const ids = open.map((i) => i.id).reverse();
+                    const ids = ARRANGEMENTS[c.arrangement](open.map((i) => i.id));
                     await phone.reminders.reorderOpenTasksForDate(c.date, ids);
                     events.push({ type: 'reorder', date: c.date, ids, at });
                 }
