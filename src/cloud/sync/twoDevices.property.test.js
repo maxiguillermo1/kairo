@@ -2085,8 +2085,8 @@ const goalId = fc.constantFrom(...GOAL_IDS);
 /**
  * Naming a goal, logging a day, pausing, resuming and setting its length (row 77), deleting, and syncs.
  * goal-run starts on both phones (`seedGoal`), and the first name of goal-read creates it; the app gives
- * every new goal a fresh id, so an id is never created twice. A new goal never ends, and the lengths set
- * are 7 days or more with only three dates, so no goal completes.
+ * every new goal a fresh id, so an id is never created twice. A new goal never ends. A length of 1 or 2
+ * days lets a log complete the goal, which changes its status.
  */
 const goalCommand = fc.oneof(
     fault,
@@ -2100,7 +2100,7 @@ const goalCommand = fc.oneof(
     fc.record({ type: fc.constant('syncBoth') }),
     fc.record({ type: fc.constant('pause'), device, goalId }),
     fc.record({ type: fc.constant('resume'), device, goalId }),
-    fc.record({ type: fc.constant('setLength'), device, goalId, days: fc.constantFrom(7, 30, null) }),
+    fc.record({ type: fc.constant('setLength'), device, goalId, days: fc.constantFrom(1, 2, 7, 30, null) }),
 );
 
 async function nameGoal(phone, id, title, created) {
@@ -2226,11 +2226,18 @@ async function runGoalCommands(commands, s, created = new Set()) {
             const goal = await phone.goals.getGoalById(c.goalId);
             if (!goal)
                 continue;
-            await phone.goals.addGoalProgress(c.goalId, c.date, c.value);
+            const after = await phone.goals.addGoalProgress(c.goalId, c.date, c.value);
             // Logging the value the phone already shows changes nothing, as the app intends, and a
             // paused goal takes no log.
-            if (goal.status === 'active' && goal.history.find((h) => h.date === c.date)?.value !== c.value)
+            const logs = goal.status === 'active' && goal.history.find((h) => h.date === c.date)?.value !== c.value;
+            if (logs)
                 events.push({ ...c, title: goal.title, at });
+            // A log that brings the days logged to the goal's length completes it, which changes its status.
+            const days = new Set([...goal.history.filter((h) => h.value > 0).map((h) => h.date), c.date]).size;
+            const completes = logs && typeof goal.durationDays === 'number' && goal.durationDays > 0 && days >= goal.durationDays;
+            expect({ status: after.status, completes }).toEqual({ status: completes ? 'completed' : goal.status, completes });
+            if (completes)
+                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: 'completed', at });
         }
         else if (c.type === 'pause' || c.type === 'resume' || c.type === 'setLength') {
             // Row 77: a change to the goal's status or length, by id, as the Goals screen makes it.
@@ -2255,6 +2262,7 @@ async function runGoalCommands(commands, s, created = new Set()) {
         }
         else {
             let logged = null;
+            let completed = false;
             await scheduled(s, () => Promise.all([
                 phone.engine.runSyncCycle(SESSION),
                 s.schedule(Promise.resolve(), `${c.device} logs ${c.goalId} on ${c.date}`).then(async () => {
@@ -2264,8 +2272,12 @@ async function runGoalCommands(commands, s, created = new Set()) {
                     const result = goal ? await phone.goals.addGoalProgress(c.goalId, c.date, c.value) : null;
                     if (result?.history.find((h) => h.date === c.date)?.value === c.value && shown !== c.value)
                         logged = goal.title;
+                    // A pull can land before the log takes the lock, so the status time tells whether this log completed the goal.
+                    completed = result?.status === 'completed' && result.statusAt === at;
                 }),
             ]));
+            if (completed)
+                events.push({ type: 'status', device: c.device, goalId: c.goalId, status: 'completed', at });
             if (logged !== null) {
                 events.push({ ...c, type: 'log', title: logged, at });
                 // Row 39 for goals: the log is the newest change anywhere, so the phone must still show it.
@@ -2278,17 +2290,23 @@ async function runGoalCommands(commands, s, created = new Set()) {
 }
 
 /**
- * Starts goal-run on both phones. A part changed on one phone while the other logs a day (row 72) needs
- * a goal both phones hold, which a run of random commands seldom builds: before this, a run of 300
- * caught none of plants K2 to K5, and with it and the part times checked, 3 runs of 3 caught each.
+ * Starts goal-run on both phones, lasting `length` days or never ending. A part changed on one phone
+ * while the other logs a day (row 72) needs a goal both phones hold, which a run of random commands
+ * seldom builds. A short length lets a log complete it. Measured on 2026-12-10 with plants put back,
+ * one run of 300 each: before, the property caught none of K2 to K5 and O6. With the seed, the part
+ * times checked and lengths of 1 and 2 days, runs caught K2 to K5 in 7 of 8 and O6 in 2 of 2.
  */
-async function seedGoal() {
+async function seedGoal(length) {
     const created = new Set();
-    const at = tick();
+    const events = [{ type: 'name', device: 'A', goalId: GOAL_IDS[0], title: 'Run', at: tick() }];
     await nameGoal(phones.A, GOAL_IDS[0], 'Run', created);
+    if (length !== null) {
+        events.push({ type: 'length', device: 'A', goalId: GOAL_IDS[0], days: length, at: tick() });
+        await phones.A.goals.setGoalLength(GOAL_IDS[0], length);
+    }
     await settle();
     await syncUntilQuiet(phones);
-    return { created, events: [{ type: 'name', device: 'A', goalId: GOAL_IDS[0], title: 'Run', at }] };
+    return { created, events };
 }
 
 describe('two phones, one account: goals', () => {
@@ -2302,14 +2320,14 @@ describe('two phones, one account: goals', () => {
     // Row 45: the phone that synced last overwrote a later change made on the other phone, and a
     // hard-deleted goal could be uploaded back. The keep-newer rule and tombstones now cover goals.
     it('row 45: every goal ends as its last change left it, on both phones', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(goalCommand, { maxLength: 10 }), fc.scheduler(), async (commands, s) => {
+        await fc.assert(fc.asyncProperty(fc.array(goalCommand, { maxLength: 10 }), fc.constantFrom(1, 2, null), fc.scheduler(), async (commands, seedLength, s) => {
             clock = START;
             jest.setSystemTime(clock);
             phones = createPhones();
             // Row 37: tiny pages, so every read pages under every interleaving.
             mockCloud.limits.maxRows = 2;
             try {
-                const seed = await seedGoal();
+                const seed = await seedGoal(seedLength);
                 const events = [...seed.events, ...(await runGoalCommands(commands, s, seed.created))];
                 await syncUntilQuiet(phones);
                 const expected = expectedGoals(events);
