@@ -110,9 +110,11 @@ const SCRIPTS = {
     ...['goals', 'reminder_items', 'setting_items'].map((table) => pageRead(table, MULTI_ROW_TABLES[table], 'true')),
     ...Object.entries(SINGLE_ROW_TABLES).map(([table, column]) => rowRead(table, column))].join(''),
   push: ['\\set u random(1, :users)\n\\set d random(0, 30)\n',
-    request(`insert into public.mood_entries (user_id, date, mood, note, note_at_ms, created_at_ms, updated_at_ms, deleted_at)
-values (${userId(':u')}, date '2026-12-01' - :d, 'A', '', 0, 1, (extract(epoch from clock_timestamp()) * 1000)::bigint, null)
-on conflict (user_id, date) do update set mood = excluded.mood, created_at_ms = excluded.created_at_ms, updated_at_ms = excluded.updated_at_ms, deleted_at = excluded.deleted_at`),
+    // The row the app sends for a grade saved without a note (cloudPush.js moodRow): every column, so
+    // the keep-newer trigger weighs the grade, the note and the day each by its own time.
+    request(`insert into public.mood_entries (user_id, date, mood, mood_at_ms, note, note_at_ms, created_at_ms, updated_at_ms, deleted_at)
+values (${userId(':u')}, date '2026-12-01' - :d, 'A', (extract(epoch from clock_timestamp()) * 1000)::bigint, '', (extract(epoch from clock_timestamp()) * 1000)::bigint, 1, (extract(epoch from clock_timestamp()) * 1000)::bigint, null)
+on conflict (user_id, date) do update set mood = excluded.mood, mood_at_ms = excluded.mood_at_ms, note = excluded.note, note_at_ms = excluded.note_at_ms, created_at_ms = excluded.created_at_ms, updated_at_ms = excluded.updated_at_ms, deleted_at = excluded.deleted_at`),
     request(`insert into public.habit_selections (user_id, date, habit_id, updated_at_ms, deleted_at)
 values (${userId(':u')}, date '2026-12-01' - :d, 'workout', (extract(epoch from clock_timestamp()) * 1000)::bigint, null)
 on conflict (user_id, date, habit_id) do update set updated_at_ms = excluded.updated_at_ms, deleted_at = excluded.deleted_at`)].join(''),

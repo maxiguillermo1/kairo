@@ -7,7 +7,7 @@ Ship bar gate 8 asks for a load test at the target number of accounts. `npm run 
 Against a local Postgres with Kairo's migrations (`DATABASE_URL` must name this machine; the script seeds and deletes accounts), it seeds the accounts, then sends the requests a phone's sync makes. Each request is its own transaction, as that account (the `authenticated` role with its JWT claims), in the shape PostgREST sends it:
 
 - **pull**: the watermark, the six many-row tables changed since the last pull with an exact count, and the three one-row tables (`src/cloud/sync/cloudTables.js`). Ten requests.
-- **push**: one mood save and one check-off. Two requests.
+- **push**: one mood save and one check-off. Two requests. The mood row has every column the app sends for a grade saved without a note (`moodRow` in `src/cloud/sync/cloudPush.js`), so the keep-newer trigger weighs the grade, the note and the day each by its own time.
 - **restore**: every row of a ten-year account, 1,000 rows a page, as a new phone reads it. Twenty-one requests.
 
 Seeded history: every hundredth account has ten years; the rest follow an exponential tail with a 120-day mean. Per day of history, a mood, two check-offs, a goal log every third day and a reminder every fifth; per account, two goals, eight settings and the one-row tables.
@@ -17,6 +17,21 @@ It measures the database alone: no PostgREST, no API gateway, no network.
 ## The target (a guess until Maxi sets one)
 
 10,000 accounts. If 40% open Kairo on a given day, each pulling about five times and pushing about twice, that is 28,000 syncs a day. With 15% of them in the evening's busiest hour and bursts ten times that hour's average, the peak is about 12 syncs a second. The test holds 15.
+
+## Results, 2026-12-09
+
+Rows 71 to 77 gave the grade, a goal's parts, a reminder's parts and each tracked habit their own times, and each table's keep-newer trigger now compares them part by part. The run below has every migration through `20261210050000`. Its mood upload is the row the app has sent since row 71, with the grade's own time; until this run the script sent the older row. Same cloud session size, same seed. Seeding took 66 s.
+
+| Run | Syncs a second | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|
+| pull, 1 client | 215 | 4.4 | 6.2 | 7.2 |
+| push, 1 client | 730 | 1.3 | 2.0 | 2.8 |
+| restore of a ten-year account, 1 client | 26 | 35.1 | 51.1 | 62.4 |
+| pull, 4 clients | 568 | 6.1 | 12.7 | 15.1 |
+| pull, 16 clients | 564 | 25.9 | 40.9 | 50.2 |
+| target: 15 syncs a second, 4 pulls to 1 push | 16 | 6.1 | 9.4 | 11.8 |
+
+The target still holds: p95 9.4 ms, and transactions started on schedule (average lag 0.16 ms, at most 1.3 ms). Every run's throughput is as high as on 2026-12-07 or higher, the push's included, so the part-by-part triggers cost nothing this test can see (measured). How much they cost is not measured. The two days' runs were not alternated, and the cloud session's speed varies from day to day.
 
 ## Results, 2026-12-07
 
