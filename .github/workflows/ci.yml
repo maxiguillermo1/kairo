@@ -10,8 +10,10 @@
 # for each (gate 1). It runs beside `quality` on every push and PR, so neither waits on the other.
 # `property-soak` runs the two-phone properties at ten times their size, weekly and on demand, to
 # reach interleavings a run of 300 cases rarely draws. A failure prints the seed that replays it.
-# `plant-properties` measures, in four shards, how many planted sync bugs the properties catch on
-# their own. It fails only when the measurement breaks; each shard's count is in the run summary.
+# `plant-properties` measures, in twelve shards of three runs a plant, how many planted sync bugs the
+# properties catch on their own. It fails only when the measurement breaks; each shard's count is in
+# the run summary. One run a plant moved by a few plants either way, more than most changes to the
+# properties do, so each plant runs three times (runs 48649109023 and 48669224388).
 name: CI
 
 on:
@@ -197,11 +199,11 @@ jobs:
   plant-properties:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
     steps:
       - name: Checkout
@@ -220,7 +222,7 @@ jobs:
         # Without pipefail the step took tee's status, so a broken measurement passed (run 48625419692).
         run: |
           set +e -o pipefail
-          npm run measure:plant-properties -- --shard ${{ matrix.shard }}/4 | tee plant-properties.txt
+          npm run measure:plant-properties -- --shard ${{ matrix.shard }}/12 --repeat 3 | tee plant-properties.txt
           status=$?
-          grep "caught by the two-phone properties alone" plant-properties.txt >> "$GITHUB_STEP_SUMMARY"
+          grep "sync plants caught" plant-properties.txt >> "$GITHUB_STEP_SUMMARY"
           exit $status
