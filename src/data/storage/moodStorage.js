@@ -19,6 +19,7 @@ import { clearMoodEntriesOnDisk, deleteMoodEntryRow, loadMoodEntriesFromDisk, mo
 import { notifyMoodEntryDeleted, notifyMoodEntryUpserted } from '../sync/syncBridge';
 import { nextChangeTime } from '../sync/changeClock';
 import { wallClockMs } from '../../lib/utils/wallClock';
+import { storage } from './asyncStorage';
 const STORAGE_KEY = MOOD_ENTRIES_STORAGE_KEY;
 const CORRUPT_PREFIX = `${STORAGE_KEY}.corrupt.`;
 // In-memory cache for the session (performance-only; does not change semantics).
@@ -245,14 +246,61 @@ export async function setAllEntries(next) {
  * made meanwhile waits for the lock and applies on top. Queues nothing for upload.
  * @param {(entries: Record<string, object>) => Record<string, object>} merge synchronous
  */
+/**
+ * Row 88: the grade each deleted day had when it went, kept on the phone while the day stays deleted,
+ * `{ [date]: { mood, createdAt, moodAt } }`. A save that brings the day back without changing the grade
+ * takes it, as the queue and the cloud bring the day back (row 85), so the phone shows that grade at once
+ * instead of after a sync.
+ */
+export const REMOVED_GRADES_KEY = 'kairo.entries.removedGrades.v1';
+let removedGrades = null;
+function isKeptGrade(grade) {
+    return !!grade && VALID_MOOD_SET.has(grade.mood) && Number.isFinite(grade.moodAt) && grade.moodAt > 0;
+}
+async function loadRemovedGrades() {
+    if (removedGrades)
+        return removedGrades;
+    let parsed = {};
+    try {
+        const raw = await storage.getItem(REMOVED_GRADES_KEY);
+        parsed = raw ? JSON.parse(raw) : {};
+    }
+    catch (error) {
+        logger.warn('storage.entries.removedGrades.load_failed', { error });
+    }
+    removedGrades = Object.fromEntries(Object.entries(parsed && typeof parsed === 'object' ? parsed : {})
+        .filter(([date, grade]) => isValidISODateKey(date) && isKeptGrade(grade)));
+    return removedGrades;
+}
+/** Keeps each removed day's grade, the newer of two for one day, and forgets the days live again. */
+async function updateRemovedGrades(removed, live) {
+    const current = await loadRemovedGrades();
+    const next = { ...current };
+    for (const [date, grade] of Object.entries(removed)) {
+        if (isKeptGrade(grade) && !(next[date]?.moodAt > grade.moodAt))
+            next[date] = grade;
+    }
+    for (const date of live)
+        delete next[date];
+    if (Object.keys(next).length === Object.keys(current).length && Object.entries(next).every(([date, grade]) => current[date] === grade))
+        return;
+    await storage.setItem(REMOVED_GRADES_KEY, JSON.stringify(next));
+    removedGrades = next;
+}
+const gradeOf = (entry) => ({ mood: entry.mood, createdAt: entry.createdAt, moodAt: moodTimeOf(entry) });
 export async function mergeAllEntriesForSync(merge) {
     await ensureLocalPersistenceReady();
     assertLocalPersistenceWritable();
     await withEntriesWriteLock(async () => {
-        const next = merge(cloneEntriesRecord(await loadEntriesCacheIfNeeded()));
+        const prev = await loadEntriesCacheIfNeeded();
+        const next = merge(cloneEntriesRecord(prev));
         await persistMoodEntriesBlob(next);
         setEntriesCache(next);
         invalidateDerivedCaches();
+        // Row 88: a day the pull removed keeps the grade the phone had for it; a day it brought back
+        // needs no kept grade.
+        const removed = Object.fromEntries(Object.entries(prev).filter(([date]) => !next[date]).map(([date, entry]) => [date, gradeOf(entry)]));
+        await updateRemovedGrades(removed, Object.keys(next).filter((date) => !prev[date]));
     });
 }
 // ============================================================================
@@ -431,14 +479,17 @@ export async function upsertEntry({ baseNote, baseMood, ...entry }) {
             const gradeChanged = entry.mood !== (baseMood === undefined ? existing?.mood : baseMood);
             if (!gradeChanged && !noteChanged)
                 return existing ? cloneEntry(existing) : null;
+            // Row 88: a day a delete removed comes back with the grade the delete kept, unless this save
+            // changes the grade, as the queue and the cloud bring it back (row 85).
+            const kept = !existing && !gradeChanged ? (await loadRemovedGrades())[entry.date] : undefined;
             const next = {
                 ...entry,
-                mood: gradeChanged || !existing ? entry.mood : existing.mood,
+                mood: kept ? kept.mood : gradeChanged || !existing ? entry.mood : existing.mood,
                 note: noteChanged ? safeNote : heldNote,
                 createdAt,
                 updatedAt,
                 noteAt: noteChanged ? updatedAt : existing ? noteTimeOf(existing) : 0,
-                moodAt: gradeChanged ? updatedAt : existing ? moodTimeOf(existing) : UNCHANGED_GRADE_TIME,
+                moodAt: gradeChanged ? updatedAt : existing ? moodTimeOf(existing) : kept ? Math.min(kept.moodAt, updatedAt) : UNCHANGED_GRADE_TIME,
             };
             // Dev-only invariant checks to fail fast during development.
             if (typeof __DEV__ !== 'undefined' && __DEV__) {
@@ -460,6 +511,8 @@ export async function upsertEntry({ baseNote, baseMood, ...entry }) {
             }
             onUpsertUpdateDerivedCaches(existing, next);
             setEntriesCache(entries);
+            if (!existing)
+                await updateRemovedGrades({}, [entry.date]);
             notifyMoodEntryUpserted(next);
             return cloneEntry(next);
         }
@@ -508,8 +561,10 @@ export async function deleteEntry(date) {
             onDeleteUpdateDerivedCaches(existing, date);
             setEntriesCache(entries);
             // Row 71: the delete carries the grade it removed, so a later change on another phone that
-            // brings the day back brings it with its newest grade.
-            notifyMoodEntryDeleted(date, { mood: existing.mood, createdAt: existing.createdAt, moodAt: moodTimeOf(existing) });
+            // brings the day back brings it with its newest grade. Row 88: the phone keeps it too.
+            const removed = gradeOf(existing);
+            await updateRemovedGrades({ [date]: removed }, []);
+            notifyMoodEntryDeleted(date, removed);
         }
         catch (error) {
             logger.error('storage.entries.delete.failed', { key: STORAGE_KEY, error });
@@ -631,6 +686,8 @@ export async function clearAllEntries() {
         await ensureLocalPersistenceReady();
         assertLocalPersistenceWritable();
         await clearMoodEntriesOnDisk();
+        await storage.removeItem(REMOVED_GRADES_KEY);
+        removedGrades = {};
         setEntriesCache({});
         entriesLoadPromise = null;
         invalidateDerivedCaches();
@@ -649,6 +706,7 @@ export function resetEntriesStorageSessionStateForTests() {
 }
 export function invalidateMoodEntriesSessionCache() {
     entriesCache = null;
+    removedGrades = null;
     entriesLoadPromise = null;
     entriesWriteTail = Promise.resolve();
     entriesByMonthCache = null;

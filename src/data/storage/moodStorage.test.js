@@ -308,8 +308,8 @@ describe('moodStorage reliability edge cases', () => {
     });
     // Row 75: a sync removed the day while an editor still showed it. A save that changes nothing from
     // what the editor opened with writes nothing, so the day stays deleted. A save that changes only the
-    // note brings the day back with the grade the editor showed, timed as the earliest a grade can be, so
-    // a newer grade the other phone's delete carried wins once it syncs.
+    // note brings the day back with the grade the phone had when the pull removed it, at that grade's
+    // time (row 88), so a newer grade the other phone's delete carried still wins once it syncs.
     it('a save on a day a sync removed while its editor was open changes only what the person changed', async () => {
         const { upsertEntry, mergeAllEntriesForSync, getEntry } = require('./moodStorage');
         const at = (ms) => jest.spyOn(Date, 'now').mockReturnValue(ms);
@@ -322,7 +322,7 @@ describe('moodStorage reliability edge cases', () => {
             expect(await upsertEntry({ date: '2026-02-06', mood: 'B', note: 'first', baseMood: 'B', baseNote: 'first' })).toBeNull();
             expect(await getEntry('2026-02-06')).toBeFalsy();
             at(3000);
-            expect(await upsertEntry({ date: '2026-02-06', mood: 'B', note: 'second', baseMood: 'B', baseNote: 'first' })).toMatchObject({ mood: 'B', moodAt: 1, note: 'second', noteAt: 3000, updatedAt: 3000 });
+            expect(await upsertEntry({ date: '2026-02-06', mood: 'B', note: 'second', baseMood: 'B', baseNote: 'first' })).toMatchObject({ mood: 'B', moodAt: 1000, note: 'second', noteAt: 3000, updatedAt: 3000 });
         }
         finally {
             jest.restoreAllMocks();
@@ -427,5 +427,66 @@ describe('moodStorage reliability edge cases', () => {
         await expect(upsertEntry({ date: '2026-02-09', mood: 'Z', note: '', createdAt: 1, updatedAt: 1 })).rejects.toThrow(/Invalid mood grade/);
         const all = await getAllEntries();
         expect(Object.keys(all)).toHaveLength(0);
+    });
+});
+
+// Row 88: the person grades a day A, then C, deletes it, and saves a note from an editor opened while it
+// showed A. The day comes back with C, the grade the delete kept, as the queue and the cloud bring it back
+// (row 85), not with the editor's untouched A until a sync corrects it.
+describe('a day a delete removed, brought back by a save', () => {
+    beforeEach(async () => {
+        jest.resetModules();
+        const mod = require('@react-native-async-storage/async-storage');
+        await (mod?.default ?? mod).clear();
+    });
+    const graded = async (mood) => {
+        const storage = require('./moodStorage');
+        await storage.upsertEntry({ date: '2026-03-01', mood, note: '' });
+        return storage.getEntry('2026-03-01');
+    };
+
+    it('takes the grade its delete kept when the save leaves the grade as its editor opened', async () => {
+        const storage = require('./moodStorage');
+        await graded('A');
+        const c = await graded('C');
+        await storage.deleteEntry('2026-03-01');
+        const back = await storage.upsertEntry({ date: '2026-03-01', mood: 'A', note: 'slept well', baseMood: 'A', baseNote: '' });
+        expect(back).toMatchObject({ mood: 'C', note: 'slept well', moodAt: c.moodAt });
+    });
+
+    it('takes the grade the save chose when it changes the grade', async () => {
+        const storage = require('./moodStorage');
+        await graded('C');
+        await storage.deleteEntry('2026-03-01');
+        const back = await storage.upsertEntry({ date: '2026-03-01', mood: 'B', note: '', baseMood: 'A', baseNote: '' });
+        expect(back.mood).toBe('B');
+    });
+
+    it('keeps the grade on disk across a relaunch, and forgets it once the day is back', async () => {
+        const storage = require('./moodStorage');
+        await graded('C');
+        await storage.deleteEntry('2026-03-01');
+        storage.resetEntriesStorageSessionStateForTests();
+        const back = await storage.upsertEntry({ date: '2026-03-01', mood: 'A', note: 'one', baseMood: 'A', baseNote: '' });
+        expect(back.mood).toBe('C');
+        const mod = require('@react-native-async-storage/async-storage');
+        expect(JSON.parse(await (mod?.default ?? mod).getItem(storage.REMOVED_GRADES_KEY))).toEqual({});
+    });
+
+    it('keeps the grade a pull removed the day with', async () => {
+        const storage = require('./moodStorage');
+        const c = await graded('C');
+        await storage.mergeAllEntriesForSync(() => ({}));
+        const back = await storage.upsertEntry({ date: '2026-03-01', mood: 'A', note: 'two', baseMood: 'A', baseNote: '' });
+        expect(back).toMatchObject({ mood: 'C', moodAt: c.moodAt });
+    });
+
+    it('clears the kept grades with the rest of the entries', async () => {
+        const storage = require('./moodStorage');
+        await graded('C');
+        await storage.deleteEntry('2026-03-01');
+        await storage.clearAllEntries();
+        const back = await storage.upsertEntry({ date: '2026-03-01', mood: 'A', note: 'three', baseMood: 'A', baseNote: '' });
+        expect(back.mood).toBe('A');
     });
 });

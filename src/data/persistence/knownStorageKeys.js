@@ -9,6 +9,7 @@ import { SCHEMA_META_STORAGE_KEY } from './schemaConstants';
 export const KAIRO_PRIMARY_SNAPSHOT_KEYS = [
     SCHEMA_META_STORAGE_KEY,
     'kairo.entries',
+    'kairo.entries.removedGrades.v1',
     'kairo.settings',
     'kairo.habitSelections',
     'kairo.trackedHabits',

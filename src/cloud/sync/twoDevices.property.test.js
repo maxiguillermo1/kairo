@@ -434,9 +434,9 @@ describe('two phones, one account', () => {
 
 describe('one phone: a day deleted under an open editor', () => {
     // Row 88: the person grades a day A, then C, deletes it, and saves a note from an editor opened while
-    // it showed A. The queue sends grade C, the newest any save chose (row 85), and the day comes back C
-    // on both phones once they sync. Until then this phone shows A, since a delete keeps no grade here.
-    it.failing('shows the newest grade at once when an untouched editor brings the day back', async () => {
+    // it showed A. The queue sends grade C, the newest any save chose (row 85), and the phone shows C at
+    // once too, since the delete kept the grade it removed on the phone.
+    it('shows the newest grade at once when an untouched editor brings the day back', async () => {
         phones = createPhones();
         await syncUntilQuiet(phones);
         await save(phones.B, '2026-03-01', 'A', '');
@@ -2073,11 +2073,8 @@ async function checkOwnDays(writes, session) {
         const own = (w) => w?.device === phone && w.index >= session[phone];
         const grade = ws.findLast((w) => w.type !== 'delete' && w.gradeChanged);
         const note = ws.findLast((w) => w.type === 'delete' || w.noteChanged);
-        // Row 88 (open): a day a delete removed, brought back by a save that left the grade as its editor
-        // opened, shows that editor's grade until the phone syncs, though the queue sends the newer one.
-        const broughtBack = grade && ws.some((w) => w.type === 'delete' && w.index > grade.index);
         const want = {
-            ...(own(grade) && !broughtBack ? { mood: grade.mood } : {}),
+            ...(own(grade) ? { mood: grade.mood } : {}),
             ...(own(note) ? { note: note.type === 'delete' ? '' : note.note } : {}),
         };
         const shown = Object.fromEntries(Object.keys(want).map((part) => [part, held?.[part] ?? (part === 'note' ? '' : null)]));
