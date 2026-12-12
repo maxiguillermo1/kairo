@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 
 /// The schema this build writes. `PRAGMA user_version` holds the file's.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const CLOCK_KEY: &str = "change_clock_ms";
 
 /// A reminder is one line. The React Native app's limit, so its reminders come in whole.
@@ -23,10 +23,13 @@ pub struct Reminder {
     /// The time of day to be reminded, in minutes after midnight, or none. A cue inside the app:
     /// Kairo sends no notification.
     pub remind_minutes: Option<u16>,
+    /// Its place in the day's list, lowest first. The person's own order, when they have set one.
+    pub sort_index: i64,
     pub created_at_ms: i64,
     pub title_at_ms: i64,
     pub done_at_ms: i64,
     pub remind_at_ms: i64,
+    pub order_at_ms: i64,
 }
 
 /// A day has this many minutes. A reminder's time of day is below it.
@@ -53,15 +56,32 @@ pub struct Entry {
 /// at `NOTE_MAX_CHARS` characters.
 pub fn normalize_note(note: &str) -> String {
     let collapsed = note.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cut: String = collapsed.chars().take(NOTE_MAX_CHARS).collect();
-    cut.trim_end().to_owned()
+    whole_characters(&collapsed, NOTE_MAX_CHARS).trim_end().to_owned()
+}
+
+/// The start of `text` that fits in `limit` Unicode scalars without cutting through a character
+/// as the person sees one: a letter keeps its accent, a flag both its halves, a family emoji all
+/// its people. What does not fit whole is left out whole.
+fn whole_characters(text: &str, limit: usize) -> &str {
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut scalars = 0;
+    let mut end = 0;
+    for (at, cluster) in text.grapheme_indices(true) {
+        scalars += cluster.chars().count();
+        if scalars > limit {
+            break;
+        }
+        end = at + cluster.len();
+    }
+    &text[..end]
 }
 
 /// A reminder's words as stored: one line, trimmed, at most `REMINDER_TITLE_MAX_CHARS`. None when empty.
 pub(crate) fn normalize_reminder_title(title: &str) -> Option<String> {
     let collapsed = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cut: String = collapsed.chars().take(REMINDER_TITLE_MAX_CHARS).collect();
-    let cut = cut.trim_end().to_owned();
+    let cut = whole_characters(&collapsed, REMINDER_TITLE_MAX_CHARS)
+        .trim_end()
+        .to_owned();
     if cut.is_empty() { None } else { Some(cut) }
 }
 
@@ -152,8 +172,8 @@ impl Store {
         if found < 4 {
             let tx = conn.transaction()?;
             // A removed day leaves the time it was removed, so an older copy of the day arriving later
-            // (an export read in again, another phone) does not bring it back. The record goes when
-            // the day is made again.
+            // (an export read in again, another phone) does not bring it back. The record stays when
+            // the day is graded again: it is a floor for every older part of the day.
             tx.execute_batch(
                 "CREATE TABLE removed_days (
                     date TEXT PRIMARY KEY NOT NULL CHECK (length(date) = 10),
@@ -176,14 +196,30 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if found < 6 {
+            let tx = conn.transaction()?;
+            // A reminder's place in its day's list, with the time that last changed. Reminders made
+            // before this keep the order they showed in: the order they were made.
+            tx.execute_batch(
+                "ALTER TABLE reminders ADD COLUMN sort_index INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE reminders ADD COLUMN order_at_ms INTEGER NOT NULL DEFAULT 0;
+                 UPDATE reminders SET order_at_ms = created_at_ms, sort_index = (
+                     SELECT count(*) FROM reminders earlier
+                     WHERE earlier.date = reminders.date
+                       AND (earlier.created_at_ms < reminders.created_at_ms
+                            OR (earlier.created_at_ms = reminders.created_at_ms AND earlier.id < reminders.id)));
+                 PRAGMA user_version = 6;",
+            )?;
+            tx.commit()?;
+        }
         Ok(Store { conn })
     }
 
     /// The day's reminders in the order they were made. Deleted ones are not shown.
     pub fn reminders_for(&self, day: Day) -> Result<Vec<Reminder>, CoreError> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT id, title, done, remind_minutes, created_at_ms, title_at_ms, done_at_ms, remind_at_ms FROM reminders
-             WHERE date = ?1 AND deleted_at_ms IS NULL ORDER BY created_at_ms, id",
+            "SELECT id, title, done, remind_minutes, sort_index, created_at_ms, title_at_ms, done_at_ms, remind_at_ms, order_at_ms
+             FROM reminders WHERE date = ?1 AND deleted_at_ms IS NULL ORDER BY sort_index, created_at_ms, id",
         )?;
         let rows = statement.query_map(params![day.key()], |row| {
             Ok(Reminder {
@@ -192,10 +228,12 @@ impl Store {
                 title: row.get(1)?,
                 done: row.get(2)?,
                 remind_minutes: row.get(3)?,
-                created_at_ms: row.get(4)?,
-                title_at_ms: row.get(5)?,
-                done_at_ms: row.get(6)?,
-                remind_at_ms: row.get(7)?,
+                sort_index: row.get(4)?,
+                created_at_ms: row.get(5)?,
+                title_at_ms: row.get(6)?,
+                done_at_ms: row.get(7)?,
+                remind_at_ms: row.get(8)?,
+                order_at_ms: row.get(9)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -212,12 +250,31 @@ impl Store {
     ) -> Result<Reminder, CoreError> {
         let title = normalize_reminder_title(title).ok_or(CoreError::EmptyReminder)?;
         let tx = self.conn.transaction()?;
-        let at = stamp(&tx, wall_ms)?;
-        let id = format!("{device}-{at}");
+        // The id is this phone's own id and the time of the change. A file read in can already
+        // hold that very id, so the next free moment is taken.
+        let (id, at) = loop {
+            let at = stamp(&tx, wall_ms)?;
+            let id = format!("{device}-{at}");
+            let taken: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM reminders WHERE id = ?1)",
+                params![id],
+                |row| row.get(0),
+            )?;
+            if !taken {
+                break (id, at);
+            }
+        };
+        // A new reminder goes last, after every reminder the day has had, deleted ones included,
+        // so one that comes back from another phone does not land on top of it.
+        let sort_index: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(sort_index) + 1, 0) FROM reminders WHERE date = ?1",
+            params![day.key()],
+            |row| row.get(0),
+        )?;
         tx.execute(
-            "INSERT INTO reminders (id, date, title, done, created_at_ms, title_at_ms, done_at_ms, remind_at_ms)
-             VALUES (?1, ?2, ?3, 0, ?4, ?4, ?4, ?4)",
-            params![id, day.key(), title, at],
+            "INSERT INTO reminders (id, date, title, done, sort_index, created_at_ms, title_at_ms, done_at_ms, remind_at_ms, order_at_ms)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?5, ?5, ?5, ?5)",
+            params![id, day.key(), title, sort_index, at],
         )?;
         tx.commit()?;
         Ok(Reminder {
@@ -226,10 +283,12 @@ impl Store {
             title,
             done: false,
             remind_minutes: None,
+            sort_index,
             created_at_ms: at,
             title_at_ms: at,
             done_at_ms: at,
             remind_at_ms: at,
+            order_at_ms: at,
         })
     }
 
@@ -335,12 +394,14 @@ impl Store {
             }
             None => {
                 let at = stamp(&tx, wall_ms)?;
+                // A note nobody has written has no time, as in the React Native app. Stamped with
+                // the grade's time it would count as newer than a real note written on another
+                // phone, and that note would be dropped when the two meet.
                 tx.execute(
                     "INSERT INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms, mood_at_ms, note_at_ms)
-                     VALUES (?1, ?2, '', ?3, ?3, ?3, ?3)",
+                     VALUES (?1, ?2, '', ?3, ?3, ?3, 0)",
                     params![day.key(), mood.as_str(), at],
                 )?;
-                tx.execute("DELETE FROM removed_days WHERE date = ?1", params![day.key()])?;
                 Entry {
                     day,
                     mood,
@@ -348,7 +409,7 @@ impl Store {
                     created_at_ms: at,
                     updated_at_ms: at,
                     mood_at_ms: at,
-                    note_at_ms: at,
+                    note_at_ms: 0,
                 }
             }
         };
@@ -380,17 +441,21 @@ impl Store {
         Ok(entry)
     }
 
-    /// Removes the day and records when, so an older copy of it cannot bring it back. True when
-    /// there was one. A day that is not there is left alone and nothing is recorded.
+    /// Removes the day and records when. True when there was one. A day that is not there is left
+    /// alone and nothing is recorded.
+    ///
+    /// The record is the time of the day's last removal, and it stays when the day is graded again:
+    /// a copy of the day from before that time, arriving later from a file or another phone, is
+    /// older than the removal whether or not the day has since come back.
     pub fn delete_day(&mut self, day: Day, wall_ms: i64) -> Result<bool, CoreError> {
         let tx = self.conn.transaction()?;
         if tx.execute("DELETE FROM mood_entries WHERE date = ?1", params![day.key()])? == 0 {
             return Ok(false);
         }
         let at = stamp(&tx, wall_ms)?;
-        // A day is live or removed, never both: making a day clears this record first.
         tx.execute(
-            "INSERT INTO removed_days (date, removed_at_ms) VALUES (?1, ?2)",
+            "INSERT INTO removed_days (date, removed_at_ms) VALUES (?1, ?2)
+             ON CONFLICT(date) DO UPDATE SET removed_at_ms = excluded.removed_at_ms",
             params![day.key(), at],
         )?;
         tx.commit()?;
@@ -665,7 +730,8 @@ mod tests {
                 made.mood_at_ms,
                 made.note_at_ms
             ),
-            (Mood::B, "", 1_000, 1_000, 1_000)
+            // The note nobody has written yet has no time.
+            (Mood::B, "", 1_000, 1_000, 0)
         );
         let noted = store.set_note(d, "  Long   walk\nby the river ", 2_000).unwrap();
         assert_eq!(noted.note, "Long walk by the river");
@@ -768,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn a_removed_day_leaves_when_it_was_removed_until_the_day_is_made_again() {
+    fn a_removed_day_keeps_when_it_was_last_removed() {
         let mut store = Store::open_in_memory().unwrap();
         let d = day("2026-03-01");
         store.set_mood(d, Mood::B, 1_000).unwrap();
@@ -782,9 +848,10 @@ mod tests {
         assert!(!store.delete_day(day("2026-03-02"), 9_000).unwrap());
         assert_eq!(removed_days(&store), vec![("2026-03-01".to_owned(), 2_001)]);
         assert_eq!(store.change_clock().unwrap().last_ms(), 2_001);
-        // Made again: the day is live and the record of its removal is gone.
+        // Graded again: the day is live, and when it was last removed is still kept, since a copy
+        // of the day from before then is no newer for the day having come back.
         store.set_mood(d, Mood::A, 10).unwrap();
-        assert!(removed_days(&store).is_empty());
+        assert_eq!(removed_days(&store), vec![("2026-03-01".to_owned(), 2_001)]);
         // Removed a second time: the newer removal is the one kept.
         assert!(store.delete_day(d, 10).unwrap());
         assert_eq!(removed_days(&store), vec![("2026-03-01".to_owned(), 2_003)]);
@@ -1121,6 +1188,98 @@ mod tests {
     }
 
     #[test]
+    fn reminders_keep_the_order_they_were_made_in_and_a_new_one_goes_last() {
+        let mut store = Store::open_in_memory().unwrap();
+        let d = day("2026-03-01");
+        let first = store.add_reminder(d, "first", "phoneA", 1_000).unwrap();
+        let second = store.add_reminder(d, "second", "phoneA", 2_000).unwrap();
+        assert_eq!((first.sort_index, first.order_at_ms), (0, 1_000));
+        assert_eq!((second.sort_index, second.order_at_ms), (1, 2_000));
+        // A deleted reminder keeps its place, so a new one does not take it.
+        store.delete_reminder(&second.id, 3_000).unwrap();
+        let third = store.add_reminder(d, "third", "phoneA", 4_000).unwrap();
+        assert_eq!(third.sort_index, 2);
+        // Another day starts its own count.
+        assert_eq!(
+            store
+                .add_reminder(day("2026-03-02"), "elsewhere", "phoneA", 5_000)
+                .unwrap()
+                .sort_index,
+            0
+        );
+        let titles: Vec<String> = store
+            .reminders_for(d)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.title)
+            .collect();
+        assert_eq!(titles, ["first", "third"]);
+        assert_eq!(store.reminders_for(d).unwrap(), vec![first, third]);
+    }
+
+    #[test]
+    fn reminders_from_before_they_had_a_place_keep_the_order_they_showed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        {
+            // A file as schema 5 left it: reminders without the two columns, shown in the order made.
+            let mut store = Store::open(&path).unwrap();
+            store
+                .add_reminder(day("2026-03-01"), "made first", "phoneA", 1_000)
+                .unwrap();
+            store
+                .add_reminder(day("2026-03-01"), "made second", "phoneA", 2_000)
+                .unwrap();
+            store
+                .add_reminder(day("2026-03-02"), "another day", "phoneA", 3_000)
+                .unwrap();
+            store
+                .conn
+                .execute_batch(
+                    "ALTER TABLE reminders DROP COLUMN sort_index;
+                 ALTER TABLE reminders DROP COLUMN order_at_ms;
+                 PRAGMA user_version = 5;",
+                )
+                .unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        let held = store.reminders_for(day("2026-03-01")).unwrap();
+        let places: Vec<(&str, i64, i64)> = held
+            .iter()
+            .map(|r| (r.title.as_str(), r.sort_index, r.order_at_ms))
+            .collect();
+        assert_eq!(places, [("made first", 0, 1_000), ("made second", 1, 2_000)]);
+        assert_eq!(store.reminders_for(day("2026-03-02")).unwrap()[0].sort_index, 0);
+        assert_eq!(
+            store
+                .add_reminder(day("2026-03-01"), "made third", "phoneA", 5)
+                .unwrap()
+                .sort_index,
+            2
+        );
+    }
+
+    #[test]
+    fn a_note_cut_at_the_limit_keeps_whole_characters() {
+        // 199 letters, then a character made of two scalars: it does not fit whole, so it is left out.
+        let accented = normalize_note(&format!("{}e\u{301}", "a".repeat(199)));
+        assert_eq!(accented, "a".repeat(199));
+        // The same character fits whole one letter earlier.
+        let fits = normalize_note(&format!("{}e\u{301}", "a".repeat(198)));
+        assert_eq!(fits.chars().count(), 200);
+        assert!(fits.ends_with("e\u{301}"));
+        // A family of four is seven scalars and one character: 28 fit in 200, never a broken 29th.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        assert_eq!(normalize_note(&family.repeat(60)), family.repeat(28));
+        // Plain text is cut where it always was.
+        assert_eq!(normalize_note(&"a".repeat(250)), "a".repeat(200));
+        assert_eq!(
+            normalize_reminder_title(&format!("{}\u{1F1FA}\u{1F1F8}", "a".repeat(199))),
+            Some("a".repeat(199))
+        );
+    }
+
+    #[test]
     fn a_reminder_from_before_times_of_day_has_none_as_of_when_it_was_made() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kairo.db");
@@ -1135,6 +1294,8 @@ mod tests {
                 .execute_batch(
                     "ALTER TABLE reminders DROP COLUMN remind_minutes;
                  ALTER TABLE reminders DROP COLUMN remind_at_ms;
+                 ALTER TABLE reminders DROP COLUMN sort_index;
+                 ALTER TABLE reminders DROP COLUMN order_at_ms;
                  PRAGMA user_version = 4;",
                 )
                 .unwrap();
@@ -1428,12 +1589,18 @@ mod tests {
                 let map: Vec<(u32, Mood)> = store.year(2026).unwrap().into_iter().map(|(d, m)| (d.day_of_month(), m)).collect();
                 prop_assert_eq!(map, model.iter().map(|(d, (m, _))| (*d, *m)).collect::<Vec<_>>());
                 prop_assert_eq!(store.change_clock().unwrap().last_ms(), newest);
-                // A day is live or removed, never both, and every removed day says when.
-                let both: i64 = store
+                // A day that is live after a removal was graded after it: nothing from before a
+                // removal is ever live.
+                let older: i64 = store
                     .conn
-                    .query_row("SELECT count(*) FROM removed_days WHERE date IN (SELECT date FROM mood_entries)", [], |r| r.get(0))
+                    .query_row(
+                        "SELECT count(*) FROM removed_days r JOIN mood_entries m ON m.date = r.date
+                         WHERE m.mood_at_ms <= r.removed_at_ms OR (m.note_at_ms <> 0 AND m.note_at_ms <= r.removed_at_ms)",
+                        [],
+                        |r| r.get(0),
+                    )
                     .unwrap();
-                prop_assert_eq!(both, 0);
+                prop_assert_eq!(older, 0);
             }
         }
     }

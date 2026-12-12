@@ -1,6 +1,10 @@
 /// The time a change is stamped with: the phone's clock, but never earlier than a change already
 /// stamped or seen. A phone whose clock was set back still orders its next change after its last
 /// one (the React Native app's audit row 86; a hybrid logical clock with no node id).
+/// 2200-01-01 UTC. A time at or past it is not a time: the React Native app's change clock ignores
+/// one, the import leaves one out, and this clock does not follow a phone that reads one.
+pub const LATEST_TIME_MS: i64 = 7_258_118_400_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ChangeClock {
     last_ms: i64,
@@ -17,6 +21,9 @@ impl ChangeClock {
 
     /// The time for a change made now, later than every time given out or observed before.
     pub fn next(&mut self, wall_ms: i64) -> i64 {
+        // A clock reading past 2200 would pin every later change to one moment, and then two
+        // changes no longer order and two reminders share an id. It is passed over instead.
+        let wall_ms = if wall_ms < LATEST_TIME_MS { wall_ms } else { 0 };
         self.last_ms = wall_ms.max(self.last_ms.saturating_add(1));
         self.last_ms
     }

@@ -306,7 +306,9 @@ fn reminders_are_read_from_each_days_list() {
                 remind_minutes: Some(570),
                 created_at_ms: 100,
                 done_at_ms: 400,
-                remind_at_ms: 100
+                remind_at_ms: 100,
+                order_at_ms: 100,
+                sort_index: 0
             },
             ImportedReminder {
                 id: "task-b".into(),
@@ -317,7 +319,9 @@ fn reminders_are_read_from_each_days_list() {
                 remind_minutes: None,
                 created_at_ms: 200,
                 done_at_ms: 200,
-                remind_at_ms: 900
+                remind_at_ms: 900,
+                order_at_ms: 200,
+                sort_index: 1
             },
             // No made time: there by the time of the export. The React Native app's 200 characters come in whole.
             ImportedReminder {
@@ -329,7 +333,9 @@ fn reminders_are_read_from_each_days_list() {
                 remind_minutes: None,
                 created_at_ms: EXPORTED,
                 done_at_ms: EXPORTED,
-                remind_at_ms: EXPORTED
+                remind_at_ms: EXPORTED,
+                order_at_ms: EXPORTED,
+                sort_index: 2
             },
         ]
     );
@@ -618,10 +624,41 @@ fn a_day_removed_here_stays_removed_when_an_older_file_is_read_again() {
         (Mood::A, "written on the old phone")
     );
     assert_eq!(summary.days_added, 1);
-    // Live again, so the record of the removal is gone, and removing it again works as before.
-    assert!(dump(&store).iter().all(|row| !row.starts_with("removed_days")));
+    // Live again, and the time of the removal is still kept: the copy from before it is as old as
+    // it was, so reading that file now changes nothing, where it used to be merged into the live day.
+    assert!(dump(&store).iter().any(|row| row.starts_with("removed_days")));
+    let before = dump(&store);
+    let older = store.import(&with_note_at(removed_at_ms - 1)).unwrap();
+    assert_eq!((older.days_added, older.days_changed), (0, 0));
+    assert_eq!(dump(&store), before);
     assert!(store.delete_day(d, 10).unwrap());
     assert_eq!(store.entry(d).unwrap(), None);
+}
+
+#[test]
+fn a_note_from_before_a_removal_does_not_ride_back_in_on_a_later_grade() {
+    // Removed here. On the old phone the day kept its old note and was graded again afterwards.
+    let d = day("2026-03-01");
+    let mut store = Store::open_in_memory().unwrap();
+    store.set_mood(d, Mood::C, 500).unwrap();
+    store.set_note(d, "removed with the day", 600).unwrap();
+    assert!(store.delete_day(d, 1_000).unwrap());
+    let entry = json!({ "date": "2026-03-01", "mood": "B", "note": "removed with the day", "createdAt": 400, "updatedAt": 1_200, "moodAt": 1_200, "noteAt": 600 });
+    let regraded =
+        ReactNativeExport::parse(&file(2_000, &[(ENTRIES_KEY, json!({ "2026-03-01": entry }))])).unwrap();
+    store.import(&regraded).unwrap();
+    let back = store.entry(d).unwrap().unwrap();
+    // The grade is newer than the removal and brings the day back. The note is not, and stays gone.
+    assert_eq!((back.mood, back.note.as_str(), back.note_at_ms), (Mood::B, "", 0));
+    // The same holds when the day was graded again here first.
+    let mut store = Store::open_in_memory().unwrap();
+    store.set_mood(d, Mood::C, 500).unwrap();
+    store.set_note(d, "removed with the day", 600).unwrap();
+    assert!(store.delete_day(d, 1_000).unwrap());
+    store.set_mood(d, Mood::A, 1_100).unwrap();
+    store.import(&regraded).unwrap();
+    let back = store.entry(d).unwrap().unwrap();
+    assert_eq!((back.mood, back.note.as_str()), (Mood::B, ""));
 }
 
 #[test]

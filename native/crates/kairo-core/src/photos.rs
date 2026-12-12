@@ -23,10 +23,13 @@ pub struct PhotoStore {
 fn parse_name(name: &str) -> Option<(Day, u64)> {
     let rest = name.strip_suffix(".jpg")?;
     let (day, stamp) = rest.split_once('.')?;
-    if stamp.is_empty() || stamp.len() > 15 || !stamp.bytes().all(|b| b.is_ascii_digit()) {
+    // Only a name `file_name` writes: digits with no leading zero, within u64. A name read more
+    // loosely than it is written is a photo that shows once and is gone after the next open.
+    let parsed: u64 = stamp.parse().ok()?;
+    if parsed.to_string() != stamp {
         return None;
     }
-    Some((Day::parse(day).ok()?, stamp.parse().ok()?))
+    Some((Day::parse(day).ok()?, parsed))
 }
 
 fn is_part(name: &str) -> bool {

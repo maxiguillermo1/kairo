@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
 
 use crate::store::{normalize_reminder_title, observe, read_entry};
-use crate::{CoreError, Day, Habit, MINUTES_IN_A_DAY, Mood, Store, normalize_note};
+use crate::{CoreError, Day, Habit, LATEST_TIME_MS, MINUTES_IN_A_DAY, Mood, Store, normalize_note};
 
 const KIND: &str = "kairo.localExport.v1";
 const FORMAT_REVISION: i64 = 1;
@@ -25,8 +25,6 @@ const TRACKED_TIMES_KEY: &str = "kairo.trackedHabits.syncTimes";
 const GOALS_KEY: &str = "kairo.goals";
 const CHANGE_CLOCK_KEY: &str = "kairo.sync.changeClock.v1";
 const DAY_REMINDERS_PREFIX: &str = "kairo.tasks.day.";
-/// 2200-01-01 UTC. The React Native app's change clock ignores a time at or past it, and so does this.
-const LATEST_TIME_MS: i64 = 7_258_118_400_000;
 /// Longer than any id either app makes. A longer one is not an id.
 const REMINDER_ID_MAX_CHARS: usize = 128;
 
@@ -64,9 +62,12 @@ pub struct ImportedReminder {
     pub done: bool,
     /// Minutes after midnight, or none.
     pub remind_minutes: Option<u16>,
+    /// Its place in the day's list, lowest first.
+    pub sort_index: i64,
     pub created_at_ms: i64,
     pub done_at_ms: i64,
     pub remind_at_ms: i64,
+    pub order_at_ms: i64,
 }
 
 /// What the file holds that this build does not read in. The file is not changed, so a later build
@@ -125,10 +126,48 @@ fn time(value: Option<&Value>) -> Option<i64> {
 fn stored(kv: &Map<String, Value>, key: &str) -> Result<Option<Value>, CoreError> {
     match kv.get(key) {
         None => Ok(None),
-        Some(Value::String(text)) => serde_json::from_str(text)
+        Some(Value::String(text)) => serde_json::from_str(&mend_lone_surrogates(text))
             .map(Some)
             .map_err(|_| bad(&format!("{key} is not readable"))),
         Some(_) => Err(bad(&format!("{key} is not text"))),
+    }
+}
+
+/// `JSON.parse` keeps half of a surrogate pair written as an escape, and serde_json refuses it.
+/// The React Native app can write one: its note limit cuts by UTF-16 unit, through an emoji. Each
+/// lone half is read as U+FFFD, so one cut note does not make a whole part of the file unreadable.
+fn mend_lone_surrogates(text: &str) -> std::borrow::Cow<'_, str> {
+    let bytes = text.as_bytes();
+    let unit = |at: usize| -> Option<u16> {
+        let hex = bytes.get(at..at + 6)?;
+        if hex[0] != b'\\' || hex[1] != b'u' || !hex[2..].iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        u16::from_str_radix(std::str::from_utf8(&hex[2..]).ok()?, 16).ok()
+    };
+    let (mut out, mut copied, mut at) = (String::new(), 0, 0);
+    while at < bytes.len() {
+        if bytes[at] != b'\\' {
+            at += 1;
+            continue;
+        }
+        match unit(at) {
+            Some(0xD800..=0xDBFF) if matches!(unit(at + 6), Some(0xDC00..=0xDFFF)) => at += 12,
+            Some(0xD800..=0xDFFF) => {
+                out.push_str(&text[copied..at]);
+                out.push_str("\\ufffd");
+                at += 6;
+                copied = at;
+            }
+            // Any other escape, an escaped backslash included: step over what it escapes.
+            _ => at += 2,
+        }
+    }
+    if copied == 0 {
+        std::borrow::Cow::Borrowed(text)
+    } else {
+        out.push_str(&text[copied..]);
+        std::borrow::Cow::Owned(out)
     }
 }
 
@@ -213,7 +252,9 @@ fn read_day(key: &str, value: &Value) -> Option<ImportedDay> {
         day,
         mood,
         note,
-        created_at_ms,
+        // A day was made no later than its grade was set. The React Native app can write a grade
+        // time of 1 on a day made now, and the day must not then read as changed before it was made.
+        created_at_ms: created_at_ms.min(mood_at_ms),
         mood_at_ms,
         note_at_ms,
     })
@@ -304,7 +345,7 @@ fn read_tracking(
 
 /// `normalizeDayShardItem` from the React Native app's `tasksStorage.js`. A reminder with no made
 /// time was there by the time the file was made.
-fn read_reminder(day: Day, value: &Value, as_of_ms: i64) -> Option<ImportedReminder> {
+fn read_reminder(day: Day, value: &Value, place: usize, as_of_ms: i64) -> Option<ImportedReminder> {
     let id = value.get("id")?.as_str()?;
     if id.is_empty() || id.chars().count() > REMINDER_ID_MAX_CHARS {
         return None;
@@ -321,15 +362,24 @@ fn read_reminder(day: Day, value: &Value, as_of_ms: i64) -> Option<ImportedRemin
         .filter(|minutes| (0.0..f64::from(MINUTES_IN_A_DAY)).contains(minutes))
         .map(|minutes| minutes as u16);
     let remind_at_ms = time(value.get("remindAt")).unwrap_or(created_at_ms);
+    // Its place in the day's list, as the person left it. With none written, where it sits in the file.
+    let sort_index = value
+        .get("sortIndex")
+        .and_then(Value::as_f64)
+        .filter(|index| index.is_finite() && index.abs() < 1e15)
+        .map_or(place as i64, |index| index.floor() as i64);
+    let order_at_ms = time(value.get("orderAt")).unwrap_or(created_at_ms);
     Some(ImportedReminder {
         id: id.to_owned(),
         day,
         title,
         done: value.get("done").and_then(Value::as_bool) == Some(true),
         remind_minutes,
+        sort_index,
         created_at_ms,
         done_at_ms,
         remind_at_ms,
+        order_at_ms,
     })
 }
 
@@ -341,13 +391,13 @@ fn read_reminders(kv: &Map<String, Value>, as_of_ms: i64, left_out: &mut LeftOut
         };
         let items = value
             .as_str()
-            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+            .and_then(|text| serde_json::from_str::<Value>(&mend_lone_surrogates(text)).ok());
         let (Ok(day), Some(Value::Array(items))) = (Day::parse(date), items) else {
             left_out.unreadable += 1;
             continue;
         };
-        for item in &items {
-            match read_reminder(day, item, as_of_ms) {
+        for (place, item) in items.iter().enumerate() {
+            match read_reminder(day, item, place, as_of_ms) {
                 // One id is one reminder. A second with the same id is not read.
                 Some(reminder) if reminders.iter().all(|held| held.id != reminder.id) => {
                     reminders.push(reminder)
@@ -389,7 +439,8 @@ impl Store {
             newest = newest
                 .max(reminder.created_at_ms)
                 .max(reminder.done_at_ms)
-                .max(reminder.remind_at_ms);
+                .max(reminder.remind_at_ms)
+                .max(reminder.order_at_ms);
             merge_reminder(&tx, reminder, &mut summary)?;
         }
 
@@ -399,32 +450,40 @@ impl Store {
     }
 }
 
+/// A day removed here keeps the time of its last removal, and that time is a floor for what a file
+/// can bring: a copy of the day whose grade and note are both older than it is not read, and from
+/// a copy that is read, a note older than it does not count. This holds whether or not the day has
+/// been graded again since, so two files leave the same day in whichever order they are read.
+/// A change at the removal's own moment counts as after it.
 fn merge_day(tx: &Transaction<'_>, day: &ImportedDay, summary: &mut ImportSummary) -> Result<(), CoreError> {
+    let removed_at_ms: i64 = tx
+        .query_row(
+            "SELECT removed_at_ms FROM removed_days WHERE date = ?1",
+            params![day.day.key()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    if day.mood_at_ms.max(day.note_at_ms) < removed_at_ms {
+        return Ok(());
+    }
+    let (file_note, file_note_at_ms) = if day.note_at_ms >= removed_at_ms {
+        (day.note.as_str(), day.note_at_ms)
+    } else {
+        ("", 0)
+    };
     let Some(held) = read_entry(tx, day.day)? else {
-        // A day removed here after the file's last change to it stays removed. A change at the same
-        // moment or later makes it live again, as it would coming from another phone.
-        let removed_at_ms: Option<i64> = tx
-            .query_row(
-                "SELECT removed_at_ms FROM removed_days WHERE date = ?1",
-                params![day.day.key()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if removed_at_ms.is_some_and(|removed_at_ms| removed_at_ms > day.mood_at_ms.max(day.note_at_ms)) {
-            return Ok(());
-        }
-        tx.execute("DELETE FROM removed_days WHERE date = ?1", params![day.day.key()])?;
         tx.execute(
             "INSERT INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms, mood_at_ms, note_at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 day.day.key(),
                 day.mood.as_str(),
-                day.note,
+                file_note,
                 day.created_at_ms,
-                day.mood_at_ms.max(day.note_at_ms),
+                day.mood_at_ms.max(file_note_at_ms),
                 day.mood_at_ms,
-                day.note_at_ms
+                file_note_at_ms
             ],
         )?;
         summary.days_added += 1;
@@ -435,8 +494,8 @@ fn merge_day(tx: &Transaction<'_>, day: &ImportedDay, summary: &mut ImportSummar
     } else {
         (held.mood, held.mood_at_ms)
     };
-    let (note, note_at_ms) = if (day.note_at_ms, day.note.as_str()) > (held.note_at_ms, held.note.as_str()) {
-        (day.note.as_str(), day.note_at_ms)
+    let (note, note_at_ms) = if (file_note_at_ms, file_note) > (held.note_at_ms, held.note.as_str()) {
+        (file_note, file_note_at_ms)
     } else {
         (held.note.as_str(), held.note_at_ms)
     };
@@ -533,6 +592,11 @@ fn merge_tracking(
 }
 
 struct HeldReminder {
+    date: String,
+    title: String,
+    title_at_ms: i64,
+    sort_index: i64,
+    order_at_ms: i64,
     done: bool,
     remind_minutes: Option<u16>,
     created_at_ms: i64,
@@ -552,7 +616,8 @@ fn merge_reminder(
 ) -> Result<(), CoreError> {
     let held: Option<HeldReminder> = tx
         .query_row(
-            "SELECT done, remind_minutes, created_at_ms, done_at_ms, remind_at_ms, deleted_at_ms
+            "SELECT done, remind_minutes, created_at_ms, done_at_ms, remind_at_ms, deleted_at_ms, date, title, title_at_ms,
+                    sort_index, order_at_ms
              FROM reminders WHERE id = ?1",
             params![reminder.id],
             |row| {
@@ -563,23 +628,30 @@ fn merge_reminder(
                     done_at_ms: row.get(3)?,
                     remind_at_ms: row.get(4)?,
                     deleted_at_ms: row.get(5)?,
+                    date: row.get(6)?,
+                    title: row.get(7)?,
+                    title_at_ms: row.get(8)?,
+                    sort_index: row.get(9)?,
+                    order_at_ms: row.get(10)?,
                 })
             },
         )
         .optional()?;
     let Some(held) = held else {
         tx.execute(
-            "INSERT INTO reminders (id, date, title, done, remind_minutes, created_at_ms, title_at_ms, done_at_ms, remind_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8)",
+            "INSERT INTO reminders (id, date, title, done, remind_minutes, sort_index, created_at_ms, title_at_ms, done_at_ms, remind_at_ms, order_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10)",
             params![
                 reminder.id,
                 reminder.day.key(),
                 reminder.title,
                 reminder.done,
                 reminder.remind_minutes,
+                reminder.sort_index,
                 reminder.created_at_ms,
                 reminder.done_at_ms,
-                reminder.remind_at_ms
+                reminder.remind_at_ms,
+                reminder.order_at_ms
             ],
         )?;
         summary.reminders_added += 1;
@@ -588,6 +660,10 @@ fn merge_reminder(
     let (done_at_ms, done) = (reminder.done_at_ms, reminder.done).max((held.done_at_ms, held.done));
     let (remind_at_ms, remind_minutes) =
         (reminder.remind_at_ms, reminder.remind_minutes).max((held.remind_at_ms, held.remind_minutes));
+    // Its place in the list goes to the newer copy too. Moving a reminder does not bring a deleted
+    // one back, so the place's time is not part of what keeps it alive.
+    let (order_at_ms, sort_index) =
+        (reminder.order_at_ms, reminder.sort_index).max((held.order_at_ms, held.sort_index));
     let live_at_ms = reminder
         .created_at_ms
         .max(reminder.done_at_ms)
@@ -596,22 +672,52 @@ fn merge_reminder(
         .deleted_at_ms
         .is_some_and(|deleted_at_ms| live_at_ms >= deleted_at_ms);
     let created_at_ms = held.created_at_ms.min(reminder.created_at_ms);
-    let same = (done, done_at_ms, remind_minutes, remind_at_ms, created_at_ms)
-        == (
-            held.done,
-            held.done_at_ms,
-            held.remind_minutes,
-            held.remind_at_ms,
-            held.created_at_ms,
-        );
+    // The file keeps no time for a reminder's words or its day: they are as old as the reminder.
+    // Two copies that disagree are settled like every other part, by time and then by value.
+    let file_day = reminder.day.key();
+    let (title_at_ms, title, date) = (reminder.created_at_ms, reminder.title.as_str(), file_day.as_str())
+        .max((held.title_at_ms, held.title.as_str(), held.date.as_str()));
+    let same = (
+        done,
+        done_at_ms,
+        remind_minutes,
+        remind_at_ms,
+        created_at_ms,
+        title_at_ms,
+        title,
+        date,
+    ) == (
+        held.done,
+        held.done_at_ms,
+        held.remind_minutes,
+        held.remind_at_ms,
+        held.created_at_ms,
+        held.title_at_ms,
+        held.title.as_str(),
+        held.date.as_str(),
+    ) && (sort_index, order_at_ms) == (held.sort_index, held.order_at_ms);
     if same && !comes_back {
         return Ok(());
     }
     tx.execute(
         "UPDATE reminders SET done = ?1, done_at_ms = ?2, remind_minutes = ?3, remind_at_ms = ?4, created_at_ms = ?5,
-                deleted_at_ms = CASE WHEN ?6 THEN NULL ELSE deleted_at_ms END
+                deleted_at_ms = CASE WHEN ?6 THEN NULL ELSE deleted_at_ms END,
+                title_at_ms = ?8, title = ?9, date = ?10, sort_index = ?11, order_at_ms = ?12
          WHERE id = ?7",
-        params![done, done_at_ms, remind_minutes, remind_at_ms, created_at_ms, comes_back, reminder.id],
+        params![
+            done,
+            done_at_ms,
+            remind_minutes,
+            remind_at_ms,
+            created_at_ms,
+            comes_back,
+            reminder.id,
+            title_at_ms,
+            title,
+            date,
+            sort_index,
+            order_at_ms
+        ],
     )?;
     let shows = held.deleted_at_ms.is_none() || comes_back;
     if comes_back || (shows && (done != held.done || remind_minutes != held.remind_minutes)) {

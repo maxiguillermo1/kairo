@@ -13,6 +13,8 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 thiserror = "2"
 # Reads the React Native app's export file. Values only: the import checks every field itself.
 serde_json = "1"
+# Where one character a person sees ends and the next begins, so a note is never cut through one.
+unicode-segmentation = "1"
 
 [dev-dependencies]
 proptest = "1"

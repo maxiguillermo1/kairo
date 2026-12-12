@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 873545a72e2f4986ff9f3b678768444f4059cf10f4a855cf98d1c4f1c931f990 # shrinks to one = Phone { as_of_ms: 20, days: [], check_offs: [], switches: [], reminders: [] }, two = Phone { as_of_ms: 20, days: [(0, 0, 1, 1, 1, 0)], check_offs: [], switches: [], reminders: [] }
+cc 56693afddbeccea0bf966df6a56584004c7a6dbaab7f7e0859b47321bf082be5 # shrinks to one = Phone { as_of_ms: 20, days: [], check_offs: [], switches: [], reminders: [(0, false, None, None, None), (1, false, None, None, None)] }, two = Phone { as_of_ms: 20, days: [], check_offs: [], switches: [], reminders: [(1, false, None, None, None)] }

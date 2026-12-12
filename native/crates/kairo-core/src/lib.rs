@@ -13,7 +13,7 @@ mod mood;
 mod photos;
 mod store;
 
-pub use clock::ChangeClock;
+pub use clock::{ChangeClock, LATEST_TIME_MS};
 pub use day::{Day, MonthLayout, year_layout};
 pub use error::CoreError;
 pub use habit::{Habit, HabitDay};
