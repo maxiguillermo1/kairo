@@ -13,13 +13,15 @@ Kairo **does not**:
 
 - Require an account for core journaling
 - Sell your data or use third-party advertising SDKs in the foundation product
-- Schedule push notifications or read your contacts, photos, location, or microphone (foundation release)
+- Schedule push notifications or read your contacts, location, or microphone (foundation release)
+- Read your photo library. A photo you add to a day comes through the iPhone's own photo picker, so Kairo receives only that photo. Kairo keeps a copy **on this device only**: it is never synced or uploaded, even when you are signed in
 
 ## Data we process
 
 | Data | Where it lives | Purpose |
 |------|----------------|---------|
 | Mood grades, notes, goals, habits, reminders | On-device storage (SQLite + AsyncStorage) | Core app functionality |
+| A photo you add to a day | On-device files only (`Documents/day-photos`), never synced | Remembering the day |
 | Appearance and extension toggles | On-device settings | Your preferences |
 | Same domains (when signed in) | Supabase Postgres in your configured project | Cloud backup & multi-device sync |
 | Account: email address, the name Sign in with Apple shares, account id (when signed in) | Supabase Auth in the same project | Signing in, and keeping your data to your account |
@@ -34,9 +36,9 @@ When cloud sync is enabled, synced data transits over TLS to Supabase. It is not
 
 ## Your choices
 
-- **Delete all data:** Settings → **Clear All Data** permanently removes mood, habit, goal, and reminder data from this device. When you're signed in, it removes them from the cloud too, as its confirmation says; your account and settings stay (settings on the device may remain until you clear app storage or reinstall).
-- **Sign out:** Kairo first tries to upload pending changes and warns if any remain. It then clears this device; the cloud copy is preserved. Journal notes that weren't synced are deleted, so export first to keep them.
-- **Delete account:** Settings → Account → **Delete account** removes your Supabase auth user and all cloud rows (when cloud sync is configured).
+- **Delete all data:** Settings → **Clear All Data** permanently removes mood, habit, goal, and reminder data and the photos on your days from this device. When you're signed in, it removes them from the cloud too, as its confirmation says; your account and settings stay (settings on the device may remain until you clear app storage or reinstall).
+- **Sign out:** Kairo first tries to upload pending changes and warns if any remain. It then clears this device; the cloud copy is preserved. Journal notes that weren't synced are deleted, so export first to keep them. Photos on your days stay on the device: they were never in the cloud, so nothing could bring them back.
+- **Delete account:** Settings → Account → **Delete account** removes your Supabase auth user and all cloud rows (when cloud sync is configured), and the photos on your days from this device.
 - **Uninstall:** Removing the app deletes local app storage subject to platform behavior.
 - **Device backup:** iOS iCloud / Android backup may copy app data according to OS rules — that is outside Kairo’s control.
 

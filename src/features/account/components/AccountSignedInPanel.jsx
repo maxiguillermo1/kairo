@@ -79,7 +79,7 @@ export function AccountSignedInPanel({ user, syncStatus, syncDetail, refreshing,
         void confirmSignOut({ prepareSignOut: onPrepareSignOut, signOutUser: onSignOut, onCheckingChange: setCheckingSignOut });
     }, [onPrepareSignOut, onSignOut]);
     const handleDeleteAccount = useCallback(() => {
-        Alert.alert('Delete account', 'This permanently deletes your Kairo account and all cloud journal data. This cannot be undone.', [
+        Alert.alert('Delete account', 'This permanently deletes your Kairo account, all cloud journal data, and the photos on your days on this iPhone. This cannot be undone.', [
             { text: 'Cancel', style: 'cancel' },
             {
                 text: 'Delete',

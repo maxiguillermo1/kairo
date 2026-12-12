@@ -38,6 +38,7 @@ What a person will notice since 0.6.0. Each line names the audit row (`docs/engi
 - **Faster launch.** The calendar no longer builds every month before Today appears, which took a development build's cold launch from over three minutes to under five seconds (row 1).
 - **Cleaner wipes and restores.** Clear All Data also removes backup copies that could hold journal text (row 2). An iPhone restore keeps reminders, the habits list and settings (row 38).
 - **Accessibility.** Every button has a name VoiceOver reads (row 63), and Increase Contrast raises text to WCAG's 4.5:1 (row 73).
+- **A photo on a day.** Each day can hold one photo, added under the note through the iPhone's photo picker. It stays on the phone and is never synced (decision 24, `docs/DECISIONS.md`; gate 4's label does not change). Not checked on a device yet.
 - **Platform.** Expo SDK 58 with React Native 0.88, for iOS 16.4 and later (gate 7). Kairo doesn't run on the web (row 26).
 
 ## [0.6.0] — Kairo v0.6 · Insights & Reflection foundation · 2026-05-12

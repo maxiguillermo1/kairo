@@ -14,6 +14,7 @@ import * as sessionStorage from '../supabase/sessionStorage';
 import * as authService from './authService';
 import * as fresh from './freshSignInFlow';
 import * as engine from '../sync/syncEngine';
+import * as dayPhotos from '../../data/storage/dayPhotosStorage';
 
 let mockAuthCallback = null;
 const mockAuthRefresh = { startAutoRefresh: jest.fn(async () => undefined), stopAutoRefresh: jest.fn(async () => undefined) };
@@ -36,6 +37,7 @@ jest.mock('../supabase/sessionStorage', () => ({
     readPersistedAuthUserId: jest.fn(async () => 'user-a'),
 }));
 jest.mock('./freshSignInFlow', () => ({ runFreshSignInFlow: jest.fn(async () => undefined) }));
+jest.mock('../../data/storage/dayPhotosStorage', () => ({ clearAllDayPhotos: jest.fn(async () => undefined) }));
 jest.mock('../../data/sync/cloudPullApplier', () => ({ registerKairoCloudPullApplier: jest.fn(async () => undefined) }));
 jest.mock('../sync/syncEngine', () => ({
     ...jest.requireActual('../sync/syncEngine'),
@@ -330,6 +332,27 @@ describe('user-initiated sign-out and account deletion still wipe', () => {
         await settle();
         expect(await mood.getEntry('2026-11-28')).toBeFalsy();
         expect(link.peekSyncLink()).toEqual({ state: 'never_linked' });
+        // Decision 24: deleting the account erases everything Kairo holds, the phone's day photos too.
+        expect(dayPhotos.clearAllDayPhotos).toHaveBeenCalledTimes(1);
+    });
+
+    // Decision 24: day photos never sync, so the phone holds the only copy. A sign-out removes the
+    // account's data from the phone, which the cloud still has, and must not remove them.
+    it('signing out keeps the day photos, which only this phone holds', async () => {
+        await mount();
+        await emit('INITIAL_SESSION', A);
+        await act(async () => { await ctx.signOutUser(); });
+        await settle();
+        expect(link.peekSyncLink()).toEqual({ state: 'never_linked' });
+        expect(dayPhotos.clearAllDayPhotos).not.toHaveBeenCalled();
+    });
+
+    it('a failed account deletion keeps the day photos', async () => {
+        await mount();
+        await emit('INITIAL_SESSION', A);
+        authService.deleteCloudAccount.mockResolvedValueOnce({ ok: false, message: 'network' });
+        await act(async () => { await ctx.deleteAccount(); });
+        expect(dayPhotos.clearAllDayPhotos).not.toHaveBeenCalled();
     });
 
     it('a sign-out interrupted by a crash finishes its wipe on the next launch', async () => {

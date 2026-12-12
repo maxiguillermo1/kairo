@@ -98,6 +98,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - Changes to date math, persistence, recurrence or calendar navigation ship with tests.
 - Lint can't tell which clock a time needs. A time a merge orders by, a new reminder's or goal log's created time included, comes from `nextChangeTime()`, and a new one is also taken in on pull (`src/cloud/sync/pulledChangeTimes.js`).
 - Deferred loads run through `afterCurrentWork` (`src/utils`): the next `setImmediate`, which does not wait for animations or touches, as `InteractionManager` didn't on React Native 0.81. Don't rely on it to protect transitions. To run work after layout, use `afterNextFrame`. Add no synchronous work to calendar or journal scroll handlers.
+- A day's photo stays on the phone (`docs/DECISIONS.md` § 24). Don't add `Documents/day-photos` to sync, export, the outbox or any network call, and don't let a sync merge or a sign-out remove a photo, without a product decision. The picker stays the system one, which needs no permission.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - A screen that loads on focus also reloads when a sync pull lands, with `useReloadAfterPull` (row 67). Its reload compares a cache generation first, a heavy one checks focus, and an editor reloads only while the person hasn't touched it.
 - The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.

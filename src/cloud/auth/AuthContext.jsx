@@ -17,7 +17,7 @@ import { peekOutbox } from '../sync/syncOutbox';
 import { runFreshSignInFlow } from './freshSignInFlow';
 import { setCachedAuthSession } from './authSessionCache';
 import { registerKairoCloudPullApplier } from '../../data/sync/cloudPullApplier';
-import { clearLocalUserDataOnLogout } from '../../data/sync/cloudLogout';
+import { clearDayPhotosAfterAccountDeletion, clearLocalUserDataOnLogout } from '../../data/sync/cloudLogout';
 import { setSyncStatus } from '../sync/syncStatusStore';
 import { getSettings, peekSettingsCache, setLocalOnlyMode } from '../../data/storage/settingsStorage';
 import { primeAppStorage } from '../../storage/prime';
@@ -294,6 +294,9 @@ export function AuthProvider({ children }) {
             await setSyncLink(previous);
             return result;
         }
+        // Photos first: a crash from here on leaves the link at signing_out, and the next launch
+        // finishes the wipe, which doesn't know the account was deleted and keeps photos.
+        await clearDayPhotosAfterAccountDeletion();
         await wipeDevice();
         await setSyncLink(NEVER_LINKED);
         return result;

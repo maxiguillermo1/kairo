@@ -54,6 +54,10 @@ If a stored value cannot be parsed/validated, Kairo will:
 
 Settings → **Export My Data** / **Import Data** uses the in-code envelope **`kairo.localExport.v1`** (`src/data/persistence/localExport/kairoLocalExport.js`): `formatRevision`, `exportedAtMs`, `schemaMetaRaw`, and `kv` (raw `kairo.*` strings). Export merges SQLite snapshots for mood entries, habit selections, and goals into `kv`. Import restores AsyncStorage then re-imports SQLite domains. Repository: `userDataExportRepository`.
 
+### Day photos (files, this phone only)
+
+**`Documents/day-photos/<YYYY-MM-DD>.<stamp>.jpg`** (`src/data/storage/dayPhotosStorage.js`, `docs/DECISIONS.md` § 24): one photo per local calendar day, a JPEG copy with a long edge of at most 2,048 px. The day's photo is its file with the highest `stamp` (the phone's clock in ms when it was saved, raised past the file it replaces). A write copies to `<name>.part`, checks the copy is not empty, renames it, then removes the day's older file; a load removes `.part` files and older stamps. Files with any other name are ignored and left alone. Never synced, never in Export My Data, never queued in the outbox, and no sync merge reads the folder. Clear All Data and account deletion remove them; sign-out does not. iPhone backups include them.
+
 ### Launch log (phone builds only)
 
 Builds made with `KAIRO_LAUNCH_LOG=1` (`npm run phone`) append one line per cold launch to **`Documents/launch-log.jsonl`** (`src/perf/launchLog.js`): `{ v: 1, at, revision, drawnMs, rn }`, where `at` is the wall clock when Today's first frame was drawn, `drawnMs` is `performance.now()` then, and `rn` is React Native's startup marks on the same clock (or `null`). Times and a commit id only, no user data. It keeps the newest 200 lines, is never synced or exported, and App Store builds never write it. Unparseable lines are skipped.

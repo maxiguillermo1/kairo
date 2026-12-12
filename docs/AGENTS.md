@@ -374,6 +374,7 @@ CI runs this on every push and PR. It covers lint, the agent-doc check, the netw
 | Today tab | `src/features/today/screens/TodayScreen.jsx`, `MoodEntryFields`, `TodayExtensionsPanel` |
 | Calendar | `src/features/calendar/screens/CalendarScreen.jsx`, `CalendarView.jsx`, `src/components/calendar/*` |
 | Journal | `src/features/journal/screens/JournalScreen.jsx`, `JournalEditModal.jsx` |
+| A day's photo (phone only, never synced; `DECISIONS.md` § 24) | `src/components/mood/DayPhoto.jsx`, `src/hooks/useDayPhoto.js`, `src/system/dayPhotoPicker.js`, `src/data/storage/dayPhotosStorage.js` |
 | Reminders full UI | `src/features/reminders/screens/TodoScreen.jsx`, `src/components/todo/*`, `useDayTodos` |
 | Goals full UI | `src/features/goals/screens/GoalsScreen.jsx`, `src/components/todayExtensions/TodayGoalsExtension.jsx` |
 | Habits | `src/features/habits/screens/HabitsScreen.jsx`, `src/components/habits/*`, selections/tracking storage modules |

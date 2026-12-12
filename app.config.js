@@ -73,6 +73,18 @@ const config = {
         'expo-secure-store',
         'expo-web-browser',
         [
+            // Decision 24: a photo for a day comes through the system photo picker, which needs no
+            // permission. The module's code still references the photo library and camera permission
+            // APIs, and App Store Connect refuses a binary that does without a purpose string for
+            // each (ITMS-90683), so both are stated as they are. Kairo never asks for either.
+            'expo-image-picker',
+            {
+                photosPermission: 'Kairo adds only the photos you pick to your days. It does not read the rest of your library.',
+                cameraPermission: 'Kairo does not use the camera. Photos for your days come from your photo library.',
+                microphonePermission: false,
+            },
+        ],
+        [
             'expo-splash-screen',
             {
                 image: './assets/images/splash-icon.png',

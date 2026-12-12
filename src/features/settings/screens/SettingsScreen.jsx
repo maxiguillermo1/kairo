@@ -112,8 +112,8 @@ export default function SettingsScreen() {
     const handleClearData = useCallback(() => {
         const cloudSignedIn = cloudEnabled && Boolean(user);
         Alert.alert('Clear All Data', cloudSignedIn
-            ? 'This permanently deletes all mood, habit, goal, and reminder data on this device and in your cloud backup. Your account stays signed in.'
-            : 'This will permanently delete all mood entries, habits, goals, and reminders on this device. This action cannot be undone.', [
+            ? 'This permanently deletes all mood, habit, goal, and reminder data on this device and in your cloud backup, and the photos on your days. Your account stays signed in.'
+            : 'This will permanently delete all mood entries, habits, goals, reminders and day photos on this device. This action cannot be undone.', [
             { text: 'Cancel', style: 'cancel' },
             {
                 text: 'Delete All',
