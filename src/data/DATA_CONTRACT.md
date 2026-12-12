@@ -54,6 +54,10 @@ If a stored value cannot be parsed/validated, Kairo will:
 
 Settings → **Export My Data** / **Import Data** uses the in-code envelope **`kairo.localExport.v1`** (`src/data/persistence/localExport/kairoLocalExport.js`): `formatRevision`, `exportedAtMs`, `schemaMetaRaw`, and `kv` (raw `kairo.*` strings). Export merges SQLite snapshots for mood entries, habit selections, and goals into `kv`. Import restores AsyncStorage then re-imports SQLite domains. Repository: `userDataExportRepository`.
 
+### Launch log (phone builds only)
+
+Builds made with `KAIRO_LAUNCH_LOG=1` (`npm run phone`) append one line per cold launch to **`Documents/launch-log.jsonl`** (`src/perf/launchLog.js`): `{ v: 1, at, revision, drawnMs, rn }`, where `at` is the wall clock when Today's first frame was drawn, `drawnMs` is `performance.now()` then, and `rn` is React Native's startup marks on the same clock (or `null`). Times and a commit id only, no user data. It keeps the newest 200 lines, is never synced or exported, and App Store builds never write it. Unparseable lines are skipped.
+
 ### Persistence invariants (required)
 
 - **Persist-first**: update RAM caches only after AsyncStorage writes succeed.

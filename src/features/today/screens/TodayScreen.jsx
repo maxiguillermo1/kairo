@@ -14,7 +14,7 @@ import { useTodayKey } from '@/hooks/useTodayKey';
 import { ScreenHeader, MoodEntryFields, TodayExtensionsPanel, screenHeaderPrimaryTabPaddingX, } from '@/components';
 import { formatDateForDisplay } from '@/utils';
 import { spacing, borderRadius, typography, useAppTheme } from '@/theme';
-import { usePerfScreen } from '@/perf';
+import { launchLog, usePerfScreen } from '@/perf';
 import { Touchable } from '@/ui/Touchable';
 import { haptics } from '@/system/haptics';
 import { announceForAccessibility } from '@/system/accessibility';
@@ -134,5 +134,5 @@ export default function TodayScreen() {
     }, [mood, save]);
     const scrollBody = (_jsxs(_Fragment, { children: [_jsxs(View, { style: styles.sheet, children: [_jsxs(View, { style: styles.sheetHeader, children: [_jsx(Text, { style: styles.sheetTitle, maxFontSizeMultiplier: 1.32, children: formatDateForDisplay(today) }), _jsx(Touchable, { onPress: handleSave, disabled: !mood, accessibilityRole: "button", accessibilityLabel: "Save", accessibilityHint: "Saves today\u2019s mood and note", accessibilityState: { disabled: !mood }, hitSlop: { top: 10, left: 10, right: 10, bottom: 10 }, style: ({ pressed }) => [pressed ? styles.pressedOpacity : null], children: _jsx(Text, { style: [styles.sheetSave, !mood && styles.sheetSaveDisabled], maxFontSizeMultiplier: 1.3, children: "Save" }) })] }), _jsx(View, { style: styles.sheetContent, children: _jsx(MoodEntryFields, { selectedMood: mood, onSelectMood: setMood, note: note, onChangeNote: setNote, moodPickerCompact: true, footer: saveMessage ? (_jsx(Text, { style: styles.saveMessage, maxFontSizeMultiplier: 1.3, accessibilityLiveRegion: "polite", children: saveMessage })) : null }) })] }), _jsx(TodayExtensionsPanel, { date: today, style: styles.extensionsPanel })] }));
     const scroll = (_jsx(ScrollView, { style: styles.flex, contentContainerStyle: styles.scrollContent, keyboardShouldPersistTaps: "handled", keyboardDismissMode: "interactive", showsVerticalScrollIndicator: false, contentInsetAdjustmentBehavior: "never", automaticallyAdjustKeyboardInsets: Platform.OS === 'ios', onScrollBeginDrag: onScrollBeginDrag, onScrollEndDrag: onScrollEndDrag, onMomentumScrollBegin: onMomentumScrollBegin, onMomentumScrollEnd: onMomentumScrollEnd, children: scrollBody }));
-    return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top'], children: [_jsx(ScreenHeader, { title: "Today", contentPaddingHorizontal: todayGutter }), Platform.OS === 'ios' ? scroll : _jsx(KeyboardAvoidingView, { style: styles.flex, behavior: "height", children: scroll })] }));
+    return (_jsxs(SafeAreaView, { style: styles.container, edges: ['top'], onLayout: launchLog.markTodayLaidOut, children: [_jsx(ScreenHeader, { title: "Today", contentPaddingHorizontal: todayGutter }), Platform.OS === 'ios' ? scroll : _jsx(KeyboardAvoidingView, { style: styles.flex, behavior: "height", children: scroll })] }));
 }

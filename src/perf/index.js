@@ -8,6 +8,7 @@ export { perfProbe } from './probe';
 export { perfNavigation } from './navigationProbe';
 export { PerfProfiler } from './PerfProfiler';
 export { usePerfScreen } from './usePerfScreen';
+export { launchLog } from './launchLog';
 export function initPerfProbe() {
     // Keep init centralized so App.tsx can call it once very early.
     // Safe: dev-only, metadata-only logs.

@@ -37,6 +37,8 @@ The 1.0 release bar is `docs/engineering/SHIP_BAR.md`. Every change names the ga
 | Every flip of a comparison or operator in sync's merges, models, first sign-in and push rows fails a unit test, unless `scripts/check-merge-mutants.mjs` lists it as equivalent with its reason (gate 1, a few minutes; CI runs it on every push in its own job) | `npm run check:mutants` |
 | Dependencies match the installed Expo SDK (offline) | `npm run check:deps` |
 | Cold launch to Today, 3 runs, Release build in a booted Simulator (gate 3) | `npm run measure:launch` |
+| Build the committed revision as Release, install it on the iPhone Xcode sees (cable or Wi-Fi) and open it, then print how long Today took to draw from the phone's launch log (gate 3; Mac only; exit 3 means no phone) | `npm run phone` |
+| Turn the phone auto-updater on or off: every five minutes a new origin/main goes onto the iPhone when it is in reach (`.tmp-phone/auto-update.log`) | `npm run phone:auto -- --on` |
 | Pre-commit gate (lint, agent docs, network calls, plant patterns, tests) | `npm run validate` |
 | CI gate (adds storage stress, deps, iOS and Android bundles, notices) | `npm run validate:ci` |
 | Release gate (adds online `expo-doctor`) | `npm run validate:release` |
@@ -53,6 +55,7 @@ Tests sit beside their module as `*.test.js`. UI tests use `@testing-library/rea
 Only on a Mac with Xcode 26.4 or later, which the SDK requires. The repo path must not contain spaces (`scripts/lib/dev-environment.mjs` refuses to start).
 Kairo runs as its own development build (`expo-dev-client`), not in Expo Go. See `docs/DECISIONS.md` § 16.
 - `npm run run:ios` builds Kairo Dev and installs it in the iOS Simulator. Run it the first time, and again after any native change: a new native package, `app.config.js`, or an SDK upgrade.
+- `npm run phone` puts a Release Kairo on the iPhone itself, built in `../kairo-phone` from the committed revision, so it opens without the Mac and keeps its data across updates. It is Media Vault's `phone.sh` method. `npm run phone:auto -- --on` keeps the phone on the newest origin/main.
 - `npm start` serves JavaScript to the installed build. Press `i` to open it in the simulator. Use `npm run start:clear` after moving the folder.
 - If an iOS build fails with `cannot find 'exsqlite3_open' in scope`, a build ran while expo-sqlite's copied sources were missing and Xcode cached a broken module. Run `npm ci` (its postinstall restores the sources), delete `~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex/*/ExpoSQLite-*.pcm` once, and rebuild.
 A Linux or cloud session cannot build or run iOS. There, the strongest evidence is `npm run validate:ci`, plus the iOS build workflow (`.github/workflows/ios-build.yml`). When native inputs change, it compiles a Release Simulator build on GitHub's macOS runner and launches it to Today three times with the release harness. Say that, and leave the rest of the app to a Mac session; `docs/engineering/MAC_SESSION.md` lists what waits for one, in order.

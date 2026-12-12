@@ -9,6 +9,8 @@
     "start:ios": "node scripts/expo-start.mjs start --lan --ios",
     "start:ios:clear": "node scripts/expo-start.mjs start --lan --ios -c",
     "run:ios": "APP_VARIANT=development npx expo run:ios",
+    "phone": "node scripts/phone.mjs",
+    "phone:auto": "node scripts/phone-auto-update-setup.mjs",
     "fix:dev-path": "node scripts/relocate-dev-root.mjs",
     "android": "node scripts/expo-start.mjs start --android",
     "ios": "node scripts/expo-start.mjs start --ios",

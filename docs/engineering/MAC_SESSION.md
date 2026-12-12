@@ -45,7 +45,29 @@ npm run measure:launch -- --runs 5
 
 Twenty to forty minutes. Results land in `/tmp/kairo-release/.tmp-release-measure/`. Send back the five times and the results file there, then remove the copy with `cd ~/Developer/kairo && git worktree remove --force /tmp/kairo-release`.
 
-This gives the trend. The gate asks for one second on the oldest supported iPhone, and the harness drives only the Simulator, so the gate's own number needs a way to time a launch on a phone. None exists yet. A first try, untested here: with a build installed on a connected iPhone, `xcrun xctrace record --template 'App Launch' --device <UDID> --launch -- <app>` records a launch into a trace Instruments opens (the `xctrace` manual's `record` options). It shows the launch, not the moment Today is usable, which Kairo marks nowhere a trace can see yet.
+This gives the trend. The gate asks for one second on the oldest supported iPhone, which step 4b measures on the phone itself.
+
+## 4b. Kairo on the iPhone, updated by itself (gate 3)
+
+The method is Media Vault's `phone.sh`. Plug in the iPhone and unlock it, or pair it over Wi-Fi in Xcode (Window → Devices and Simulators). Developer Mode must be on (Settings → Privacy & Security).
+
+```bash
+npm run phone
+```
+
+Ten to thirty minutes the first time, a few minutes after. It builds the committed revision as Release in `~/Developer/kairo-phone`, signs it with the team in the Mac's Apple Development certificate, installs it and opens it. Kairo then runs on the phone with no Mac, and your data on the phone stays across updates. It prints how long Today took to draw on this launch, from the phone's own launch log (`src/perf/launchLog.js`). Run it three times for three launches. Send back the printed times, the phone model and iOS version, and `.tmp-phone/<revision>/results.json`.
+
+If it stops, the message names the fix. Kairo uses Sign in with Apple, which only an Apple Developer Program team can sign; a free Apple ID stops at signing.
+
+Then, to keep the phone on the newest commit without asking:
+
+```bash
+npm run phone:auto -- --on
+```
+
+Every five minutes it checks GitHub. A new commit on main is built and put on the phone when the phone is in reach, and a notification says so. It builds whatever lands on main, npm install scripts included. Turn it off with `npm run phone:auto -- --off`.
+
+Step 5 installs Kairo Dev over this build, since both use one bundle id. The data stays. Run `npm run phone` afterwards to go back.
 
 ## 5. Checks with the iPhone (gates 1 and 5)
 

@@ -115,6 +115,10 @@ const config = {
     },
     extra: {
         appVariant: APP_VARIANT,
+        // `npm run phone` builds keep a launch-time log on the phone (src/perf/launchLog.js).
+        ...(process.env.KAIRO_LAUNCH_LOG === '1'
+            ? { launchLog: true, revision: process.env.KAIRO_REVISION ?? null }
+            : {}),
         eas: {
             projectId: 'c85f5eeb-f78c-42d4-81b5-bb72a6774809',
         },
