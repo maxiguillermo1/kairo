@@ -41,7 +41,9 @@ Each one ends with its check passing. The order puts what Maxi sees first and wh
 
 The file is not a backup to restore over the phone. It is another phone's copy. Each day keeps a time for its grade and one for its note, each reminder one for done, each habit one for shown or hidden, and the newer copy of each part wins. Equal times with different values are settled by the values, so the order files are read in does not matter. A habit checked off has no time in the file, so it counts as checked as of the file: the later of when it was made and the newest change its phone had stamped (`kairo.sync.changeClock.v1`), since that phone's change times run ahead of its clock after the clock is set back. Every time in the file is taken in by the change clock, so the next change made here orders after all of it.
 
-What this rules out: reading a file can never remove a day, clear a check-off or delete a reminder, and reading the same file twice changes nothing the second time. A day removed here comes back if the file has it, because a removed day leaves no record yet. Increment 6 adds that record for sync, and the import will honor it then.
+What this rules out: reading a file can never remove a day, clear a check-off or delete a reminder, and reading the same file twice changes nothing the second time.
+
+A day removed here stays removed when an older file is read again. Removing a day records when (schema 4, `removed_days`), stamped by the change clock, and the file's copy of the day brings it back only if one of its parts changed at that moment or later, the rule a change from another phone will follow in increment 6. The record goes when the day is made again, so a day is live or removed and never both, which the model-based property checks after every step. Clear All Data removes the records with everything else, so reading a file in after it brings every day back. 10 planted breaks each fail a test.
 
 ## What carries over
 

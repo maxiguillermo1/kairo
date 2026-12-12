@@ -338,7 +338,7 @@ impl Kairo {
 
     /// Removes the day. True when there was one.
     pub fn delete_day(&self, day: String) -> Result<bool, KairoError> {
-        Ok(self.store()?.delete_day(Day::parse(&day)?)?)
+        Ok(self.store()?.delete_day(Day::parse(&day)?, wall_ms())?)
     }
 
     /// The year map for `year`.

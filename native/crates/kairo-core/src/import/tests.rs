@@ -33,6 +33,7 @@ fn dump(store: &Store) -> Vec<String> {
     let mut out = Vec::new();
     for (table, order) in [
         ("mood_entries", "date"),
+        ("removed_days", "date"),
         ("habit_checks", "date, habit_id"),
         ("habit_tracking", "habit_id"),
         ("reminders", "id"),
@@ -552,6 +553,49 @@ fn a_day_here_that_is_newer_in_both_parts_is_left_as_it_is_and_not_counted() {
         }
     );
     assert_eq!(summary.days_changed, 0);
+}
+
+#[test]
+fn a_day_removed_here_stays_removed_when_an_older_file_is_read_again() {
+    let d = day("2026-03-01");
+    let export = ReactNativeExport::parse(&everything()).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    store.import(&export).unwrap();
+    assert!(store.delete_day(d, 10).unwrap());
+    let removed_at_ms = store.change_clock().unwrap().last_ms();
+
+    let summary = store.import(&export).unwrap();
+    assert_eq!(
+        store.entry(d).unwrap(),
+        None,
+        "a day removed here came back from an older file"
+    );
+    assert_eq!((summary.days_added, summary.days_changed), (0, 0));
+    assert_eq!(store.count().unwrap(), 1);
+
+    // A file whose copy of the day changed before the removal: still removed. At the removal's own
+    // moment or after it: the day is live again, as a change on another phone would make it.
+    let with_note_at = |note_at_ms: i64| {
+        let entry = json!({ "date": "2026-03-01", "mood": "A", "note": "written on the old phone", "createdAt": 1_000, "updatedAt": note_at_ms, "moodAt": 2_000, "noteAt": note_at_ms });
+        ReactNativeExport::parse(&file(
+            removed_at_ms + 50,
+            &[(ENTRIES_KEY, json!({ "2026-03-01": entry }))],
+        ))
+        .unwrap()
+    };
+    store.import(&with_note_at(removed_at_ms - 1)).unwrap();
+    assert_eq!(store.entry(d).unwrap(), None);
+    let summary = store.import(&with_note_at(removed_at_ms)).unwrap();
+    let back = store.entry(d).unwrap().unwrap();
+    assert_eq!(
+        (back.mood, back.note.as_str()),
+        (Mood::A, "written on the old phone")
+    );
+    assert_eq!(summary.days_added, 1);
+    // Live again, so the record of the removal is gone, and removing it again works as before.
+    assert!(dump(&store).iter().all(|row| !row.starts_with("removed_days")));
+    assert!(store.delete_day(d, 10).unwrap());
+    assert_eq!(store.entry(d).unwrap(), None);
 }
 
 #[test]

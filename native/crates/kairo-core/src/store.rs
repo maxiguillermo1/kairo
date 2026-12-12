@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 
 /// The schema this build writes. `PRAGMA user_version` holds the file's.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const CLOCK_KEY: &str = "change_clock_ms";
 
 /// A reminder is one line. The React Native app's limit, so its reminders come in whole.
@@ -139,6 +139,20 @@ impl Store {
                  ) WITHOUT ROWID;
                  CREATE INDEX reminders_by_date ON reminders (date, created_at_ms);
                  PRAGMA user_version = 3;",
+            )?;
+            tx.commit()?;
+        }
+        if found < 4 {
+            let tx = conn.transaction()?;
+            // A removed day leaves the time it was removed, so an older copy of the day arriving later
+            // (an export read in again, another phone) does not bring it back. The record goes when
+            // the day is made again.
+            tx.execute_batch(
+                "CREATE TABLE removed_days (
+                    date TEXT PRIMARY KEY NOT NULL CHECK (length(date) = 10),
+                    removed_at_ms INTEGER NOT NULL
+                 ) WITHOUT ROWID;
+                 PRAGMA user_version = 4;",
             )?;
             tx.commit()?;
         }
@@ -290,6 +304,7 @@ impl Store {
                      VALUES (?1, ?2, '', ?3, ?3, ?3, ?3)",
                     params![day.key(), mood.as_str(), at],
                 )?;
+                tx.execute("DELETE FROM removed_days WHERE date = ?1", params![day.key()])?;
                 Entry {
                     day,
                     mood,
@@ -329,12 +344,21 @@ impl Store {
         Ok(entry)
     }
 
-    /// Removes the day. True when there was one.
-    pub fn delete_day(&mut self, day: Day) -> Result<bool, CoreError> {
-        Ok(self
-            .conn
-            .execute("DELETE FROM mood_entries WHERE date = ?1", params![day.key()])?
-            > 0)
+    /// Removes the day and records when, so an older copy of it cannot bring it back. True when
+    /// there was one. A day that is not there is left alone and nothing is recorded.
+    pub fn delete_day(&mut self, day: Day, wall_ms: i64) -> Result<bool, CoreError> {
+        let tx = self.conn.transaction()?;
+        if tx.execute("DELETE FROM mood_entries WHERE date = ?1", params![day.key()])? == 0 {
+            return Ok(false);
+        }
+        let at = stamp(&tx, wall_ms)?;
+        // A day is live or removed, never both: making a day clears this record first.
+        tx.execute(
+            "INSERT INTO removed_days (date, removed_at_ms) VALUES (?1, ?2)",
+            params![day.key(), at],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Every day of `year` that has a mood, in calendar order: the year map's colors.
@@ -471,7 +495,9 @@ impl Store {
     /// everything made before.
     pub fn clear_all(&mut self) -> Result<(), CoreError> {
         let tx = self.conn.transaction()?;
-        tx.execute_batch("DELETE FROM mood_entries; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;")?;
+        tx.execute_batch(
+            "DELETE FROM mood_entries; DELETE FROM removed_days; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;",
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -685,13 +711,47 @@ mod tests {
         let mut store = Store::open_in_memory().unwrap();
         store.set_mood(day("2026-03-01"), Mood::B, 1_000).unwrap();
         store.set_mood(day("2026-03-02"), Mood::C, 2_000).unwrap();
-        assert!(store.delete_day(day("2026-03-01")).unwrap());
-        assert!(!store.delete_day(day("2026-03-01")).unwrap());
+        assert!(store.delete_day(day("2026-03-01"), 5).unwrap());
+        assert!(!store.delete_day(day("2026-03-01"), 5).unwrap());
         assert_eq!(store.entry(day("2026-03-01")).unwrap(), None);
         assert_eq!(store.count().unwrap(), 1);
-        // A day made again is a new day, stamped after everything before it.
+        // A day made again is a new day, stamped after everything before it, the removal included.
         let again = store.set_mood(day("2026-03-01"), Mood::A, 5).unwrap();
-        assert_eq!((again.created_at_ms, again.note.as_str()), (2_001, ""));
+        assert_eq!((again.created_at_ms, again.note.as_str()), (2_002, ""));
+    }
+
+    fn removed_days(store: &Store) -> Vec<(String, i64)> {
+        let mut statement = store
+            .conn
+            .prepare("SELECT date, removed_at_ms FROM removed_days ORDER BY date")
+            .unwrap();
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn a_removed_day_leaves_when_it_was_removed_until_the_day_is_made_again() {
+        let mut store = Store::open_in_memory().unwrap();
+        let d = day("2026-03-01");
+        store.set_mood(d, Mood::B, 1_000).unwrap();
+        store.set_note(d, "soon gone", 2_000).unwrap();
+        // The phone's clock reads earlier than the day's last change: the removal still orders after it.
+        assert!(store.delete_day(d, 10).unwrap());
+        assert_eq!(removed_days(&store), vec![("2026-03-01".to_owned(), 2_001)]);
+        assert_eq!(store.change_clock().unwrap().last_ms(), 2_001);
+        // Removing a day that is not there writes nothing and moves no clock.
+        assert!(!store.delete_day(d, 9_000).unwrap());
+        assert!(!store.delete_day(day("2026-03-02"), 9_000).unwrap());
+        assert_eq!(removed_days(&store), vec![("2026-03-01".to_owned(), 2_001)]);
+        assert_eq!(store.change_clock().unwrap().last_ms(), 2_001);
+        // Made again: the day is live and the record of its removal is gone.
+        store.set_mood(d, Mood::A, 10).unwrap();
+        assert!(removed_days(&store).is_empty());
+        // Removed a second time: the newer removal is the one kept.
+        assert!(store.delete_day(d, 10).unwrap());
+        assert_eq!(removed_days(&store), vec![("2026-03-01".to_owned(), 2_003)]);
     }
 
     #[test]
@@ -1025,6 +1085,8 @@ mod tests {
         let reminder = store.add_reminder(d, "Call the bank", &device, 5_000).unwrap();
         store.delete_reminder(&reminder.id, 6_000).unwrap();
         store.add_reminder(d, "Water the plants", &device, 7_000).unwrap();
+        store.set_mood(day("2026-03-05"), Mood::C, 8_000).unwrap();
+        store.delete_day(day("2026-03-05"), 8_500).unwrap();
 
         store.clear_all().unwrap();
 
@@ -1039,7 +1101,13 @@ mod tests {
                 .iter()
                 .all(|h| h.tracked && !h.checked)
         );
-        for table in ["mood_entries", "habit_checks", "habit_tracking", "reminders"] {
+        for table in [
+            "mood_entries",
+            "removed_days",
+            "habit_checks",
+            "habit_tracking",
+            "reminders",
+        ] {
             let rows: i64 = store
                 .conn
                 .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
@@ -1047,7 +1115,7 @@ mod tests {
             assert_eq!(rows, 0, "{table} still holds rows");
         }
         assert_eq!(store.device_id("other").unwrap(), "phoneA");
-        assert_eq!(store.set_mood(d, Mood::A, 5).unwrap().created_at_ms, 7_001);
+        assert_eq!(store.set_mood(d, Mood::A, 5).unwrap().created_at_ms, 8_501);
     }
 
     #[test]
@@ -1103,6 +1171,10 @@ mod tests {
             .add_reminder(day("2026-03-01"), "after the upgrade", "phoneA", 5)
             .unwrap();
         assert_eq!(added.id, "phoneA-202");
+        // A day removed after the upgrade leaves its record, in the table the upgrade added.
+        store.set_mood(day("2026-03-02"), Mood::C, 5).unwrap();
+        assert!(store.delete_day(day("2026-03-02"), 5).unwrap());
+        assert_eq!(removed_days(&store), vec![("2026-03-02".to_owned(), 204)]);
         drop(store);
         // Opening it again changes nothing more.
         let store = Store::open(&path).unwrap();
@@ -1188,8 +1260,12 @@ mod tests {
                         }
                     }
                     Op::Delete(d) => {
-                        let removed = store.delete_day(Day::from_ymd(2026, 3, d).unwrap()).unwrap();
+                        let removed = store.delete_day(Day::from_ymd(2026, 3, d).unwrap(), wall_ms).unwrap();
                         prop_assert_eq!(removed, model.remove(&d).is_some());
+                        if removed {
+                            prop_assert!(store.change_clock().unwrap().last_ms() > newest);
+                            newest = store.change_clock().unwrap().last_ms();
+                        }
                     }
                     Op::Check(d, habit, on) => {
                         let changed = store.set_habit_checked(Day::from_ymd(2026, 3, d).unwrap(), habit, on, wall_ms).unwrap();
@@ -1230,6 +1306,12 @@ mod tests {
                 let map: Vec<(u32, Mood)> = store.year(2026).unwrap().into_iter().map(|(d, m)| (d.day_of_month(), m)).collect();
                 prop_assert_eq!(map, model.iter().map(|(d, (m, _))| (*d, *m)).collect::<Vec<_>>());
                 prop_assert_eq!(store.change_clock().unwrap().last_ms(), newest);
+                // A day is live or removed, never both, and every removed day says when.
+                let both: i64 = store
+                    .conn
+                    .query_row("SELECT count(*) FROM removed_days WHERE date IN (SELECT date FROM mood_entries)", [], |r| r.get(0))
+                    .unwrap();
+                prop_assert_eq!(both, 0);
             }
         }
     }

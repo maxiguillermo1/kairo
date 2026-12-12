@@ -389,6 +389,19 @@ impl Store {
 
 fn merge_day(tx: &Transaction<'_>, day: &ImportedDay, summary: &mut ImportSummary) -> Result<(), CoreError> {
     let Some(held) = read_entry(tx, day.day)? else {
+        // A day removed here after the file's last change to it stays removed. A change at the same
+        // moment or later makes it live again, as it would coming from another phone.
+        let removed_at_ms: Option<i64> = tx
+            .query_row(
+                "SELECT removed_at_ms FROM removed_days WHERE date = ?1",
+                params![day.day.key()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if removed_at_ms.is_some_and(|removed_at_ms| removed_at_ms > day.mood_at_ms.max(day.note_at_ms)) {
+            return Ok(());
+        }
+        tx.execute("DELETE FROM removed_days WHERE date = ?1", params![day.day.key()])?;
         tx.execute(
             "INSERT INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms, mood_at_ms, note_at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
