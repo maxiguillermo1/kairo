@@ -1,0 +1,22 @@
+{
+ "kind": "kairo.localExport.v1",
+ "formatRevision": 1,
+ "exportedAtMs": 1780000720000,
+ "schemaMetaRaw": "{\"schemaVersion\":2,\"migratedAt\":1780000000000}",
+ "kv": {
+  "kairo.entries.backend": "sqlite",
+  "kairo.goals.backend": "sqlite",
+  "kairo.habitSelections.backend": "sqlite",
+  "kairo.schemaMeta": "{\"schemaVersion\":2,\"migratedAt\":1780000000000}",
+  "kairo.sync.changeClock.v1": "1780000660001",
+  "kairo.tasks": "{\"version\":1,\"tasksById\":{},\"listsById\":{},\"tagsById\":{},\"historyByTaskId\":{},\"migratedLegacyDayTodosAt\":1780000420000}",
+  "kairo.tasks.day.2026-05-01": "[{\"id\":\"task-mppyai74-4xjve415\",\"title\":\"Call the bank\",\"done\":true,\"createdAt\":1780000420000,\"sortIndex\":0,\"reminderMinutes\":null,\"doneAt\":1780000540000},{\"id\":\"task-mppybshs-9v3qs82a\",\"title\":\"Water the plants\",\"done\":false,\"createdAt\":1780000480000,\"sortIndex\":1,\"reminderMinutes\":570,\"remindAt\":1780000540002}]",
+  "kairo.tasks.day.2026-05-02": "[{\"id\":\"task-mppyed37-jq7hkg4l\",\"title\":\"Book the dentist\",\"done\":false,\"createdAt\":1780000600003,\"sortIndex\":0,\"reminderMinutes\":null}]",
+  "kairo.tasks.dayIndex": "[\"2026-05-01\",\"2026-05-02\"]",
+  "kairo.trackedHabits": "[\"workout\",\"read_book\",\"meditate\",\"drink_water\",\"journaling\",\"early_wake\"]",
+  "kairo.trackedHabits.syncTimes": "{\"no_junk_food\":1780000360001}",
+  "kairo.entries": "{\"2026-05-01\":{\"date\":\"2026-05-01\",\"mood\":\"B\",\"note\":\"Walked by the river\",\"createdAt\":1780000000000,\"updatedAt\":1780000060000,\"noteAt\":1780000060000,\"moodAt\":1780000000000},\"2026-05-02\":{\"date\":\"2026-05-02\",\"mood\":\"A+\",\"note\":\"\",\"createdAt\":1780000120000,\"updatedAt\":1780000120000,\"noteAt\":0,\"moodAt\":1780000120000},\"2026-05-03\":{\"date\":\"2026-05-03\",\"mood\":\"C\",\"note\":\"Slow day\",\"createdAt\":1780000180000,\"updatedAt\":1780000240000,\"noteAt\":1780000180000,\"moodAt\":1780000240000}}",
+  "kairo.habitSelections": "{\"v\":3,\"selections\":{\"2026-05-01\":[\"workout\",\"read_book\"]},\"toggleTotals\":{}}",
+  "kairo.goals": "{\"version\":2,\"goalsById\":{\"goal-mppyfnds-onrcyk5r\":{\"id\":\"goal-mppyfnds-onrcyk5r\",\"type\":\"habit\",\"status\":\"active\",\"title\":\"Run\",\"category\":\"personal\",\"customCategory\":null,\"accentColor\":\"#FF9500\",\"progress\":{\"currentValue\":0,\"targetValue\":10,\"unit\":\"\",\"frequency\":\"daily\"},\"reminder\":null,\"milestones\":[],\"notes\":\"\",\"durationDays\":30,\"createdAt\":1780000660000,\"updatedAt\":1780000660000,\"fieldsAt\":1780000660000,\"statusAt\":1780000660000,\"lengthAt\":1780000660000,\"detailsAt\":1780000660000,\"completedAt\":null,\"archivedAt\":null,\"history\":[]}}}"
+ }
+}

@@ -69,6 +69,9 @@ targets:
     platform: iOS
     sources:
       - path: KairoUITests
+      # The export file the React Native app's own code wrote, which the import test hands to the app.
+      - path: ../crates/kairo-core/tests/fixtures/react-native-export.json
+        buildPhase: resources
     dependencies:
       - target: Kairo
     configFiles:

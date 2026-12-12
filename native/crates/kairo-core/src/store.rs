@@ -8,8 +8,8 @@ use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 const SCHEMA_VERSION: i64 = 3;
 const CLOCK_KEY: &str = "change_clock_ms";
 
-/// A reminder is one line.
-pub const REMINDER_TITLE_MAX_CHARS: usize = 120;
+/// A reminder is one line. The React Native app's limit, so its reminders come in whole.
+pub const REMINDER_TITLE_MAX_CHARS: usize = 200;
 
 /// One thing to remember on a day. Its done state keeps its own time, apart from its words, so two
 /// phones that change different parts can both keep their change (the React Native app's audit row 74).
@@ -51,7 +51,7 @@ pub fn normalize_note(note: &str) -> String {
 }
 
 /// A reminder's words as stored: one line, trimmed, at most `REMINDER_TITLE_MAX_CHARS`. None when empty.
-fn normalize_reminder_title(title: &str) -> Option<String> {
+pub(crate) fn normalize_reminder_title(title: &str) -> Option<String> {
     let collapsed = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = collapsed.chars().take(REMINDER_TITLE_MAX_CHARS).collect();
     let cut = cut.trim_end().to_owned();
@@ -60,7 +60,7 @@ fn normalize_reminder_title(title: &str) -> Option<String> {
 
 /// The file that holds every day. One connection, used from one thread at a time.
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Store {
@@ -528,7 +528,7 @@ fn entry_from(raw: RawEntry) -> Result<Entry, CoreError> {
     })
 }
 
-fn read_entry(conn: &Connection, day: Day) -> Result<Option<Entry>, CoreError> {
+pub(crate) fn read_entry(conn: &Connection, day: Day) -> Result<Option<Entry>, CoreError> {
     let raw = conn
         .query_row(
             &format!("SELECT {COLUMNS} FROM mood_entries WHERE date = ?1"),
@@ -539,7 +539,7 @@ fn read_entry(conn: &Connection, day: Day) -> Result<Option<Entry>, CoreError> {
     raw.map(entry_from).transpose()
 }
 
-fn load_clock(conn: &Connection) -> Result<ChangeClock, CoreError> {
+pub(crate) fn load_clock(conn: &Connection) -> Result<ChangeClock, CoreError> {
     let stored: Option<String> = conn
         .query_row(
             "SELECT value FROM kairo_meta WHERE key = ?1",
@@ -566,6 +566,17 @@ fn stamp(tx: &Transaction<'_>, wall_ms: i64) -> Result<i64, CoreError> {
         params![CLOCK_KEY, at.to_string()],
     )?;
     Ok(at)
+}
+
+/// Takes in a time seen on a change from somewhere else, in the same transaction as that change.
+pub(crate) fn observe(tx: &Transaction<'_>, seen_ms: i64) -> Result<(), CoreError> {
+    let mut clock = load_clock(tx)?;
+    clock.observe(seen_ms);
+    tx.execute(
+        "INSERT INTO kairo_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![CLOCK_KEY, clock.last_ms().to_string()],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

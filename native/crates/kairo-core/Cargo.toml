@@ -11,6 +11,8 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 # Calendar days only (NaiveDate): no clock and no time zones from this crate.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 thiserror = "2"
+# Reads the React Native app's export file. Values only: the import checks every field itself.
+serde_json = "1"
 
 [dev-dependencies]
 proptest = "1"

@@ -433,6 +433,7 @@ dependencies = [
  "chrono",
  "proptest",
  "rusqlite",
+ "serde_json",
  "tempfile",
  "thiserror",
 ]

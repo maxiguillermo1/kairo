@@ -8,6 +8,7 @@ mod clock;
 mod day;
 mod error;
 mod habit;
+mod import;
 mod mood;
 mod photos;
 mod store;
@@ -16,6 +17,10 @@ pub use clock::ChangeClock;
 pub use day::{Day, MonthLayout, year_layout};
 pub use error::CoreError;
 pub use habit::{Habit, HabitDay};
+pub use import::{
+    ImportSummary, ImportedCheckOff, ImportedDay, ImportedReminder, ImportedTracking, LeftOut,
+    ReactNativeExport,
+};
 pub use mood::Mood;
 pub use photos::PhotoStore;
 pub use store::{Entry, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note};

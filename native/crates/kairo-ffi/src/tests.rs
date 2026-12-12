@@ -307,3 +307,83 @@ fn clear_all_removes_days_reminders_habits_and_photos() {
     assert!(!std::path::Path::new(&kept).exists());
     assert!(kairo.photo_days().unwrap().is_empty());
 }
+
+const REACT_NATIVE_EXPORT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../kairo-core/tests/fixtures/react-native-export.json"
+);
+
+#[test]
+fn the_old_apps_export_file_is_read_in_from_where_the_person_picked_it() {
+    let (_dir, kairo) = open();
+    let report = kairo.import_export(REACT_NATIVE_EXPORT.to_owned()).unwrap();
+    assert_eq!(
+        report,
+        ImportReport {
+            days_added: 3,
+            days_changed: 0,
+            check_offs_added: 2,
+            habit_choices_changed: 1,
+            reminders_added: 3,
+            reminders_changed: 0,
+            goals_left_out: 1,
+            reminder_times_left_out: 1,
+            unreadable: 0,
+        }
+    );
+    assert_eq!(kairo.count().unwrap(), 3);
+    let first = kairo.entry("2026-05-01".into()).unwrap().unwrap();
+    assert_eq!(
+        (first.mood, first.note.as_str()),
+        (MoodGrade::B, "Walked by the river")
+    );
+    let titles: Vec<String> = kairo
+        .day_reminders("2026-05-01".into())
+        .unwrap()
+        .into_iter()
+        .map(|r| r.title)
+        .collect();
+    assert_eq!(titles, vec!["Call the bank", "Water the plants"]);
+    // A reminder made here after reading the file in orders after the file's.
+    let after = kairo
+        .add_reminder("2026-05-01".into(), "Made here".into())
+        .unwrap();
+    assert_eq!(after.last().map(|r| r.title.as_str()), Some("Made here"));
+}
+
+#[test]
+fn a_file_that_is_not_an_export_changes_nothing() {
+    let (dir, kairo) = open();
+    kairo.set_mood("2026-03-01".into(), MoodGrade::B).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    for path in [
+        write("photo.json", &[0xff, 0xd8, 0xff, 0xe0]),
+        write("notes.json", b"{\"kind\":\"someone.elses.export\"}"),
+        write("empty.json", b""),
+    ] {
+        assert!(
+            matches!(
+                kairo.import_export(path.clone()),
+                Err(KairoError::BadRequest { .. })
+            ),
+            "took {path}"
+        );
+    }
+    // Larger than the old app will write: refused before it is read, even though it would read.
+    let mut huge = std::fs::read(REACT_NATIVE_EXPORT).unwrap();
+    huge.resize(usize::try_from(EXPORT_MAX_BYTES).unwrap() + 1, b' ');
+    assert!(matches!(
+        kairo.import_export(write("huge.json", &huge)),
+        Err(KairoError::BadRequest { .. })
+    ));
+    let missing = dir.path().join("gone.json").to_string_lossy().into_owned();
+    assert!(matches!(
+        kairo.import_export(missing),
+        Err(KairoError::Storage { .. })
+    ));
+    assert_eq!(kairo.count().unwrap(), 1);
+}

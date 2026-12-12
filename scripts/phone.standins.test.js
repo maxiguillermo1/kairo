@@ -123,7 +123,7 @@ describe('npm run phone', () => {
         const results = JSON.parse(fs.readFileSync(path.join(t.out, t.revision, 'results.json'), 'utf8'));
         expect(results.thisLaunch.fromReactNativeStartMs).toBe(600);
         expect(results.thisLaunch.fromRequestMs).toBeGreaterThanOrEqual(600);
-        expect(r.stdout).toMatch(/That is 600 ms from React Native starting/);
+        expect(r.stdout).toMatch(/That is 600 ms from the JavaScript starting/);
         expect(fs.readFileSync(path.join(t.base, 'kairo-phone', '.env'), 'utf8')).toContain('stand-in');
         expect(execFileSync('git', ['-C', t.repo, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('');
     });

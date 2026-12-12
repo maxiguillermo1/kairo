@@ -16,6 +16,8 @@ pub enum CoreError {
     NeedsMood(String),
     #[error("this file was written by a newer Kairo (schema {found}, this build knows {known})")]
     NewerSchema { found: i64, known: i64 },
+    #[error("this is not a Kairo export this build can read: {0}")]
+    BadImport(String),
     #[error("the stored data for {0} cannot be read")]
     Corrupt(String),
     #[error("a photo file could not be read or written: {0}")]

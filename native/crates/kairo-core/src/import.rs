@@ -1,0 +1,568 @@
+//! Reading in what the React Native Kairo exported (its Settings, Export My Data).
+//!
+//! The file is checked here, at the edge: its envelope must be right or nothing is read, and each
+//! day, check-off and reminder inside it is read by the rules the React Native app reads its own
+//! storage by. One that breaks them is left out and counted, never guessed at.
+//!
+//! Reading in is a merge, not a replacement. Each part of a day or a reminder keeps the time it last
+//! changed, and the newer part wins, the same rule two phones will sync by. So reading the same file
+//! twice changes nothing the second time, and nothing made here after the export is lost to it.
+//! Two copies of a part with the same time and different values are settled by the values alone,
+//! so two files read in either order leave the same data.
+
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde_json::{Map, Value};
+
+use crate::store::{normalize_reminder_title, observe, read_entry};
+use crate::{CoreError, Day, Habit, Mood, Store, normalize_note};
+
+const KIND: &str = "kairo.localExport.v1";
+const FORMAT_REVISION: i64 = 1;
+const ENTRIES_KEY: &str = "kairo.entries";
+const HABITS_KEY: &str = "kairo.habitSelections";
+const TRACKED_KEY: &str = "kairo.trackedHabits";
+const TRACKED_TIMES_KEY: &str = "kairo.trackedHabits.syncTimes";
+const GOALS_KEY: &str = "kairo.goals";
+const CHANGE_CLOCK_KEY: &str = "kairo.sync.changeClock.v1";
+const DAY_REMINDERS_PREFIX: &str = "kairo.tasks.day.";
+/// 2200-01-01 UTC. The React Native app's change clock ignores a time at or past it, and so does this.
+const LATEST_TIME_MS: i64 = 7_258_118_400_000;
+/// Longer than any id either app makes. A longer one is not an id.
+const REMINDER_ID_MAX_CHARS: usize = 128;
+
+/// A day from the file, with the time each part last changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedDay {
+    pub day: Day,
+    pub mood: Mood,
+    pub note: String,
+    pub created_at_ms: i64,
+    pub mood_at_ms: i64,
+    pub note_at_ms: i64,
+}
+
+/// A habit checked off for a day. The file keeps no time for it, so it carries the export's time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImportedCheckOff {
+    pub day: Day,
+    pub habit: Habit,
+}
+
+/// Whether a habit shows, and when that was last switched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImportedTracking {
+    pub habit: Habit,
+    pub tracked: bool,
+    pub switched_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedReminder {
+    pub id: String,
+    pub day: Day,
+    pub title: String,
+    pub done: bool,
+    pub created_at_ms: i64,
+    pub done_at_ms: i64,
+}
+
+/// What the file holds that this build does not read in. The file is not changed, so a later build
+/// that knows these can read the same file again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeftOut {
+    /// Goals: this build has none yet.
+    pub goals: u32,
+    /// Reminders whose time of day was dropped. The reminder itself comes in.
+    pub reminder_times: u32,
+    /// Days, check-offs and reminders the file holds in a form neither app accepts.
+    pub unreadable: u32,
+}
+
+/// The file's contents, checked and typed. Nothing in here can break a rule the store relies on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactNativeExport {
+    /// The time the file speaks for: the later of when it was made and the newest change its phone
+    /// had stamped. That phone's change times run ahead of its clock after the clock is set back, so
+    /// the export time alone can be earlier than changes in the file. A fact the file gives no time
+    /// for (a habit checked off, a habit hidden long ago) was so as of this time.
+    pub as_of_ms: i64,
+    pub days: Vec<ImportedDay>,
+    pub check_offs: Vec<ImportedCheckOff>,
+    pub tracking: Vec<ImportedTracking>,
+    pub reminders: Vec<ImportedReminder>,
+    pub left_out: LeftOut,
+}
+
+/// What reading the file in changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ImportSummary {
+    pub days_added: u32,
+    pub days_changed: u32,
+    pub check_offs_added: u32,
+    pub habit_choices_changed: u32,
+    pub reminders_added: u32,
+    pub reminders_changed: u32,
+    pub left_out: LeftOut,
+}
+
+fn bad(why: &str) -> CoreError {
+    CoreError::BadImport(why.to_owned())
+}
+
+/// A time in whole milliseconds after 1970 and before 2200, or none.
+fn time(value: Option<&Value>) -> Option<i64> {
+    let number = value?.as_f64()?;
+    if number.fract() != 0.0 || number <= 0.0 || number >= LATEST_TIME_MS as f64 {
+        return None;
+    }
+    Some(number as i64)
+}
+
+/// The JSON text stored under `key`, parsed. None when the key is absent, an error when its value
+/// is not JSON: a whole part of the file that cannot be read stops the import, so nobody is told
+/// their days came in when they did not.
+fn stored(kv: &Map<String, Value>, key: &str) -> Result<Option<Value>, CoreError> {
+    match kv.get(key) {
+        None => Ok(None),
+        Some(Value::String(text)) => serde_json::from_str(text)
+            .map(Some)
+            .map_err(|_| bad(&format!("{key} is not readable"))),
+        Some(_) => Err(bad(&format!("{key} is not text"))),
+    }
+}
+
+impl ReactNativeExport {
+    pub fn parse(json: &str) -> Result<ReactNativeExport, CoreError> {
+        let root: Value = serde_json::from_str(json).map_err(|_| bad("the file is not JSON"))?;
+        let root = root.as_object().ok_or_else(|| bad("the file is not an export"))?;
+        if root.get("kind").and_then(Value::as_str) != Some(KIND) {
+            return Err(bad("it is not a Kairo export"));
+        }
+        if root.get("formatRevision").and_then(Value::as_i64) != Some(FORMAT_REVISION) {
+            return Err(bad("it was made by a Kairo this build does not know"));
+        }
+        let made_at_ms =
+            time(root.get("exportedAtMs")).ok_or_else(|| bad("it does not say when it was made"))?;
+        let kv = root
+            .get("kv")
+            .and_then(Value::as_object)
+            .ok_or_else(|| bad("it holds no data"))?;
+
+        // A change clock that cannot be read is not a reason to refuse the file.
+        let stamped_ms = stored(kv, CHANGE_CLOCK_KEY)
+            .ok()
+            .flatten()
+            .and_then(|clock| time(Some(&clock)));
+        let as_of_ms = made_at_ms.max(stamped_ms.unwrap_or(0));
+
+        let mut left_out = LeftOut::default();
+        let days = read_days(stored(kv, ENTRIES_KEY)?, &mut left_out)?;
+        let check_offs = read_check_offs(stored(kv, HABITS_KEY)?, &mut left_out)?;
+        let tracking = read_tracking(
+            stored(kv, TRACKED_KEY)?,
+            // The React Native app reads unreadable switch times as none.
+            stored(kv, TRACKED_TIMES_KEY).ok().flatten(),
+            as_of_ms,
+        )?;
+        let reminders = read_reminders(kv, as_of_ms, &mut left_out);
+        // Goals are counted so the person is told. A goals record that cannot be read counts as none.
+        left_out.goals = stored(kv, GOALS_KEY)
+            .ok()
+            .flatten()
+            .and_then(|goals| goals.get("goalsById").and_then(Value::as_object).map(Map::len))
+            .map_or(0, |count| u32::try_from(count).unwrap_or(u32::MAX));
+
+        Ok(ReactNativeExport {
+            as_of_ms,
+            days,
+            check_offs,
+            tracking,
+            reminders,
+            left_out,
+        })
+    }
+}
+
+/// `isValidMoodEntry`, `noteTimeOf` and `moodTimeOf` from the React Native app's `data/model/entry.js`.
+fn read_day(key: &str, value: &Value) -> Option<ImportedDay> {
+    let day = Day::parse(key).ok()?;
+    if value.get("date").and_then(Value::as_str) != Some(key) {
+        return None;
+    }
+    let mood = Mood::parse(value.get("mood")?.as_str()?).ok()?;
+    let note = normalize_note(value.get("note")?.as_str()?);
+    let created_at_ms = time(value.get("createdAt"))?;
+    let updated_at_ms = time(value.get("updatedAt"))?;
+    if created_at_ms > updated_at_ms {
+        return None;
+    }
+    // A part written before parts had their own time changed when the day did. An empty note with
+    // no time was never written, which the React Native app records as 0.
+    let mood_at_ms = time(value.get("moodAt"))
+        .filter(|at| *at <= updated_at_ms)
+        .unwrap_or(updated_at_ms);
+    let note_at_ms = if value.get("noteAt").and_then(Value::as_f64) == Some(0.0) {
+        0
+    } else {
+        time(value.get("noteAt"))
+            .filter(|at| *at <= updated_at_ms)
+            .unwrap_or(if note.is_empty() { 0 } else { updated_at_ms })
+    };
+    Some(ImportedDay {
+        day,
+        mood,
+        note,
+        created_at_ms,
+        mood_at_ms,
+        note_at_ms,
+    })
+}
+
+fn read_days(entries: Option<Value>, left_out: &mut LeftOut) -> Result<Vec<ImportedDay>, CoreError> {
+    let Some(entries) = entries else {
+        return Ok(Vec::new());
+    };
+    let entries = entries
+        .as_object()
+        .ok_or_else(|| bad("its days are not readable"))?;
+    let mut days = Vec::with_capacity(entries.len());
+    for (key, value) in entries {
+        match read_day(key, value) {
+            Some(day) => days.push(day),
+            None => left_out.unreadable += 1,
+        }
+    }
+    Ok(days)
+}
+
+fn read_check_offs(
+    selections: Option<Value>,
+    left_out: &mut LeftOut,
+) -> Result<Vec<ImportedCheckOff>, CoreError> {
+    let Some(envelope) = selections else {
+        return Ok(Vec::new());
+    };
+    let by_day = envelope
+        .get("selections")
+        .and_then(Value::as_object)
+        .ok_or_else(|| bad("its habits are not readable"))?;
+    let mut check_offs = Vec::new();
+    for (key, ids) in by_day {
+        let (Ok(day), Some(ids)) = (Day::parse(key), ids.as_array()) else {
+            left_out.unreadable += 1;
+            continue;
+        };
+        for id in ids {
+            match id.as_str().map(Habit::parse) {
+                Some(Ok(habit)) => {
+                    let check_off = ImportedCheckOff { day, habit };
+                    if !check_offs.contains(&check_off) {
+                        check_offs.push(check_off);
+                    }
+                }
+                _ => left_out.unreadable += 1,
+            }
+        }
+    }
+    Ok(check_offs)
+}
+
+/// A habit the file shows and never switched says nothing: showing is where every habit starts. A
+/// hidden habit with no time of its own was hidden by the time the file was made.
+fn read_tracking(
+    tracked: Option<Value>,
+    times: Option<Value>,
+    as_of_ms: i64,
+) -> Result<Vec<ImportedTracking>, CoreError> {
+    let Some(tracked) = tracked else {
+        return Ok(Vec::new());
+    };
+    let tracked = tracked
+        .as_array()
+        .ok_or_else(|| bad("its habit choices are not readable"))?;
+    let shown = |habit: Habit| tracked.iter().any(|id| id.as_str() == Some(habit.id()));
+    let mut out = Vec::new();
+    for habit in Habit::ALL {
+        let switched = time(times.as_ref().and_then(|times| times.get(habit.id())));
+        match (shown(habit), switched) {
+            (true, None) => {}
+            (tracked, Some(switched_at_ms)) => out.push(ImportedTracking {
+                habit,
+                tracked,
+                switched_at_ms,
+            }),
+            (false, None) => out.push(ImportedTracking {
+                habit,
+                tracked: false,
+                switched_at_ms: as_of_ms,
+            }),
+        }
+    }
+    Ok(out)
+}
+
+/// `normalizeDayShardItem` from the React Native app's `tasksStorage.js`. A reminder with no made
+/// time was there by the time the file was made.
+fn read_reminder(day: Day, value: &Value, as_of_ms: i64, left_out: &mut LeftOut) -> Option<ImportedReminder> {
+    let id = value.get("id")?.as_str()?;
+    if id.is_empty() || id.chars().count() > REMINDER_ID_MAX_CHARS {
+        return None;
+    }
+    let title = normalize_reminder_title(value.get("title")?.as_str()?)?;
+    let created_at_ms = time(value.get("createdAt")).unwrap_or(as_of_ms);
+    let done_at_ms = time(value.get("doneAt")).unwrap_or(created_at_ms);
+    if value.get("reminderMinutes").is_some_and(Value::is_number) {
+        left_out.reminder_times += 1;
+    }
+    Some(ImportedReminder {
+        id: id.to_owned(),
+        day,
+        title,
+        done: value.get("done").and_then(Value::as_bool) == Some(true),
+        created_at_ms,
+        done_at_ms,
+    })
+}
+
+fn read_reminders(kv: &Map<String, Value>, as_of_ms: i64, left_out: &mut LeftOut) -> Vec<ImportedReminder> {
+    let mut reminders: Vec<ImportedReminder> = Vec::new();
+    for (key, value) in kv {
+        let Some(date) = key.strip_prefix(DAY_REMINDERS_PREFIX) else {
+            continue;
+        };
+        let items = value
+            .as_str()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+        let (Ok(day), Some(Value::Array(items))) = (Day::parse(date), items) else {
+            left_out.unreadable += 1;
+            continue;
+        };
+        for item in &items {
+            match read_reminder(day, item, as_of_ms, left_out) {
+                // One id is one reminder. A second with the same id is not read.
+                Some(reminder) if reminders.iter().all(|held| held.id != reminder.id) => {
+                    reminders.push(reminder)
+                }
+                _ => left_out.unreadable += 1,
+            }
+        }
+    }
+    reminders
+}
+
+impl Store {
+    /// Merges the file into what the phone holds, in one transaction: all of it or none. The newer
+    /// part wins, part by part. Every time in the file is taken in by the change clock, so the next
+    /// change made here orders after everything read in.
+    pub fn import(&mut self, export: &ReactNativeExport) -> Result<ImportSummary, CoreError> {
+        let tx = self.conn.transaction()?;
+        let mut summary = ImportSummary {
+            left_out: export.left_out,
+            ..ImportSummary::default()
+        };
+        let mut newest = export.as_of_ms;
+
+        for day in &export.days {
+            newest = newest
+                .max(day.mood_at_ms)
+                .max(day.note_at_ms)
+                .max(day.created_at_ms);
+            merge_day(&tx, day, &mut summary)?;
+        }
+        for check_off in &export.check_offs {
+            merge_check_off(&tx, *check_off, export.as_of_ms, &mut summary)?;
+        }
+        for tracking in &export.tracking {
+            newest = newest.max(tracking.switched_at_ms);
+            merge_tracking(&tx, *tracking, &mut summary)?;
+        }
+        for reminder in &export.reminders {
+            newest = newest.max(reminder.created_at_ms).max(reminder.done_at_ms);
+            merge_reminder(&tx, reminder, &mut summary)?;
+        }
+
+        observe(&tx, newest)?;
+        tx.commit()?;
+        Ok(summary)
+    }
+}
+
+fn merge_day(tx: &Transaction<'_>, day: &ImportedDay, summary: &mut ImportSummary) -> Result<(), CoreError> {
+    let Some(held) = read_entry(tx, day.day)? else {
+        tx.execute(
+            "INSERT INTO mood_entries (date, mood, note, created_at_ms, updated_at_ms, mood_at_ms, note_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                day.day.key(),
+                day.mood.as_str(),
+                day.note,
+                day.created_at_ms,
+                day.mood_at_ms.max(day.note_at_ms),
+                day.mood_at_ms,
+                day.note_at_ms
+            ],
+        )?;
+        summary.days_added += 1;
+        return Ok(());
+    };
+    let (mood, mood_at_ms) = if (day.mood_at_ms, day.mood.as_str()) > (held.mood_at_ms, held.mood.as_str()) {
+        (day.mood, day.mood_at_ms)
+    } else {
+        (held.mood, held.mood_at_ms)
+    };
+    let (note, note_at_ms) = if (day.note_at_ms, day.note.as_str()) > (held.note_at_ms, held.note.as_str()) {
+        (day.note.as_str(), day.note_at_ms)
+    } else {
+        (held.note.as_str(), held.note_at_ms)
+    };
+    let created_at_ms = held.created_at_ms.min(day.created_at_ms);
+    if mood == held.mood
+        && note == held.note
+        && mood_at_ms == held.mood_at_ms
+        && note_at_ms == held.note_at_ms
+    {
+        if created_at_ms != held.created_at_ms {
+            tx.execute(
+                "UPDATE mood_entries SET created_at_ms = ?1 WHERE date = ?2",
+                params![created_at_ms, day.day.key()],
+            )?;
+        }
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE mood_entries SET mood = ?1, note = ?2, created_at_ms = ?3, updated_at_ms = ?4, mood_at_ms = ?5, note_at_ms = ?6
+         WHERE date = ?7",
+        params![
+            mood.as_str(),
+            note,
+            created_at_ms,
+            mood_at_ms.max(note_at_ms),
+            mood_at_ms,
+            note_at_ms,
+            day.day.key()
+        ],
+    )?;
+    if mood != held.mood || note != held.note {
+        summary.days_changed += 1;
+    }
+    Ok(())
+}
+
+/// The file says the habit was checked when it was made. A clear made here after that stands. A
+/// check-off both hold keeps the later of the two times.
+fn merge_check_off(
+    tx: &Transaction<'_>,
+    check_off: ImportedCheckOff,
+    as_of_ms: i64,
+    summary: &mut ImportSummary,
+) -> Result<(), CoreError> {
+    let held: Option<(bool, i64)> = tx
+        .query_row(
+            "SELECT checked, changed_at_ms FROM habit_checks WHERE date = ?1 AND habit_id = ?2",
+            params![check_off.day.key(), check_off.habit.id()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    match held {
+        Some((true, checked_at_ms)) if checked_at_ms >= as_of_ms => return Ok(()),
+        Some((false, cleared_at_ms)) if cleared_at_ms > as_of_ms => return Ok(()),
+        _ => {}
+    }
+    tx.execute(
+        "INSERT INTO habit_checks (date, habit_id, checked, changed_at_ms) VALUES (?1, ?2, 1, ?3)
+         ON CONFLICT(date, habit_id) DO UPDATE SET checked = 1, changed_at_ms = excluded.changed_at_ms",
+        params![check_off.day.key(), check_off.habit.id(), as_of_ms],
+    )?;
+    if !held.is_some_and(|(checked, _)| checked) {
+        summary.check_offs_added += 1;
+    }
+    Ok(())
+}
+
+fn merge_tracking(
+    tx: &Transaction<'_>,
+    tracking: ImportedTracking,
+    summary: &mut ImportSummary,
+) -> Result<(), CoreError> {
+    let held: Option<(bool, i64)> = tx
+        .query_row(
+            "SELECT tracked, switched_at_ms FROM habit_tracking WHERE habit_id = ?1",
+            params![tracking.habit.id()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if held.is_some_and(|(tracked, switched_at_ms)| {
+        (switched_at_ms, tracked) >= (tracking.switched_at_ms, tracking.tracked)
+    }) {
+        return Ok(());
+    }
+    tx.execute(
+        "INSERT INTO habit_tracking (habit_id, tracked, switched_at_ms) VALUES (?1, ?2, ?3)
+         ON CONFLICT(habit_id) DO UPDATE SET tracked = excluded.tracked, switched_at_ms = excluded.switched_at_ms",
+        params![tracking.habit.id(), tracking.tracked, tracking.switched_at_ms],
+    )?;
+    if held.is_none_or(|(tracked, _)| tracked) != tracking.tracked {
+        summary.habit_choices_changed += 1;
+    }
+    Ok(())
+}
+
+type HeldReminder = (bool, i64, i64, Option<i64>);
+
+/// A reminder's words and day never change in the React Native app, so only done and deleted can
+/// differ. A reminder deleted here comes back only if the file made it, or marked it done or open,
+/// at or after the delete: the React Native app's rule for two phones (its audit row 74).
+fn merge_reminder(
+    tx: &Transaction<'_>,
+    reminder: &ImportedReminder,
+    summary: &mut ImportSummary,
+) -> Result<(), CoreError> {
+    let held: Option<HeldReminder> = tx
+        .query_row(
+            "SELECT done, created_at_ms, done_at_ms, deleted_at_ms FROM reminders WHERE id = ?1",
+            params![reminder.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let Some((held_done, held_created_at_ms, held_done_at_ms, deleted_at_ms)) = held else {
+        tx.execute(
+            "INSERT INTO reminders (id, date, title, done, created_at_ms, title_at_ms, done_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+            params![
+                reminder.id,
+                reminder.day.key(),
+                reminder.title,
+                reminder.done,
+                reminder.created_at_ms,
+                reminder.done_at_ms
+            ],
+        )?;
+        summary.reminders_added += 1;
+        return Ok(());
+    };
+    let takes_done = (reminder.done_at_ms, reminder.done) > (held_done_at_ms, held_done);
+    let live_at_ms = reminder.created_at_ms.max(reminder.done_at_ms);
+    let comes_back = deleted_at_ms.is_some_and(|deleted_at_ms| live_at_ms >= deleted_at_ms);
+    let created_at_ms = held_created_at_ms.min(reminder.created_at_ms);
+    if !takes_done && !comes_back && created_at_ms == held_created_at_ms {
+        return Ok(());
+    }
+    let (done, done_at_ms) = if takes_done {
+        (reminder.done, reminder.done_at_ms)
+    } else {
+        (held_done, held_done_at_ms)
+    };
+    tx.execute(
+        "UPDATE reminders SET done = ?1, done_at_ms = ?2, created_at_ms = ?3,
+                deleted_at_ms = CASE WHEN ?4 THEN NULL ELSE deleted_at_ms END
+         WHERE id = ?5",
+        params![done, done_at_ms, created_at_ms, comes_back, reminder.id],
+    )?;
+    if comes_back || (deleted_at_ms.is_none() && done != held_done) {
+        summary.reminders_changed += 1;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

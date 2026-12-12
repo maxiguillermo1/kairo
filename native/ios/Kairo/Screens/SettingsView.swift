@@ -1,10 +1,20 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// What Kairo holds and the one switch over it: Clear All Data.
+/// What Kairo holds and the two things to do with all of it: bring in the old app's days, and Clear All Data.
 struct SettingsView: View {
     @EnvironmentObject private var timeline: Timeline
     @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
+    @State private var picking = false
+    @State private var reading = false
+    @State private var outcome: Outcome?
+
+    private struct Outcome: Identifiable {
+        let id = UUID()
+        let read: Bool
+        let words: String
+    }
 
     private var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -21,6 +31,21 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 } header: {
                     Text("Your data")
+                }
+
+                Section {
+                    Button {
+                        chooseFile()
+                    } label: {
+                        HStack {
+                            Text("Bring In a Kairo Export")
+                            Spacer()
+                            if reading { ProgressView() }
+                        }
+                    }
+                    .disabled(reading)
+                } footer: {
+                    Text("In the old Kairo, open Settings, tap Export My Data and save the file. Then choose it here. Its days, habits and reminders are added to what is here. Where both have the same day, the newer change is kept. Goals are not read in yet.")
                 }
 
                 Section {
@@ -51,6 +76,47 @@ struct SettingsView: View {
             } message: {
                 Text("This cannot be undone.")
             }
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { picked in
+                switch picked {
+                case .success(let url):
+                    read(url)
+                case .failure(let error):
+                    outcome = Outcome(read: false, words: error.localizedDescription)
+                }
+            }
+            .alert(item: $outcome) { outcome in
+                Alert(
+                    title: Text(outcome.read ? "Export read in" : "That file was not read in"),
+                    message: Text(outcome.words),
+                    dismissButton: .default(Text("OK"))
+                )
+            }
+        }
+    }
+
+    private func chooseFile() {
+        #if DEBUG
+        // A UI test cannot drive the system's file picker, so it hands the file's text over instead.
+        if let text = ProcessInfo.processInfo.environment["KAIRO_IMPORT_TEXT"] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("export-under-test.json")
+            do {
+                try Data(text.utf8).write(to: url)
+                read(url)
+            } catch {
+                outcome = Outcome(read: false, words: error.localizedDescription)
+            }
+            return
+        }
+        #endif
+        picking = true
+    }
+
+    private func read(_ url: URL) {
+        reading = true
+        Task {
+            let result = await timeline.importExport(from: url)
+            reading = false
+            outcome = Outcome(read: result.read, words: result.words)
         }
     }
 }

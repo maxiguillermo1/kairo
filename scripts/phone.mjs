@@ -223,9 +223,9 @@ if (summary?.thisLaunch) {
     process.stdout.write(`Today drew ${t.fromRequestMs} ms after the Mac asked the phone to open Kairo (measured; includes devicectl's own time).\n`);
     const rnTrusted = t.fromReactNativeStartMs !== null && t.fromReactNativeStartMs > 0 && t.fromReactNativeStartMs < t.fromRequestMs;
     if (t.fromReactNativeStartMs !== null && !rnTrusted) process.stdout.write(`React Native's start mark gave ${Math.round(t.fromReactNativeStartMs)} ms, which cannot be right, so it is left out.\n`);
-    if (rnTrusted) process.stdout.write(`That is ${Math.round(t.fromReactNativeStartMs)} ms from React Native starting (measured on the phone's clock).\n`);
+    if (rnTrusted) process.stdout.write(`That is ${Math.round(t.fromReactNativeStartMs)} ms from the JavaScript starting (measured on the phone's clock).\n`);
     const s = summary.revision;
-    if (s.count > 1) process.stdout.write(`This revision so far: median ${Math.round(s.medianMs)} ms from React Native start, ${Math.round(s.minMs)} to ${Math.round(s.maxMs)} ms over ${s.count} launches.\n`);
+    if (s.count > 1) process.stdout.write(`This revision so far: median ${Math.round(s.medianMs)} ms from the JavaScript start, ${Math.round(s.minMs)} to ${Math.round(s.maxMs)} ms over ${s.count} launches.\n`);
 } else {
     process.stdout.write('No launch time came back within a minute. Unlock the phone; the next run copies it.\n');
 }

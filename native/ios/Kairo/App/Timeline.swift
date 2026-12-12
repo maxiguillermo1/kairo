@@ -30,20 +30,25 @@ final class Timeline: ObservableObject {
         self.problem = problem
     }
 
-    private func ask<T>(_ work: @escaping (Kairo) throws -> T) async -> T? {
+    /// Asks the core on its queue. Nil when there is no core, which `problem` already says.
+    private func attempt<T>(_ work: @escaping (Kairo) throws -> T) async -> Result<T, Error>? {
         guard let core else { return nil }
-        do {
-            return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
-                queue.async {
-                    do {
-                        continuation.resume(returning: try work(core))
-                    } catch {
-                        continuation.resume(throwing: error)
-                    }
-                }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Result<T, Error>, Never>) in
+            queue.async {
+                continuation.resume(returning: Result { try work(core) })
             }
-        } catch {
+        }
+    }
+
+    /// Asks the core, and shows what went wrong if something did.
+    private func ask<T>(_ work: @escaping (Kairo) throws -> T) async -> T? {
+        switch await attempt(work) {
+        case .success(let value):
+            return value
+        case .failure(let error):
             problem = Timeline.message(of: error)
+            return nil
+        case nil:
             return nil
         }
     }
@@ -113,6 +118,29 @@ final class Timeline: ObservableObject {
                 pickedDay = nil
                 await refresh()
             }
+        }
+    }
+
+    /// Reads in a file the React Native Kairo exported, then shows what the phone now holds. The
+    /// words that come back say what changed, or why the file was not read; Settings shows them.
+    func importExport(from url: URL) async -> (read: Bool, words: String) {
+        // A file picked from Files is only readable between these two calls.
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        let path = url.path
+        switch await attempt({ try $0.importExport(path: path) }) {
+        case .success(let report):
+            entries = [:]
+            habits = [:]
+            reminders = [:]
+            await refresh()
+            return (true, ImportWords.summary(of: report))
+        case .failure(let error):
+            return (false, Timeline.message(of: error))
+        case nil:
+            return (false, problem ?? "Kairo could not open its data.")
         }
     }
 

@@ -13,7 +13,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kairo_core::{CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, Reminder, Store};
+use kairo_core::{
+    CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, ReactNativeExport, Reminder, Store,
+};
 
 uniffi::setup_scaffolding!();
 
@@ -36,7 +38,8 @@ impl From<CoreError> for KairoError {
             | CoreError::BadHabit(_)
             | CoreError::EmptyReminder
             | CoreError::NoSuchReminder
-            | CoreError::NeedsMood(_) => Self::BadRequest { message },
+            | CoreError::NeedsMood(_)
+            | CoreError::BadImport(_) => Self::BadRequest { message },
             CoreError::NewerSchema { .. }
             | CoreError::Corrupt(_)
             | CoreError::Files(_)
@@ -212,6 +215,26 @@ pub struct YearMap {
 }
 
 /// The most characters a note keeps.
+/// What reading in an export from the React Native Kairo changed, and what it left in the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ImportReport {
+    pub days_added: u32,
+    pub days_changed: u32,
+    pub check_offs_added: u32,
+    pub habit_choices_changed: u32,
+    pub reminders_added: u32,
+    pub reminders_changed: u32,
+    /// Goals in the file. This build has no goals yet, so none came in.
+    pub goals_left_out: u32,
+    /// Reminders that came in without their time of day.
+    pub reminder_times_left_out: u32,
+    /// Days, check-offs and reminders the file holds in a form Kairo does not accept.
+    pub unreadable: u32,
+}
+
+/// The React Native app refuses to write an export larger than this, so a larger file is not one.
+const EXPORT_MAX_BYTES: u64 = 48 * 1024 * 1024;
+
 #[uniffi::export]
 pub fn note_max_chars() -> u32 {
     u32::try_from(kairo_core::NOTE_MAX_CHARS).unwrap_or(u32::MAX)
@@ -415,6 +438,39 @@ impl Kairo {
     /// Deletes a reminder. True when it was there.
     pub fn delete_reminder(&self, id: String) -> Result<bool, KairoError> {
         Ok(self.store()?.delete_reminder(&id, wall_ms())?)
+    }
+
+    /// Reads in the file the React Native Kairo wrote with Export My Data, merging it into what the
+    /// phone holds: the newer part of each day and reminder wins. All of it comes in or none.
+    pub fn import_export(&self, path: String) -> Result<ImportReport, KairoError> {
+        let unreadable = |err: std::io::Error| KairoError::Storage {
+            message: format!("the file could not be read: {err}"),
+        };
+        let size = std::fs::metadata(&path).map_err(unreadable)?.len();
+        if size > EXPORT_MAX_BYTES {
+            return Err(KairoError::BadRequest {
+                message: "this file is too large to be a Kairo export".to_owned(),
+            });
+        }
+        let text = std::fs::read_to_string(&path).map_err(|err| match err.kind() {
+            std::io::ErrorKind::InvalidData => KairoError::BadRequest {
+                message: "this is not a Kairo export this build can read: the file is not text".to_owned(),
+            },
+            _ => unreadable(err),
+        })?;
+        let export = ReactNativeExport::parse(&text)?;
+        let summary = self.store()?.import(&export)?;
+        Ok(ImportReport {
+            days_added: summary.days_added,
+            days_changed: summary.days_changed,
+            check_offs_added: summary.check_offs_added,
+            habit_choices_changed: summary.habit_choices_changed,
+            reminders_added: summary.reminders_added,
+            reminders_changed: summary.reminders_changed,
+            goals_left_out: summary.left_out.goals,
+            reminder_times_left_out: summary.left_out.reminder_times,
+            unreadable: summary.left_out.unreadable,
+        })
     }
 
     /// Removes everything the person has put in: days, habits, reminders and day photos.

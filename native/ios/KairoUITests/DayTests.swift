@@ -118,6 +118,36 @@ final class DayTests: XCTestCase {
         waitUntil("the day to be empty again") { good.exists && !good.isSelected }
     }
 
+    func testTheOldAppsExportIsReadInAndItsDaysShowInTheJournal() throws {
+        let file = try XCTUnwrap(
+            Bundle(for: DayTests.self).url(forResource: "react-native-export", withExtension: "json"),
+            "the export file is not in the test bundle"
+        )
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "uitest-\(UUID().uuidString).db"]
+        app.launchEnvironment["KAIRO_IMPORT_TEXT"] = try String(contentsOf: file, encoding: .utf8)
+        app.launch()
+
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30))
+        settings.tap()
+        let bringIn = app.buttons["Bring In a Kairo Export"]
+        XCTAssertTrue(bringIn.waitForExistence(timeout: 10))
+        bringIn.tap()
+
+        let alert = app.alerts["Export read in"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 20), "the export was not read in")
+        let said = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(said.contains("Added 3 days, 2 habit check-offs and 3 reminders."), said)
+        XCTAssertTrue(said.contains("1 goal stayed in the file."), said)
+        alert.buttons["OK"].tap()
+        app.buttons["Done"].firstMatch.tap()
+
+        app.tabBars.buttons["Journal"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Walked by the river")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "a day from the export is not in the journal")
+    }
+
     func testANoteWaitsForAMood() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
         let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
