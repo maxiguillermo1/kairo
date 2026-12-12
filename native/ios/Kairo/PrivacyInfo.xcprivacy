@@ -13,7 +13,9 @@
 	<array/>
 	<!-- The reasons are the ones reviewed for the React Native app (app.config.js), for the same
 	     uses. native/scripts/check_privacy_manifest.py fails the build when the app's binary calls
-	     a required reason API whose category is not here. -->
+	     a required reason API whose category is not here. The three below are the ones the binary
+	     was measured to call. It calls no system boot time API, so that category is not declared;
+	     if a later toolchain adds one, the check fails and names it. -->
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<!-- C617.1: files in the app's own container (the SQLite file, day photos).
@@ -34,15 +36,6 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
-			</array>
-		</dict>
-		<!-- 35F9.1: elapsed time between events in the app (the Rust standard library's timers). -->
-		<dict>
-			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
-			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array>
-				<string>35F9.1</string>
 			</array>
 		</dict>
 		<!-- E174.1: SQLite checks the volume it writes the database to. -->

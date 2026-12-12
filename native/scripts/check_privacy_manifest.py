@@ -152,10 +152,15 @@ def self_test():
     # A binary that calls none of them needs none, and a declared one nothing calls is only reported.
     assert problems({"NSPrivacyTracking": False}, {"malloc"}) == []
     assert unused(full, {"malloc"}) == [e["NSPrivacyAccessedAPIType"] for e in full["NSPrivacyAccessedAPITypes"]]
-    # The manifest in the repo passes against the symbols above.
+    # The manifest in the repo covers what the built app was measured to call (Native run
+    # 48961460746), and would not cover a boot time call, which the app does not make.
     repo = Path(__file__).resolve().parent.parent / "ios" / "Kairo" / "PrivacyInfo.xcprivacy"
     with open(repo, "rb") as file:
-        assert problems(plistlib.load(file), symbols) == []
+        shipped = plistlib.load(file)
+    measured = {"stat", "fstat", "fstatfs", "OBJC_CLASS_$_NSUserDefaults", "malloc"}
+    assert problems(shipped, measured) == [], problems(shipped, measured)
+    assert unused(shipped, measured) == []
+    assert problems(shipped, measured | {"mach_absolute_time"})
     print(f"check_privacy_manifest: self-test OK ({len(planted) + 1} planted manifests each fail)")
 
 
