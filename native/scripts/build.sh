@@ -79,6 +79,10 @@ grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
 grep -q "BUILD SUCCEEDED" "$LOG" || fail "Simulator build, see native/$LOG"
 pass "Simulator build"
 
+step "The privacy manifest in the app covers what its binary calls"
+python3 scripts/check_privacy_manifest.py "build/ios/Build/Products/Debug-iphonesimulator/Kairo.app" \
+  || fail "privacy manifest (native/ios/Kairo/PrivacyInfo.xcprivacy)"
+
 if [ "${1:-}" = "--no-sim" ]; then
   exit 0
 fi
