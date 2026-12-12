@@ -1,0 +1,46 @@
+import Foundation
+
+/// A calendar day as the Rust core names it: `YYYY-MM-DD` on the person's own calendar.
+/// Keys are always Gregorian, whatever calendar the phone shows.
+enum DayKey {
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
+    static func key(for date: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 1, parts.month ?? 1, parts.day ?? 1)
+    }
+
+    static func key(year: Int, month: Int, day: Int) -> String {
+        String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    static func date(for key: String) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+    }
+
+    static func year(of key: String) -> Int {
+        Int(key.prefix(4)) ?? calendar.component(.year, from: Date())
+    }
+
+    static func month(of key: String) -> Int {
+        Int(key.dropFirst(5).prefix(2)) ?? 1
+    }
+
+    /// "Friday, December 11" for the editor's title.
+    static func title(for key: String) -> String {
+        guard let date = date(for: key) else { return key }
+        return date.formatted(.dateTime.weekday(.wide).month(.wide).day())
+    }
+
+    /// "Dec 11, 2026" for a journal row.
+    static func short(for key: String) -> String {
+        guard let date = date(for: key) else { return key }
+        return date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+}

@@ -1,0 +1,120 @@
+#!/bin/bash
+# Builds native Kairo: the Rust core for iPhone and Simulator, its Swift bindings, the Xcode project,
+# and the app for the Simulator. The method is Media Vault's scripts/ios/build.sh.
+#
+#   bash native/scripts/build.sh            # build, then run the UI tests in an iPhone Simulator
+#   bash native/scripts/build.sh --no-sim   # build only (what phone.sh needs)
+#
+# Needs a Mac with Xcode, Rust (rustup) and Homebrew. The first run adds the iPhone targets for
+# Rust and installs xcodegen.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+# The C code inside the core (SQLite) is compiled for the same iOS the app targets.
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
+
+step() { printf '\n== %s\n' "$1"; }
+pass() { printf 'PASS: %s\n' "$1"; }
+fail() { printf '\nFAILED: %s\n' "$1"; exit 1; }
+
+[ "$(uname)" = "Darwin" ] || fail "this needs a Mac with Xcode"
+command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://rustup.rs, then run this again."
+REVISION=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
+OUT="build/reports/$REVISION"
+mkdir -p "$OUT"
+
+step "Tools"
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null
+command -v xcodegen >/dev/null || brew install xcodegen
+pass "Rust targets for iPhone and Simulator, xcodegen $(xcodegen --version 2>/dev/null | head -1)"
+
+step "The core's own tests"
+cargo test --workspace --quiet 2>&1 | tail -12
+pass "cargo test"
+
+step "Rust core for iPhone and Simulator"
+for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+  cargo rustc --release -p kairo-ffi --lib --target "$target" --crate-type staticlib
+done
+pass "kairo-ffi for aarch64-apple-ios and aarch64-apple-ios-sim"
+
+step "Swift bindings"
+rm -rf ios/Generated
+cargo build --release -p kairo-ffi
+cargo run --release -q -p uniffi-bindgen -- generate \
+  --library target/release/libkairo_ffi.dylib --language swift --out-dir ios/Generated
+pass "Swift bindings, $(wc -l < ios/Generated/kairo_ffi.swift | tr -d ' ') lines"
+
+step "XCFramework"
+rm -rf ios/Frameworks/KairoFFI.xcframework
+mkdir -p ios/Frameworks
+xcodebuild -create-xcframework \
+  -library target/aarch64-apple-ios/release/libkairo_ffi.a \
+  -library target/aarch64-apple-ios-sim/release/libkairo_ffi.a \
+  -output ios/Frameworks/KairoFFI.xcframework
+pass "KairoFFI.xcframework"
+
+step "Signing"
+# The team inside the Apple Development certificate Xcode made when the Apple ID was added.
+TEAM=$(security find-certificate -c "Apple Development" -p 2>/dev/null \
+  | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -1 || true)
+printf 'DEVELOPMENT_TEAM = %s\nKAIRO_REVISION = %s\n' "$TEAM" "$REVISION" > ios/Local.xcconfig
+pass "signing team: ${TEAM:-none (fine for the Simulator)}"
+
+step "Xcode project"
+(cd ios && xcodegen generate --quiet)
+pass "ios/Kairo.xcodeproj generated from ios/project.yml"
+
+step "Build for the Simulator"
+LOG="$OUT/xcodebuild-simulator.log"
+xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
+  -destination "generic/platform=iOS Simulator" -derivedDataPath build/ios \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 || true
+grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
+grep -q "BUILD SUCCEEDED" "$LOG" || fail "Simulator build, see native/$LOG"
+pass "Simulator build"
+
+if [ "${1:-}" = "--no-sim" ]; then
+  exit 0
+fi
+
+step "UI tests in an iPhone Simulator"
+# The newest iPhone that is not an iPhone Duo: a Duo Simulator cannot be driven by a test
+# (Media Vault's DECISIONS, R34).
+DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+    for device in devices if "iOS" in runtime else []:
+        name = device["name"]
+        if name.startswith("iPhone") and not name.startswith("iPhone Duo"):
+            print(device["udid"])
+            sys.exit(0)
+')
+[ -n "$DEVICE" ] || fail "no iPhone Simulator is installed"
+LOG="$OUT/xcodebuild-uitests.log"
+xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
+  -destination "id=$DEVICE" -derivedDataPath build/ios \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test > "$LOG" 2>&1 || true
+grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
+grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests, see native/$LOG"
+pass "UI tests"
+
+step "A launch writes the launch log"
+BUNDLE=com.maxiguillermo.kairo.native
+xcrun simctl boot "$DEVICE" 2>/dev/null || true
+xcrun simctl bootstatus "$DEVICE" -b > /dev/null
+xcrun simctl install "$DEVICE" "build/ios/Build/Products/Debug-iphonesimulator/Kairo.app"
+DATA=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" data)
+rm -f "$DATA/Documents/launch-log.jsonl"
+xcrun simctl launch "$DEVICE" "$BUNDLE" -KairoDemo YES > /dev/null
+for _ in $(seq 30); do
+  [ -s "$DATA/Documents/launch-log.jsonl" ] && break
+  sleep 1
+done
+[ -s "$DATA/Documents/launch-log.jsonl" ] || fail "the app never wrote its launch log"
+sleep 2
+xcrun simctl io "$DEVICE" screenshot "$OUT/today-demo.png" > /dev/null
+cp "$DATA/Documents/launch-log.jsonl" "$OUT/launch-log.jsonl"
+pass "launched to its first screen: $(tail -1 "$OUT/launch-log.jsonl")"
+
+printf '\nALL PASSED. Reports: native/%s\n' "$OUT"

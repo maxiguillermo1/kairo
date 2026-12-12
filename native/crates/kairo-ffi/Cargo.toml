@@ -1,0 +1,22 @@
+[package]
+name = "kairo-ffi"
+description = "Kairo's core as a Swift API, through UniFFI. The iPhone app draws; this decides."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "kairo_ffi"
+# staticlib for the iPhone app, cdylib so bindings can be generated from it.
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+kairo-core = { path = "../kairo-core" }
+uniffi = "0.33"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -11,6 +11,7 @@
     "run:ios": "APP_VARIANT=development npx expo run:ios",
     "phone": "node scripts/phone.mjs",
     "phone:auto": "node scripts/phone-auto-update-setup.mjs",
+    "phone:native": "bash native/scripts/phone.sh",
     "fix:dev-path": "node scripts/relocate-dev-root.mjs",
     "android": "node scripts/expo-start.mjs start --android",
     "ios": "node scripts/expo-start.mjs start --ios",

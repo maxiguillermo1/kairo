@@ -1,0 +1,66 @@
+import XCTest
+
+/// The first thing Kairo is for: give today a mood and a note, and find them again.
+final class DayTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func launch(store: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", store]
+        app.launch()
+        return app
+    }
+
+    private func waitUntil(_ what: String, timeout: TimeInterval = 10, _ condition: @escaping () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTFail("waited \(Int(timeout)) s for: \(what)")
+    }
+
+    func testAMoodAndANoteAreKeptAndShownAgainAfterTheAppCloses() {
+        let store = "uitest-\(UUID().uuidString).db"
+        var app = launch(store: store)
+
+        let good = app.buttons["Mood B, Good"]
+        XCTAssertTrue(good.waitForExistence(timeout: 30), "Today never showed its mood buttons")
+        XCTAssertFalse(good.isSelected)
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("Walked by the river")
+        app.buttons["Done"].firstMatch.tap()
+
+        app.tabBars.buttons["Journal"].tap()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Walked by the river")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the journal never showed the note")
+
+        app.tabBars.buttons["Year"].tap()
+        let thisMonth = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", ", 1 of ")).firstMatch
+        XCTAssertTrue(thisMonth.waitForExistence(timeout: 10), "the year map never showed a month with one day")
+
+        app.terminate()
+        app = launch(store: store)
+        let goodAgain = app.buttons["Mood B, Good"]
+        XCTAssertTrue(goodAgain.waitForExistence(timeout: 30))
+        waitUntil("the mood to come back after a relaunch") { goodAgain.isSelected }
+        let noteAgain = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        waitUntil("the note to come back after a relaunch") { (noteAgain.value as? String) == "Walked by the river" }
+    }
+
+    func testANoteWaitsForAMood() {
+        let app = launch(store: "uitest-\(UUID().uuidString).db")
+        let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 30))
+        XCTAssertFalse(note.isEnabled, "a day with no mood let its note be typed")
+        app.buttons["Mood A+, Best day"].tap()
+        waitUntil("the note to open once the day has a mood") { note.isEnabled }
+    }
+}

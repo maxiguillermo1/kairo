@@ -1,0 +1,13 @@
+[package]
+name = "uniffi-bindgen"
+description = "Generates the Swift bindings for kairo-ffi."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+uniffi = { version = "0.33", features = ["cli"] }
+
+[lints]
+workspace = true

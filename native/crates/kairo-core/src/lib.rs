@@ -1,0 +1,17 @@
+//! Kairo's core: calendar days, mood grades, notes, and the SQLite file that keeps them.
+//!
+//! The iPhone app draws and asks; everything about what a day holds is decided here, so it can be
+//! tested on any machine. Nothing in this crate reads the clock or the network: callers pass the
+//! time in, and `ChangeClock` turns it into a time later changes can be ordered by.
+
+mod clock;
+mod day;
+mod error;
+mod mood;
+mod store;
+
+pub use clock::ChangeClock;
+pub use day::{Day, MonthLayout, year_layout};
+pub use error::CoreError;
+pub use mood::Mood;
+pub use store::{Entry, NOTE_MAX_CHARS, Store, normalize_note};

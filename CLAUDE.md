@@ -60,6 +60,18 @@ Kairo runs as its own development build (`expo-dev-client`), not in Expo Go. See
 - If an iOS build fails with `cannot find 'exsqlite3_open' in scope`, a build ran while expo-sqlite's copied sources were missing and Xcode cached a broken module. Run `npm ci` (its postinstall restores the sources), delete `~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex/*/ExpoSQLite-*.pcm` once, and rebuild.
 A Linux or cloud session cannot build or run iOS. There, the strongest evidence is `npm run validate:ci`, plus the iOS build workflow (`.github/workflows/ios-build.yml`). When native inputs change, it compiles a Release Simulator build on GitHub's macOS runner and launches it to Today three times with the release harness. Say that, and leave the rest of the app to a Mac session; `docs/engineering/MAC_SESSION.md` lists what waits for one, in order.
 
+## Native Kairo (`native/`)
+
+Decision 25: Kairo is being rebuilt as a native iPhone app, Swift screens over a Rust core, beside the React Native app, which stays until the native one does what it does. Plan and status: `docs/engineering/NATIVE_REBUILD.md`.
+
+| Purpose | Command |
+|---|---|
+| The core's tests, lint and format (any machine) | `cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check` |
+| Build the core for iPhone, generate the Swift API and the Xcode project, build the app and run its UI tests in a Simulator (Mac only; CI runs it in `.github/workflows/native.yml`) | `bash native/scripts/build.sh` |
+| Put native Kairo on the iPhone and open it (Mac only) | `npm run phone:native` |
+
+The core decides, Swift draws: no day math, grade rules or storage in Swift. The core reads no clock and no network; `kairo-ffi` passes the time in. A fix lands as a failing test first, and a new check is proven by a planted break, as everywhere else here.
+
 ## Where things live
 
 | Concern | Location |

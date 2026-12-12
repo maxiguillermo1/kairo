@@ -1,0 +1,20 @@
+[package]
+name = "kairo-core"
+description = "Kairo's days, moods and notes, and the SQLite file that keeps them. No UI and no FFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# SQLite built from source, so every device runs the version the tests ran.
+rusqlite = { version = "0.37", features = ["bundled"] }
+# Calendar days only (NaiveDate): no clock and no time zones from this crate.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+tempfile = "3"
+
+[lints]
+workspace = true

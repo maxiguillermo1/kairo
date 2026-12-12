@@ -1,0 +1,66 @@
+# Native Kairo (native/): the Rust core's tests on Linux, then the Swift app built on a Mac runner
+# and driven in an iPhone Simulator by its UI tests. Decision 25 (docs/DECISIONS.md).
+name: Native
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - native/**
+      - .github/workflows/native.yml
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace
+      - name: The Swift API still generates
+        run: |
+          cargo build -p kairo-ffi
+          cargo run -q -p uniffi-bindgen -- generate --library target/debug/libkairo_ffi.so --language swift --out-dir "$RUNNER_TEMP/bindings"
+          grep -q "open func yearMap" "$RUNNER_TEMP/bindings/kairo_ffi.swift"
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build the core and the app, and run the UI tests in a Simulator
+        run: bash native/scripts/build.sh
+      - name: Why it failed
+        if: failure()
+        run: |
+          for log in native/build/reports/*/xcodebuild-*.log; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -E "error:|error |Test Case|XCTAssert|failed|\*\* " "$log" | head -80
+            echo "-- last lines"
+            tail -30 "$log"
+          done
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-reports
+          path: native/build/reports
+          if-no-files-found: ignore
+          retention-days: 14

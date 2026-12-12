@@ -62,3 +62,13 @@ coverage/
 
 # Temporary files
 *.log
+
+# Native Kairo (native/): the Swift sources live in native/ios, which the Expo rule above would hide.
+!/native/ios/
+/native/target/
+/native/build/
+/native/ios/Generated/
+/native/ios/Frameworks/
+/native/ios/Kairo.xcodeproj/
+/native/ios/Local.xcconfig
+/native/ios/Info.plist

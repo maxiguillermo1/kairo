@@ -1,0 +1,49 @@
+import SwiftUI
+
+@main
+struct KairoApp: App {
+    @StateObject private var timeline: Timeline
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        _timeline = StateObject(wrappedValue: KairoApp.openTimeline())
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(timeline)
+                .task { await timeline.refresh() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        Task { await timeline.refresh() }
+                    }
+                }
+        }
+    }
+
+    /// Opens the store in the app's Documents folder. `-KairoDemo YES` opens a separate demo file
+    /// and paints its year, so the year map can be seen full without touching the real days.
+    @MainActor
+    private static func openTimeline() -> Timeline {
+        let demo = UserDefaults.standard.bool(forKey: "KairoDemo")
+        var file = demo ? "demo.db" : "kairo.db"
+        #if DEBUG
+        // UI tests name their own file, so each run starts empty and never sees the person's days.
+        if let named = UserDefaults.standard.string(forKey: "KairoStore"), named.hasSuffix(".db"), !named.contains("/") {
+            file = named
+        }
+        #endif
+        do {
+            let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let core = try Kairo.open(path: folder.appendingPathComponent(file).path)
+            if demo {
+                let today = DayKey.key(for: Date())
+                _ = try core.fillDemoYear(year: Int32(DayKey.year(of: today)), throughDay: today)
+            }
+            return Timeline(core: core)
+        } catch {
+            return Timeline(core: nil, problem: Timeline.message(of: error))
+        }
+    }
+}
