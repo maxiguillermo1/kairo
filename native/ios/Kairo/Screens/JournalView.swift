@@ -54,9 +54,9 @@ private struct JournalRow: View {
             HStack(alignment: .top, spacing: 12) {
                 Text(entry.mood.letter)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(entry.mood.inkOnColor)
+                    .foregroundStyle(entry.mood.inkOnBloom)
                     .frame(minWidth: badge, minHeight: badge)
-                    .background(entry.mood.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(entry.mood.bloom, in: Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DayKey.weekdayAndDay(for: entry.day))
                         .font(.subheadline.weight(.semibold))

@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""Gate 5: the six mood colors can be told apart, and a letter on each can be read.
+"""Gates 5 and 2: the six mood blooms can be told apart, and a letter on each can be read.
 
-The year map is the product and it is made of these colors, so they are checked as numbers. This
-reads the colors out of the Swift file the app is built from and fails when
+The year map is the product and it is made of these colors, so they are checked as numbers. Each
+grade is drawn as a bloom: its color at the top left, a lighter color at 70 %, the one pink all
+grades share at the bottom right (the first Kairo's `src/theme/moodGradeBloom.js`). A day is a
+circle, so what the eye takes in is the bloom averaged over that circle. This reads the colors out
+of the Swift file the app is built from and fails when
 
-  - two grades are closer than 10 (CIEDE2000) with typical vision, or as simulated for red-blind
-    (protan), green-blind (deutan) or blue-blind (tritan) vision,
-  - a grade is closer than 10 to a day with no mood, in light or dark,
-  - a letter on its color, or on its faded color in the day's row of six, is under 4.5 to 1.
+  - two grades' circles are closer than 10 (CIEDE2000) with typical vision,
+  - two grades' circles are closer than 5 as simulated for red-blind (protan), green-blind (deutan)
+    or blue-blind (tritan) vision, a floor that keeps the colors from getting worse than the first
+    Kairo's: its yellow and orange are 5.9 apart for green-blind vision (measured), which is why the
+    year map also has letters (Differentiate Without Color) and VoiceOver,
+  - a grade's circle is closer than 10 to a day with no mood, in light or dark, in any view,
+  - a letter on a bloom is under 4.5 to 1 anywhere across the middle half of the bloom, where the
+    letter sits.
 
     check_palette.py                the app's palette (any machine)
     check_palette.py --self-test    the rules against planted palettes
 
 The color-blind views are the Machado, Oliveira and Fernandes (2009) matrices at full severity,
-applied to linear RGB. They are a model of dichromacy, not a person: a pass here is not proof that
-every eye tells the colors apart, which is why the map also has letters and VoiceOver.
+applied to linear RGB. They are a model of dichromacy, not a person.
 """
 import itertools
 import math
@@ -25,6 +31,7 @@ from pathlib import Path
 SWIFT = Path(__file__).resolve().parent.parent / "ios" / "Kairo" / "Model" / "MoodStyle.swift"
 GRADES = ["aPlus", "a", "b", "c", "d", "f"]
 MIN_APART = 10.0
+MIN_APART_DICHROMAT = 5.0
 MIN_INK = 4.5
 VIEWS = {
     "typical": None,
@@ -117,56 +124,84 @@ def ciede2000(one, two):
 
 
 def read_swift(text):
-    """The palette as the Swift file states it: grade → (color, ink), and the three strengths."""
+    """The palette as the Swift file states it: grade → (color, mid), and the bloom's settings."""
     paints = dict(
-        (grade, (rgb(color), rgb(ink)))
-        for grade, color, ink in re.findall(r"case \.(\w+): return \(0x([0-9A-Fa-f]{6}), 0x([0-9A-Fa-f]{6})\)", text)
+        (grade, (rgb(color), rgb(mid)))
+        for grade, color, mid in re.findall(r"case \.(\w+): return \(0x([0-9A-Fa-f]{6}), 0x([0-9A-Fa-f]{6})\)", text)
     )
     if sorted(paints) != sorted(GRADES):
         raise SystemExit(f"FAILED: expected the six grades' colors in {SWIFT.name}, found {sorted(paints)}")
-    strengths = {}
-    for name in ("emptyDayOpacity", "dayToComeOpacity", "fadedGradeOpacity"):
-        found = re.search(rf"static let {name} = ([0-9.]+)", text)
+    settings = {}
+    for name, pattern, read in (
+        ("bloomEnd", r"static let bloomEnd: UInt32 = 0x([0-9A-Fa-f]{6})", rgb),
+        ("bloomMidLocation", r"static let bloomMidLocation = ([0-9.]+)", float),
+        ("bloomInk", r"static let bloomInk: UInt32 = 0x([0-9A-Fa-f]{6})", rgb),
+        ("emptyDayOpacity", r"static let emptyDayOpacity = ([0-9.]+)", float),
+    ):
+        found = re.search(pattern, text)
         if not found:
             raise SystemExit(f"FAILED: {name} is not in {SWIFT.name}")
-        strengths[name] = float(found.group(1))
-    return paints, strengths
+        settings[name] = read(found.group(1))
+    return paints, settings
 
 
-def problems(paints, strengths):
+def bloom_at(paint, settings, t):
+    """The bloom's color a fraction `t` of the way from its top left corner to its bottom right."""
+    color, mid = paint
+    end, at_mid = settings["bloomEnd"], settings["bloomMidLocation"]
+    if t <= at_mid:
+        k, one, two = t / at_mid, color, mid
+    else:
+        k, one, two = (t - at_mid) / (1 - at_mid), mid, end
+    return tuple(one[i] + (two[i] - one[i]) * k for i in range(3))
+
+
+def circle_mean(paint, settings, steps=200):
+    """The bloom averaged over a circle in its square, weighted by the length of each line of the
+    circle across the gradient, mixed in linear light as the eye mixes it."""
+    total, weight = [0.0, 0.0, 0.0], 0.0
+    for step in range(steps):
+        u = -1 + 2 * (step + 0.5) / steps
+        chord = math.sqrt(1 - u * u)
+        t = 0.5 + u * 0.5 / math.sqrt(2)
+        for i, channel in enumerate(bloom_at(paint, settings, t)):
+            total[i] += chord * linear(channel)
+        weight += chord
+    return tuple((12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055) for c in (x / weight for x in total))
+
+
+def problems(paints, settings):
     found = []
+    seen = {grade: circle_mean(paints[grade], settings) for grade in GRADES}
     # A day with no mood is the text color laid faintly over the background.
     empty = {
-        "an empty day in light": over(BLACK, strengths["emptyDayOpacity"], WHITE),
-        "an empty day in dark": over(WHITE, strengths["emptyDayOpacity"], BLACK),
+        "an empty day in light": over(BLACK, settings["emptyDayOpacity"], WHITE),
+        "an empty day in dark": over(WHITE, settings["emptyDayOpacity"], BLACK),
     }
     for view in VIEWS:
+        floor = MIN_APART if view == "typical" else MIN_APART_DICHROMAT
         for one, two in itertools.combinations(GRADES, 2):
-            apart = ciede2000(lab(paints[one][0], view), lab(paints[two][0], view))
-            if apart < MIN_APART:
-                found.append(f"{one} and {two} are {apart:.1f} apart with {view} vision (under {MIN_APART:.0f})")
+            apart = ciede2000(lab(seen[one], view), lab(seen[two], view))
+            if apart < floor:
+                found.append(f"{one} and {two} are {apart:.1f} apart with {view} vision (under {floor:.0f})")
         for grade in GRADES:
             for name, color in empty.items():
-                apart = ciede2000(lab(paints[grade][0], view), lab(color, view))
+                apart = ciede2000(lab(seen[grade], view), lab(color, view))
                 if apart < MIN_APART:
                     found.append(f"{grade} and {name} are {apart:.1f} apart with {view} vision (under {MIN_APART:.0f})")
     for grade in GRADES:
-        color, ink = paints[grade]
-        if contrast(color, ink) < MIN_INK:
-            found.append(f"the letter on {grade} is {contrast(color, ink):.2f} to 1 (under {MIN_INK})")
-        # Faded in the row of six, its letter is the text color: black in light, white in dark.
-        for mode, text, page in (("light", BLACK, WHITE), ("dark", WHITE, BLACK)):
-            faded = over(color, strengths["fadedGradeOpacity"], page)
-            if contrast(faded, text) < MIN_INK:
-                found.append(f"the letter on faded {grade} in {mode} is {contrast(faded, text):.2f} to 1 (under {MIN_INK})")
+        worst = min(contrast(bloom_at(paints[grade], settings, 0.25 + 0.5 * i / 20), settings["bloomInk"]) for i in range(21))
+        if worst < MIN_INK:
+            found.append(f"the letter on {grade} is {worst:.2f} to 1 at its lightest point (under {MIN_INK})")
     return found
 
 
-def closest(paints):
+def closest(paints, settings):
+    seen = {grade: circle_mean(paints[grade], settings) for grade in GRADES}
     out = []
     for view in VIEWS:
         apart, one, two = min(
-            (ciede2000(lab(paints[a][0], view), lab(paints[b][0], view)), a, b) for a, b in itertools.combinations(GRADES, 2)
+            (ciede2000(lab(seen[a], view), lab(seen[b], view)), a, b) for a, b in itertools.combinations(GRADES, 2)
         )
         out.append(f"{view} {apart:.1f} ({one}, {two})")
     return "; ".join(out)
@@ -178,31 +213,28 @@ def self_test():
     if abs(known - 2.0425) > 0.0001:
         print(f"FAILED: CIEDE2000 gives {known:.4f} for a pair whose published difference is 2.0425")
         return 1
-    strengths = {"emptyDayOpacity": 0.07, "dayToComeOpacity": 0.035, "fadedGradeOpacity": 0.28}
-    good = {
-        "aPlus": ("0A625E", "FFFFFF"), "a": ("499D8E", "000000"), "b": ("9DC9B5", "000000"),
-        "c": ("E7D39C", "000000"), "d": ("E0995C", "000000"), "f": ("B8492E", "FFFFFF"),
+    settings = {"bloomEnd": rgb("FFB7E5"), "bloomMidLocation": 0.7, "bloomInk": rgb("1C1C1E"), "emptyDayOpacity": 0.07}
+    first = {
+        "aPlus": ("1B7838", "82D194"), "a": ("30D158", "BDF6A8"), "b": ("4A90E2", "8AB4F8"),
+        "c": ("FFD60A", "FFE68A"), "d": ("FF9F0A", "FFC27A"), "f": ("FF453A", "FF8B87"),
     }  # fmt: skip
 
     def palette(**changed):
-        return {grade: (rgb(color), rgb(ink)) for grade, (color, ink) in {**good, **changed}.items()}
+        return {grade: (rgb(color), rgb(mid)) for grade, (color, mid) in {**first, **changed}.items()}
 
-    # Kairo's first six colors: the dark green and the red were one color to red-blind vision.
-    first = palette(
-        aPlus=("1B7838", "FFFFFF"), a=("30D158", "000000"), b=("4A90E2", "000000"),
-        c=("FFD60A", "000000"), d=("FF9F0A", "000000"), f=("FF453A", "000000"),
-    )  # fmt: skip
     cases = [
-        ("the palette the rules were set for", palette(), None),
-        ("the first palette", first, "aPlus and f are 1.6 apart with red-blind vision"),
-        ("two grades one step apart", palette(b=("55A596", "000000")), "a and b are"),
-        ("a grade the gray of an empty day", palette(c=("EDEDED", "000000")), "c and an empty day in light"),
-        ("a white letter on a pale color", palette(c=("E7D39C", "FFFFFF")), "the letter on c is"),
-        ("a dark color faded under dark text", {**palette(), "strengths": {**strengths, "fadedGradeOpacity": 0.9}}, "the letter on faded aPlus in light"),
+        ("the first Kairo's palette, which the rules were set for", palette(), settings, None),
+        ("two grades one color", palette(b=("30D158", "BDF6A8")), settings, "a and b are"),
+        ("orange moved onto the yellow for green-blind eyes", palette(d=("FFC40A", "FFE08A")), settings, "c and d are"),
+        ("a dark grade with no lighter middle", palette(aPlus=("1B7838", "1B7838")), settings, "the letter on aPlus"),
+        ("a grade dark only near its corner", palette(aPlus=("0A3A1A", "82D194")), settings, "the letter on aPlus"),
+        ("a pink apart for typical eyes, near another grade for green-blind eyes", palette(d=("FC63F0", "FC63F0")), settings, "with green-blind vision (under 5)"),
+        ("a green 7.6 from others for typical eyes", palette(d=("43A255", "43A255")), settings, "with typical vision (under 10)"),
+        ("a white letter", palette(), {**settings, "bloomInk": rgb("FFFFFF")}, "the letter on c"),
+        ("a gray grade on a gray bloom", palette(c=("EDEDED", "EDEDED")), {**settings, "bloomEnd": rgb("EDEDED")}, "c and an empty day in light"),
     ]
     failed = 0
-    for name, paints, expected in cases:
-        used = paints.pop("strengths", strengths)
+    for name, paints, used, expected in cases:
         found = problems(paints, used)
         ok = (not found) if expected is None else any(expected in line for line in found)
         if not ok:
@@ -217,14 +249,14 @@ def self_test():
 def main():
     if sys.argv[1:] == ["--self-test"]:
         return self_test()
-    paints, strengths = read_swift(SWIFT.read_text())
-    found = problems(paints, strengths)
+    paints, settings = read_swift(SWIFT.read_text())
+    found = problems(paints, settings)
     if found:
         print("FAILED: the mood colors, as " + SWIFT.name + " has them:")
         for line in found:
             print("  " + line)
         return 1
-    print(f"PASS: six mood colors apart by at least {MIN_APART:.0f}. Closest pair per view: {closest(paints)}")
+    print(f"PASS: six mood blooms apart. Closest pair per view: {closest(paints, settings)}")
     return 0
 
 

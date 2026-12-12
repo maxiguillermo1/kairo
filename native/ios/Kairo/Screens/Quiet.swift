@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Kairo's look in one place. Color belongs to the moods, so everything else is the text color at
-/// two strengths, on the plain background, with space and a hairline between sections and no boxes.
+/// Kairo's look in one place, taken from the first Kairo (`src/theme`, `src/components/mood`,
+/// `src/components/habits`): color is the moods' bloom and the habits' pastels, everything else is
+/// the system's own text and fills.
 
-/// A section's name: small, so the day's own words lead.
+/// A section's name in small capitals, as the first Kairo's MOOD, NOTE and HABITS.
 struct SectionLabel: View {
     let text: String
 
@@ -12,14 +13,16 @@ struct SectionLabel: View {
     }
 
     var body: some View {
-        Text(text)
-            .font(.footnote.weight(.medium))
+        Text(text.uppercased())
+            .font(.caption.weight(.medium))
+            .tracking(0.6)
             .foregroundStyle(.secondary)
+            .accessibilityLabel(text)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// The one mark for done: a ring, filled once the thing is done. Reminders and habits share it.
+/// The one mark for done: a ring, filled once the thing is done.
 struct DoneMark: View {
     let done: Bool
 
@@ -40,5 +43,48 @@ struct AddMark: View {
             // As wide as `DoneMark`, so the words of every row start on one line.
             .frame(width: 24)
             .accessibilityHidden(true)
+    }
+}
+
+/// Lays its views out in rows, left to right, starting a new row when the next one does not fit.
+/// The habit chips sit in one, as in the first Kairo.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width {
+                y += rowHeight + spacing
+                x = 0
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                y += rowHeight + spacing
+                x = bounds.minX
+                rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }

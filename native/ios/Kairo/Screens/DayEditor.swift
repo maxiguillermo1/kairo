@@ -5,6 +5,7 @@ struct DayEditor: View {
     @EnvironmentObject private var timeline: Timeline
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
     let day: String
 
     @State private var note = ""
@@ -17,7 +18,7 @@ struct DayEditor: View {
 
     /// Six across, or three and three when the letters are set very large and "A+" would not fit.
     private var gradeColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 3 : 6)
+        Array(repeating: GridItem(.flexible(), spacing: 2), count: textSize.isAccessibilitySize ? 3 : 6)
     }
 
     var body: some View {
@@ -45,34 +46,46 @@ struct DayEditor: View {
             // As tall with the menu as without, so picking a mood does not push the page down.
             .frame(minHeight: 44)
 
-            LazyVGrid(columns: gradeColumns, spacing: 10) {
-                ForEach(MoodGrade.all, id: \.self) { grade in
-                    GradeButton(grade: grade, chosen: entry?.mood == grade, dimmed: entry != nil && entry?.mood != grade) {
-                        gradeTaps += 1
-                        timeline.setMood(grade, on: day)
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel("Mood")
+                // The first Kairo's mood bar: six letters on one gray bar, the picked one lit with
+                // its bloom.
+                LazyVGrid(columns: gradeColumns, spacing: 2) {
+                    ForEach(MoodGrade.all, id: \.self) { grade in
+                        GradeButton(grade: grade, chosen: entry?.mood == grade) {
+                            gradeTaps += 1
+                            timeline.setMood(grade, on: day)
+                        }
                     }
                 }
+                .padding(3)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .animation(lessMotion ? nil : .snappy(duration: 0.2), value: entry?.mood)
+                // One tick for the tap. Not one for each button whose look changed, and none when a
+                // day's grade only arrives from storage.
+                .sensoryFeedback(.selection, trigger: gradeTaps)
             }
-            // One tick for the tap. Not one for each button whose look changed, and none when a
-            // day's grade only arrives from storage.
-            .sensoryFeedback(.selection, trigger: gradeTaps)
 
-            Text(entry?.mood.meaning ?? "How was the day?")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
+            SectionLabel("Note")
+                .padding(.bottom, -12)
             TextField(
                 "Note",
                 text: $note,
                 prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a short note").foregroundStyle(.secondary),
                 axis: .vertical
             )
-            .lineLimit(1...8)
+            .lineLimit(3...8)
             .textFieldStyle(.plain)
             .submitLabel(.done)
-            // No box: the note is words on the page. The whole line is the place to tap.
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            // The first Kairo's note well: a soft field with a hairline edge. The whole of it is
+            // the place to tap.
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color(.separator), lineWidth: 0.5)
+            }
             .contentShape(Rectangle())
             .onTapGesture { noteFocused = true }
             .focused($noteFocused)
@@ -105,11 +118,9 @@ struct DayEditor: View {
                 if !Task.isCancelled { saveNote() }
             }
 
-            Divider()
             ReminderList(day: day)
-            Divider()
+                .padding(.top, 8)
             HabitStrip(day: day)
-            Divider()
             DayPhoto(day: day)
         }
         .task(id: day) {
@@ -155,33 +166,22 @@ struct DayEditor: View {
 private struct GradeButton: View {
     let grade: MoodGrade
     let chosen: Bool
-    /// Another grade is the day's: this one steps back.
-    let dimmed: Bool
     let action: () -> Void
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-    }
 
     var body: some View {
         Button(action: action) {
             Text(grade.letter)
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                // A day with no mood shows all six at full strength, as the year map would paint
-                // them. Once one is picked the other five fade and keep the text color.
-                .foregroundStyle(dimmed ? Color.primary : grade.inkOnColor)
-                .background(grade.color.opacity(dimmed ? DayPaint.fadedGradeOpacity : 1), in: shape)
-                // The chosen grade is also ringed, a little way out, so it is told apart by more
-                // than how strong its color is.
-                .padding(4)
-                .overlay {
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(chosen ? grade.inkOnBloom : Color.primary.opacity(0.7))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background {
                     if chosen {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.primary, lineWidth: 1.5)
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(grade.bloom)
+                            .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
                     }
                 }
-                .padding(-4)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Mood \(grade.letter), \(grade.meaning)")

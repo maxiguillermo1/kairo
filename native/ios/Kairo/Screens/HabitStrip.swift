@@ -1,17 +1,48 @@
 import SwiftUI
 
+/// Each habit's outline symbol and its pastel, from the first Kairo's catalog
+/// (`src/lib/constants/habitsCatalog.js`: `activeBg`, `activeFg`, `catalogSurfaceDark`).
+extension HabitKind {
+    var symbol: String {
+        switch self {
+        case .workout: return "dumbbell"
+        case .readBook: return "book"
+        case .meditate: return "leaf"
+        case .drinkWater: return "drop"
+        case .journaling: return "square.and.pencil"
+        case .earlyWake: return "sun.max"
+        case .noJunkFood: return "carrot"
+        }
+    }
+
+    /// (fill when done in light, its text in light, fill when done in dark as RGB and opacity)
+    private var pastel: (light: UInt32, ink: UInt32, dark: UInt32, darkOpacity: Double) {
+        switch self {
+        case .workout: return (0xFFD6E5, 0x4A1530, 0xFFAAC8, 0.2)
+        case .readBook: return (0xD6E8FF, 0x162C4A, 0x78B4FF, 0.2)
+        case .meditate: return (0xE8E0FF, 0x2D214A, 0xBEAAFF, 0.22)
+        case .drinkWater: return (0xD6F7FF, 0x143E4A, 0x64D2F0, 0.18)
+        case .journaling: return (0xFFF2D6, 0x4A3814, 0xFFD296, 0.18)
+        case .earlyWake: return (0xFFE9CC, 0x4A3010, 0xFFBE82, 0.2)
+        case .noJunkFood: return (0xD8F5E0, 0x143D22, 0x78DCA0, 0.18)
+        }
+    }
+
+    func doneFill(dark: Bool) -> Color {
+        dark ? Color(hex: pastel.dark).opacity(pastel.darkOpacity) : Color(hex: pastel.light)
+    }
+
+    func doneInk(dark: Bool) -> Color {
+        dark ? Color.primary : Color(hex: pastel.ink)
+    }
+}
+
 /// The day's habits: a tap checks one off or clears it. Context for the day's color, not a score.
 struct HabitStrip: View {
     @EnvironmentObject private var timeline: Timeline
-    @Environment(\.dynamicTypeSize) private var textSize
     let day: String
     @State private var choosing = false
     @State private var taps = 0
-
-    /// Two or more across, or one to a line when the names are set very large.
-    private var columns: [GridItem] {
-        textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 150), spacing: 12)]
-    }
 
     var body: some View {
         let shown = (timeline.habits[day] ?? []).filter { $0.tracked }
@@ -26,21 +57,14 @@ struct HabitStrip: View {
                     .contentShape(Rectangle())
                     .accessibilityLabel("Choose which habits show")
             }
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 0) {
+            // The first Kairo's chips: an outline until done, then the habit's own pastel.
+            FlowLayout(spacing: 8) {
                 ForEach(shown, id: \.habit) { state in
                     Button {
                         taps += 1
                         timeline.setHabit(state.habit, checked: !state.checked, on: day)
                     } label: {
-                        // A habit is its name and the same ring a reminder has. No picture, no box.
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            DoneMark(done: state.checked)
-                            Text(state.label)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                        HabitChip(habit: state.habit, label: state.label, done: state.checked)
                     }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel(state.label)
@@ -94,5 +118,33 @@ private struct HabitChooser: View {
                 }
             }
         }
+    }
+}
+
+private struct HabitChip: View {
+    @Environment(\.colorScheme) private var scheme
+    let habit: HabitKind
+    let label: String
+    let done: Bool
+
+    var body: some View {
+        let dark = scheme == .dark
+        HStack(spacing: 6) {
+            Image(systemName: habit.symbol)
+                .font(.subheadline.weight(.regular))
+                .foregroundStyle(done ? habit.doneInk(dark: dark) : Color.secondary)
+                .accessibilityHidden(true)
+            Text(label)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(done ? habit.doneInk(dark: dark) : Color.primary)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .background(done ? habit.doneFill(dark: dark) : Color.clear, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(done ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)
+        }
+        .contentShape(Capsule())
     }
 }

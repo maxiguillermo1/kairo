@@ -53,6 +53,12 @@ enum DayKey {
         return date.formatted(words.month(.wide))
     }
 
+    /// "Dec", over a month on the year map.
+    static func monthShort(_ month: Int) -> String {
+        guard let date = calendar.date(from: DateComponents(year: 2001, month: month, day: 15, hour: 12)) else { return "" }
+        return date.formatted(words.month(.abbreviated))
+    }
+
     /// "Saturday 12" for a journal row under its month.
     static func weekdayAndDay(for key: String) -> String {
         guard let date = date(for: key) else { return key }

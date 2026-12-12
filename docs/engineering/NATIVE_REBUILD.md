@@ -77,15 +77,13 @@ An adversarial review of the core found 11 bugs, each with a failing test (`test
 
 ## How it looks
 
-Maxi's call on 2026-12-12: the layout stays, the colors, icons and surfaces were ugly and not minimal. The rules since:
+Maxi's calls on 2026-12-12: the layout stays; the colors and icons must feel like the first Kairo (his screenshots of it, sent that morning). A teal-to-rust palette tried in between was the wrong direction and is gone.
 
-- **Color means mood and nothing else.** The accent is the text color. Buttons, rings and marks are the text color at two strengths.
-- **The six grades are one scale**, deep teal for the best day through sand to rust for the worst (`MoodStyle.swift`), since a grade is an order and not a category. `native/scripts/check_palette.py` reads the colors from that file and fails when two grades, or a grade and an empty day, are under 10 apart (CIEDE2000) with typical vision or as simulated for red-blind, green-blind and blue-blind vision, or a letter on a color is under 4.5 to 1. Closest pair now: 15.8 typical, 12.5 red-blind, 11.5 green-blind, 16.2 blue-blind (measured). The first palette's dark green and red were 1.6 apart for red-blind vision, and it is one of the check's six planted palettes. The simulation is a model, not a person. The sand is 1.5 to 1 against a white page, as the first yellow was 1.4, so letters (Differentiate Without Color) and VoiceOver remain the ways that do not rest on color.
-- **No boxes.** A section is a small label, its rows and a hairline. The note is words on the page.
-- **One mark.** Done is a ring that fills, for reminders, habits and the habit chooser. Rows that add something start with a plus. Habits have no pictures. Tab symbols are outlines.
-- **The app icon** is nine days in the same colors, drawn by `native/scripts/make_icon.py` from the same file.
-
-Not yet seen on a phone or in a Simulator: these files were written without a compiler, and CI's screenshots are the first look.
+- **The first Kairo's colors, exactly.** The six grade colors, their lighter middles and the shared pink are read from `src/theme/colors.js` and `src/theme/moodGradeBloom.js` into `MoodStyle.swift`. Every mood is drawn as that bloom: the grade's color at the top left, lighter at 70 %, pink at the bottom right.
+- **Days are circles**, three months across, short month names over tiny weekday letters. Where a circle is big enough (the month on Today, an iPad) it carries its day's number.
+- **Today**: small capital labels (MOOD, NOTE, HABITS); the mood bar is one gray bar with the picked grade lit in its bloom; the note sits in a soft well; habits are the first Kairo's pills, an outline until done and then the habit's own pastel (`src/lib/constants/habitsCatalog.js`).
+- **The check.** `native/scripts/check_palette.py` reads the colors from `MoodStyle.swift`, averages each bloom over a circle, and fails when two grades are under 10 apart (CIEDE2000) for typical vision or under 5 as simulated for red-blind, green-blind or blue-blind vision, when a grade is under 10 from an empty day, or when the dark letter is under 4.5 to 1 anywhere across the middle half of a bloom. Measured now: closest pairs 13.3 typical, 6.5 red-blind (A and C), 5.9 green-blind (C and D), 8.7 blue-blind; the darkest letter spot 4.73 to 1 on A+. The 5 floor is set below what the first Kairo's colors give, so it stops them getting worse; it does not claim they are easy to tell apart for color-blind eyes. Letters in the days (Differentiate Without Color) and VoiceOver are how those days are read. 9 planted palettes and 7 planted breaks of the check's own rules, each caught.
+- **The app icon** is nine days as bloom circles, drawn by `native/scripts/make_icon.py` from the same file.
 
 ## What carries over
 

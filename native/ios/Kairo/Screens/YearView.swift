@@ -10,7 +10,7 @@ struct YearView: View {
                 ScrollView {
                     if let map = timeline.yearMaps[timeline.shownYear] {
                         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
-                        LazyVGrid(columns: YearView.columns(for: space.size.width), spacing: 22) {
+                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters), spacing: 22) {
                             ForEach(map.months, id: \.month) { month in
                                 MonthMap(
                                     year: timeline.shownYear,
@@ -54,9 +54,21 @@ struct YearView: View {
 
     /// An even number of month columns, so the year divides cleanly down the middle of a wide
     /// screen and where the iPhone Duo folds: two, or four when each month would still be wide.
-    static func columns(for width: CGFloat) -> [GridItem] {
-        let count = width >= 840 ? 4 : 2
-        return Array(repeating: GridItem(.flexible(maximum: 320), spacing: 18, alignment: .top), count: count)
+    /// Three months across, as in the first Kairo, so the whole year reads at a glance; four on a
+    /// wide screen. With letters in the days (Differentiate Without Color) two, so a letter is big
+    /// enough to read.
+    static func columns(for width: CGFloat, letters: Bool) -> [GridItem] {
+        let count = letters ? 2 : (width >= 840 ? 4 : 3)
+        return Array(repeating: GridItem(.flexible(maximum: 320), spacing: 14, alignment: .top), count: count)
+    }
+
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
+
+    private var letters: Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "KairoLetters") { return true }
+        #endif
+        return withoutColor
     }
 }
 
@@ -71,8 +83,11 @@ struct MonthMap: View {
 
     /// The system setting for people who cannot tell the colors apart: each cell then says its grade.
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private static let gap: CGFloat = 3
+    /// Sunday first, as the core lays the weeks out.
+    private static let weekdays = ["S", "M", "T", "W", "T", "F", "S"]
 
     private var name: String {
         DayKey.monthName(Int(shape.month))
@@ -89,37 +104,63 @@ struct MonthMap: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(name)
-                .font(.subheadline.weight(.semibold))
+            Text(DayKey.monthShort(Int(shape.month)))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityLabel("\(name) \(String(year))")
                 .accessibilityValue("\(days.count) of \(shape.days) days have a mood")
+            if !textSize.isAccessibilitySize {
+                HStack(spacing: MonthMap.gap) {
+                    ForEach(Array(MonthMap.weekdays.enumerated()), id: \.offset) { _, letter in
+                        Text(letter)
+                            .font(.system(size: 8, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.bottom, -4)
+                .accessibilityHidden(true)
+            }
             GeometryReader { space in
                 let cell = (space.size.width - MonthMap.gap * 6) / 7
                 Canvas { context, _ in
                     let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
                     for day in 1...Int(shape.days) {
                         let rect = frame(of: day, cell: cell)
-                        let path = Path(roundedRect: rect, cornerRadius: cell * 0.28, style: .continuous)
+                        // The first Kairo's days: a circle, in the grade's bloom.
+                        let path = Path(ellipseIn: rect)
                         let key = DayKey.key(year: year, month: Int(shape.month), day: day)
                         if let mood = moods[day] {
-                            context.fill(path, with: .color(mood.color))
-                            if letters {
-                                let letter = Text(mood.letter)
-                                    .font(.system(size: cell * 0.46, weight: .bold))
-                                    .foregroundStyle(mood.inkOnColor)
-                                context.draw(letter, at: CGPoint(x: rect.midX, y: rect.midY))
+                            context.fill(
+                                path,
+                                with: .linearGradient(
+                                    Gradient(stops: mood.bloomStops),
+                                    startPoint: CGPoint(x: rect.minX, y: rect.minY),
+                                    endPoint: CGPoint(x: rect.maxX, y: rect.maxY)
+                                )
+                            )
+                            // A letter, or the day's number where a cell is big enough to read it.
+                            let mark: String? = letters ? mood.letter : (cell >= 22 ? String(day) : nil)
+                            if let mark {
+                                let text = Text(mark)
+                                    .font(.system(size: cell * (letters ? 0.46 : 0.4), weight: .bold))
+                                    .foregroundStyle(mood.inkOnBloom)
+                                context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
                             }
                         } else {
-                            // A day still to come is fainter than a day that went by without a mood,
-                            // so the year visibly ends at today.
                             context.fill(path, with: .color(.primary.opacity(key > today ? DayPaint.dayToComeOpacity : DayPaint.emptyDayOpacity)))
+                            if cell >= 22 {
+                                let text = Text(String(day))
+                                    .font(.system(size: cell * 0.4, weight: .regular))
+                                    .foregroundStyle(Color.primary.opacity(key > today ? 0.35 : 0.6))
+                                context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
+                            }
                         }
                         if key == picked {
-                            context.stroke(path, with: .color(.primary), lineWidth: 2)
+                            context.stroke(Path(ellipseIn: rect.insetBy(dx: -1, dy: -1)), with: .color(.primary), lineWidth: 2)
                         } else if key == today {
-                            context.stroke(path, with: .color(.primary.opacity(0.55)), lineWidth: 1.5)
+                            context.stroke(Path(ellipseIn: rect.insetBy(dx: -1, dy: -1)), with: .color(.primary.opacity(0.6)), lineWidth: 1.5)
                         }
                     }
                 }
@@ -205,8 +246,8 @@ private struct Legend: View {
     private func keys(_ grades: [MoodGrade]) -> some View {
         ForEach(grades, id: \.self) { grade in
             HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: swatch * 0.28, style: .continuous)
-                    .fill(grade.color)
+                Circle()
+                    .fill(grade.bloom)
                     .frame(width: swatch, height: swatch)
                 Text(grade.letter)
                     .font(.caption)
