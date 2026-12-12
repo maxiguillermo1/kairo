@@ -87,12 +87,13 @@ export function unionGoals(account, device) {
 }
 
 /**
- * Row 76: the account's tracked habits, plus each habit checked off on the device that the account
- * doesn't track, switched on at `now` so it holds against an older switch on the account.
+ * Row 76: the account's tracked habits, plus each habit checked off on the device, switched on at
+ * `now` so it holds against an older switch on the account. One the account already tracks takes the
+ * time too: another phone's switch-off from before the sign-in may not have uploaded yet, and it would
+ * win over a habit with no time (row 89).
  */
 export function trackedAfterFirstSignIn({ ids, syncTimes }, checkedHere, now) {
-    const added = checkedHere.filter((id) => !ids.includes(id));
-    return { ids: unionIds(ids, added), syncTimes: { ...syncTimes, ...Object.fromEntries(added.map((id) => [id, now])) } };
+    return { ids: unionIds(ids, checkedHere), syncTimes: { ...syncTimes, ...Object.fromEntries(checkedHere.map((id) => [id, now])) } };
 }
 
 /** A day's reminders: the account's, then the device's that it lacks, by id. */

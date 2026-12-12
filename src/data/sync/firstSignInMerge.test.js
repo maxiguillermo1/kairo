@@ -97,9 +97,15 @@ describe('first sign-in merge rules', () => {
         expect(merged).toMatchObject({ title: 'Account', createdAt: 1, history: [expect.objectContaining({ value: 1 })] });
     });
 
-    it('tracks each habit checked off on the device that the account lacks, switched on at sign-in', () => {
-        expect(trackedAfterFirstSignIn({ ids: ['workout'], syncTimes: { workout: 10 } }, ['workout', 'read_book'], 99))
-            .toEqual({ ids: ['workout', 'read_book'], syncTimes: { workout: 10, read_book: 99 } });
+    // Row 89: one the account tracks takes the time too, or a switch-off still on its way would win.
+    it('tracks each habit checked off on the device, switched on at sign-in, whether or not the account tracks it', () => {
+        expect(trackedAfterFirstSignIn({ ids: ['workout'], syncTimes: { workout: 10, meditate: 7 } }, ['workout', 'read_book'], 99))
+            .toEqual({ ids: ['workout', 'read_book'], syncTimes: { workout: 99, read_book: 99, meditate: 7 } });
+    });
+
+    it('leaves the account\'s list as it is when nothing was checked off on the device', () => {
+        const account = { ids: ['workout'], syncTimes: { workout: 10 } };
+        expect(trackedAfterFirstSignIn(account, [], 99)).toEqual(account);
     });
 
     it("doesn't count a day whose reminders were all deleted as something the device made", async () => {

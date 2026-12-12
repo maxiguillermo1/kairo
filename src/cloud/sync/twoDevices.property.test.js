@@ -3257,6 +3257,8 @@ const beforeSignIn = fc.oneof(
     fc.record({ type: fc.constant('toggle'), device, date, habit }),
     fc.record({ type: fc.constant('add'), device, date }),
     fc.record({ type: fc.constant('newGoal'), device }),
+    // Row 76: the account's list may have a habit switched off that B checked off before signing in.
+    fc.record({ type: fc.constant('track'), device: fc.constant('A'), habit, on: fc.boolean() }),
     fc.record({ type: fc.constant('sync'), device: fc.constant('A') }),
 );
 
@@ -3266,9 +3268,17 @@ const duringSignIn = fc.oneof(
     fc.record({ type: fc.constant('toggle'), date, habit }),
     fc.record({ type: fc.constant('add'), date }),
     fc.record({ type: fc.constant('deleteReminder'), date, k: fc.nat(3) }),
+    fc.record({ type: fc.constant('doneReminder'), date, k: fc.nat(3) }),
     fc.record({ type: fc.constant('logGoal'), date, k: fc.nat(3) }),
     fc.record({ type: fc.constant('deleteGoal'), k: fc.nat(3) }),
 );
+/**
+ * Where that change lands. 'request': with one of the sign-in's requests, wherever the scheduler puts
+ * it. 'merge': while the sign-in adds back what the phone made, after the check-offs and before the
+ * goals and reminders, where no request is in flight. The restore has uploaded by then, so only the
+ * sign-in's own upload can carry the change (design §8: what the phone made goes "as it holds them now").
+ */
+const signInChange = fc.record({ change: duringSignIn, at: fc.constantFrom('request', 'merge') });
 
 /** Makes the change on phone B and returns what it left: it is the newest change anywhere. */
 async function changeDuringSignIn(c) {
@@ -3286,12 +3296,15 @@ async function changeDuringSignIn(c) {
         const items = await phones.B.reminders.addTaskForDate(c.date, 'Added during sign-in');
         return { ...c, id: items.find((item) => item.title === 'Added during sign-in').id };
     }
-    if (c.type === 'deleteReminder') {
+    if (c.type === 'deleteReminder' || c.type === 'doneReminder') {
         const items = await phones.B.reminders.getTasksForDate(c.date);
         if (items.length === 0)
             return null;
         const { id } = items[c.k % items.length];
-        await phones.B.reminders.deleteTaskForDate(c.date, id);
+        if (c.type === 'deleteReminder')
+            await phones.B.reminders.deleteTaskForDate(c.date, id);
+        else
+            await phones.B.reminders.setTaskDoneForDate(c.date, id, true);
         return { ...c, id };
     }
     const goals = await phones.B.goals.getGoals();
@@ -3313,6 +3326,7 @@ async function expectChangeShown(c) {
         toggle: async () => (await phoneCheckOffs(b)).includes(checkOff(c.date, c.habit)) === c.checked,
         add: async () => (await b.reminders.getTasksForDate(c.date)).some((item) => item.id === c.id),
         deleteReminder: async () => !(await b.reminders.getTasksForDate(c.date)).some((item) => item.id === c.id),
+        doneReminder: async () => (await b.reminders.getTasksForDate(c.date)).find((item) => item.id === c.id)?.done === true,
         logGoal: async () => (await b.goals.getGoalById(c.id))?.history.some((h) => h.date === c.date) === true,
         deleteGoal: async () => (await b.goals.getGoalById(c.id)) === null,
     }[c.type];
@@ -3403,6 +3417,45 @@ describe('two phones, one account: first sign-in', () => {
         await syncUntilQuiet(phones);
         const checked = [checkOff(day, habitId)];
         expect({ A: await phoneCheckOffs(phones.A), B: await phoneCheckOffs(phones.B) }).toEqual({ A: checked, B: checked });
+    });
+
+    // Row 89: a first sign-in switched on only the habits the account's list lacked when it pulled. A
+    // switch-off the other phone had made and not uploaded yet arrived later and won, since nothing on
+    // this phone said the habit was switched on at sign-in. Found by the sign-in property once the
+    // other phone could switch habits.
+    it('row 89: a habit checked off before signing in stays tracked over a switch-off the other phone has not uploaded yet', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        tick();
+        await phones.B.habits.setHabitChecked('2026-03-01', habitId, true); // B checks it off while signed out
+        await settle();
+        tick();
+        await phones.A.tracked.setHabitTracked(habitId, false); // A switches it off, not uploaded yet
+        await settle();
+        tick();
+        await phones.B.signIn();
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, tracked: (await phone.tracked.getTrackedHabitIds()).includes(habitId) }).toEqual({ phone: phone.name, tracked: true });
+    });
+
+    // The other side of row 89: a switch-off made after the sign-in is the newer choice, and it holds.
+    it('row 89: a habit switched off on the other phone after the sign-in stays off', async () => {
+        phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
+        const [habitId] = HABITS;
+        tick();
+        await phones.B.habits.setHabitChecked('2026-03-01', habitId, true);
+        await settle();
+        tick();
+        await phones.B.signIn();
+        await settle();
+        tick();
+        await phones.A.tracked.setHabitTracked(habitId, false);
+        await settle();
+        await syncUntilQuiet(phones);
+        for (const phone of [phones.A, phones.B])
+            expect({ phone: phone.name, tracked: (await phone.tracked.getTrackedHabitIds()).includes(habitId) }).toEqual({ phone: phone.name, tracked: false });
     });
 
     /**
@@ -3776,7 +3829,11 @@ describe('two phones, one account: first sign-in', () => {
     });
 
     it('row 41: signing in keeps every mood, check-off, goal and reminder either phone holds', async () => {
-        await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 10 }), fc.option(duringSignIn, { nil: null }), fc.scheduler(), async (commands, during, s) => {
+        await fc.assert(fc.asyncProperty(fc.array(beforeSignIn, { maxLength: 10 }), fc.option(signInChange, { nil: null }), fc.constantFrom(0, 0, MINUTE, HOUR, DAY), fc.scheduler(), async (commands, generated, behind, s) => {
+            // Row 86: B's clock may read behind while it signs in. A phone can only order its changes after
+            // what it has seen, so then the account holds all of A's first, and a change B makes lands
+            // once the sign-in has pulled.
+            const during = behind > 0 && generated?.at === 'request' ? null : generated;
             clock = START;
             jest.setSystemTime(clock);
             phones = { A: createDevice('A', { notesOn: true }), B: createDevice('B', { notesOn: true, signedIn: false }) };
@@ -3821,9 +3878,26 @@ describe('two phones, one account: first sign-in', () => {
                     else if (c.type === 'add') {
                         await phone.reminders.addTaskForDate(c.date, `Reminder ${(n += 1)}`);
                     }
+                    else if (c.type === 'track') {
+                        await phone.tracked.setHabitTracked(c.habit, c.on);
+                    }
                     else {
                         await phone.goals.upsertGoal({ id: `${c.device}-goal-${(n += 1)}`, type: 'habit', title: `Goal ${n}`, progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
                     }
+                    await settle();
+                }
+                // The change needs something of B's to act on, and the merge runs only when B made something.
+                if (during) {
+                    const { type, date: day } = during.change;
+                    const needsReminder = type === 'deleteReminder' || type === 'doneReminder';
+                    const needsGoal = type === 'logGoal' || type === 'deleteGoal';
+                    tick();
+                    if (needsGoal && (await phones.B.goals.getGoals()).length === 0)
+                        await phones.B.goals.upsertGoal({ id: `B-goal-${(n += 1)}`, type: 'habit', title: `Goal ${n}`, progress: { currentValue: 0, targetValue: 1000, unit: '', frequency: 'daily' }, durationDays: null });
+                    else if (needsReminder && (await phones.B.reminders.getTasksForDate(day)).length === 0)
+                        await phones.B.reminders.addTaskForDate(day, `Reminder ${(n += 1)}`);
+                    else if (during.at === 'merge' && !needsGoal && !needsReminder && Object.keys(await reminderView(phones.B)).length === 0)
+                        await phones.B.reminders.addTaskForDate(DATES[0], `Reminder ${(n += 1)}`);
                     await settle();
                 }
                 // Row 7: a phone that was never signed in queues nothing, so none of its notes can leave it early.
@@ -3837,15 +3911,49 @@ describe('two phones, one account: first sign-in', () => {
                 const expectedGoalIds = [...new Set([...(await goalIds(phones.A)), ...(await goalIds(phones.B))])].sort();
                 mockCloud.failReadOnce.clear();
                 mockCloud.failWriteOnce.clear();
+                if (behind > 0) {
+                    await sync(phones.A);
+                    await sync(phones.A);
+                }
+                // Row 86: the newest check-off change the account holds as B starts to sign in.
+                const accountNewest = Math.max(0, ...(mockCloud.tables.habit_selections ?? []).map((row) => row.updated_at_ms));
                 tick();
                 let changed = null;
-                await scheduled(s, () => Promise.all([
-                    phones.B.signIn(),
-                    ...(during ? [s.schedule(Promise.resolve(), 'B changes during its sign-in').then(async () => { changed = await changeDuringSignIn(during); })] : []),
-                ]));
+                const mergeCheckOffs = phones.B.habits.mergeHabitSelectionsForSync;
+                if (during?.at === 'merge') {
+                    // Only the sign-in's own merge goes through this export; a pull holds its own reference.
+                    jest.spyOn(phones.B.habits, 'mergeHabitSelectionsForSync').mockImplementation(async (merge) => {
+                        await mergeCheckOffs(merge);
+                        changed = await changeDuringSignIn(during.change);
+                        tick();
+                    });
+                }
+                // Design §8: of check-offs and reminders, only the ones the phone made go up at sign-in.
+                const uploaded = { habit_selections: [], reminder_items: [] };
+                mockCloud.setWriteObserver(({ table, rows, from }) => {
+                    if (from === 'B' && uploaded[table])
+                        uploaded[table].push(...rows);
+                });
+                try {
+                    await withClockOffset(-behind, () => scheduled(s, () => Promise.all([
+                        phones.B.signIn(),
+                        ...(during?.at === 'request' ? [s.schedule(Promise.resolve(), 'B changes during its sign-in').then(async () => { changed = await changeDuringSignIn(during.change); })] : []),
+                    ])));
+                }
+                finally {
+                    mockCloud.setWriteObserver(null);
+                    if (during?.at === 'merge')
+                        phones.B.habits.mergeHabitSelectionsForSync.mockRestore();
+                }
                 await settle();
                 if (changed)
                     await expectChangeShown(changed);
+                const ownCheckOffs = new Set([...bCheckOffs, ...(changed?.type === 'toggle' ? [checkOff(changed.date, changed.habit)] : [])]);
+                const ownReminders = new Set([...Object.values(bReminders).flat().map((item) => item.split(' ')[0]), ...(changed?.id && /Reminder|add/.test(changed.type) ? [changed.id] : [])]);
+                expect({ notOwnCheckOffs: uploaded.habit_selections.map((row) => checkOff(row.date, row.habit_id)).filter((key) => !ownCheckOffs.has(key)) }).toEqual({ notOwnCheckOffs: [] });
+                expect({ notOwnReminders: uploaded.reminder_items.map((row) => row.id).filter((id) => !ownReminders.has(id)) }).toEqual({ notOwnReminders: [] });
+                // Rows 48 and 86: they go up as changes made now, later than all the account held, whatever B's clock reads.
+                expect({ behind, notNewest: uploaded.habit_selections.filter((row) => !(row.updated_at_ms > accountNewest)).map((row) => checkOff(row.date, row.habit_id)) }).toEqual({ behind, notNewest: [] });
                 await syncUntilQuiet(phones);
 
                 // Row 71: a day stays if its last change on either side is later than A's delete, and keeps the
@@ -3880,9 +3988,15 @@ describe('two phones, one account: first sign-in', () => {
                     if (expectedReminders[changed.date].length === 0)
                         delete expectedReminders[changed.date];
                 }
+                if (changed?.type === 'doneReminder')
+                    expectedReminders[changed.date] = expectedReminders[changed.date].map((item) => (item.startsWith(`${changed.id} `) ? `${changed.id} done -` : item)).sort();
                 // A goal deleted during the sign-in is gone; one made on A while B wasn't looking stays.
                 const goalIdsAfter = changed?.type === 'deleteGoal' ? expectedGoalIds.filter((id) => id !== changed.id) : expectedGoalIds;
+                // Row 76: a habit B had checked off before signing in stays tracked, over the account's older switch.
+                const checkedOnB = [...new Set(bCheckOffs.map((key) => key.split(' ')[1]))].sort();
                 for (const phone of [phones.A, phones.B]) {
+                    const tracked = await phone.tracked.getTrackedHabitIds();
+                    expect({ phone: phone.name, tracked: checkedOnB.filter((id) => tracked.includes(id)) }).toEqual({ phone: phone.name, tracked: checkedOnB });
                     expect(gradesOnly(await phoneView(phone))).toEqual(expectedMoods);
                     expect(await phoneCheckOffs(phone)).toEqual(expectedCheckOffs);
                     expect(await reminderView(phone)).toEqual(expectedReminders);
