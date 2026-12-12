@@ -37,6 +37,7 @@ impl From<CoreError> for KairoError {
             | CoreError::BadMood(_)
             | CoreError::BadHabit(_)
             | CoreError::EmptyReminder
+            | CoreError::BadReminderTime(_)
             | CoreError::NoSuchReminder
             | CoreError::NeedsMood(_)
             | CoreError::BadImport(_) => Self::BadRequest { message },
@@ -153,6 +154,8 @@ pub struct DayReminder {
     pub day: String,
     pub title: String,
     pub done: bool,
+    /// The time of day to be reminded, in minutes after midnight, or none.
+    pub remind_minutes: Option<u16>,
 }
 
 impl From<Reminder> for DayReminder {
@@ -162,6 +165,7 @@ impl From<Reminder> for DayReminder {
             day: reminder.day.key(),
             title: reminder.title,
             done: reminder.done,
+            remind_minutes: reminder.remind_minutes,
         }
     }
 }
@@ -226,8 +230,6 @@ pub struct ImportReport {
     pub reminders_changed: u32,
     /// Goals in the file. This build has no goals yet, so none came in.
     pub goals_left_out: u32,
-    /// Reminders that came in without their time of day.
-    pub reminder_times_left_out: u32,
     /// Days, check-offs and reminders the file holds in a form Kairo does not accept.
     pub unreadable: u32,
 }
@@ -435,6 +437,12 @@ impl Kairo {
         Ok(())
     }
 
+    /// Gives a reminder a time of day, in minutes after midnight, or takes it away with none.
+    pub fn set_reminder_time(&self, id: String, minutes: Option<u16>) -> Result<(), KairoError> {
+        self.store()?.set_reminder_time(&id, minutes, wall_ms())?;
+        Ok(())
+    }
+
     /// Deletes a reminder. True when it was there.
     pub fn delete_reminder(&self, id: String) -> Result<bool, KairoError> {
         Ok(self.store()?.delete_reminder(&id, wall_ms())?)
@@ -468,7 +476,6 @@ impl Kairo {
             reminders_added: summary.reminders_added,
             reminders_changed: summary.reminders_changed,
             goals_left_out: summary.left_out.goals,
-            reminder_times_left_out: summary.left_out.reminder_times,
             unreadable: summary.left_out.unreadable,
         })
     }

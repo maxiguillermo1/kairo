@@ -159,6 +159,14 @@ final class Timeline: ObservableObject {
         }
     }
 
+    /// Gives the reminder a time of day in minutes after midnight, or takes it away with nil.
+    func setReminder(_ id: String, time minutes: UInt16?, on day: String) {
+        Task {
+            _ = await ask({ try $0.setReminderTime(id: id, minutes: minutes) })
+            await loadReminders(day: day)
+        }
+    }
+
     func deleteReminder(_ id: String, on day: String) {
         Task {
             _ = await ask({ try $0.deleteReminder(id: id) })

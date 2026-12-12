@@ -101,6 +101,35 @@ final class DayTests: XCTestCase {
         waitUntil("the reminder to still be done after a relaunch") { (again.value as? String) == "Done" }
     }
 
+    func testAReminderIsGivenATimeOfDayAndKeepsIt() {
+        let store = "uitest-\(UUID().uuidString).db"
+        var app = launch(store: store)
+        let field = app.descendants(matching: .any).matching(identifier: "new-reminder").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "Today never showed its reminders")
+        field.tap()
+        field.typeText("Call the bank\n")
+        let row = app.buttons.matching(identifier: "Call the bank").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the reminder never showed")
+        XCTAssertEqual(row.value as? String, "Not done")
+
+        row.press(forDuration: 1.2)
+        let setTime = app.buttons["Set a Time"]
+        XCTAssertTrue(setTime.waitForExistence(timeout: 10), "holding a reminder did not offer a time")
+        setTime.tap()
+        let save = app.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "the time sheet did not open")
+        // The sheet opens at nine in the morning.
+        save.tap()
+        waitUntil("the reminder to show its time") { ((row.value as? String) ?? "").contains("9:00") }
+        XCTAssertTrue(((row.value as? String) ?? "").hasPrefix("Not done"), "setting a time marked the reminder done")
+
+        app.terminate()
+        app = launch(store: store)
+        let again = app.buttons.matching(identifier: "Call the bank").firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 30))
+        waitUntil("the time to still be there after a relaunch") { ((again.value as? String) ?? "").contains("9:00") }
+    }
+
     func testClearAllDataRemovesTheDayAfterAsking() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
         let good = app.buttons["Mood B, Good"]

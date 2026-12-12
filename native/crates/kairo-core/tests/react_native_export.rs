@@ -32,7 +32,6 @@ fn everything_the_old_app_exported_is_on_the_phone_after_reading_it_in() {
             reminders_changed: 0,
             left_out: LeftOut {
                 goals: 1,
-                reminder_times: 1,
                 unreadable: 0
             },
         }
@@ -123,7 +122,14 @@ fn everything_the_old_app_exported_is_on_the_phone_after_reading_it_in() {
         reminders("2026-05-02"),
         vec![("Book the dentist".to_owned(), false)]
     );
+    // The time of day set on the second reminder came in, with when it was set.
+    let plants = &store.reminders_for(day("2026-05-01")).unwrap()[1];
+    assert_eq!(
+        (plants.remind_minutes, plants.remind_at_ms),
+        (Some(9 * 60 + 30), START + 9 * MINUTE + 2)
+    );
     let bank = &store.reminders_for(day("2026-05-01")).unwrap()[0];
+    assert_eq!(bank.remind_minutes, None);
     assert!(bank.id.starts_with("task-"));
     assert_eq!(
         (bank.created_at_ms, bank.done_at_ms),

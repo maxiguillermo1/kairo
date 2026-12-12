@@ -10,6 +10,8 @@ pub enum CoreError {
     BadHabit(String),
     #[error("a reminder needs a few words")]
     EmptyReminder,
+    #[error("{0} is not a time of day in minutes after midnight")]
+    BadReminderTime(u16),
     #[error("that reminder is no longer there")]
     NoSuchReminder,
     #[error("{0} has no mood yet, and a note needs one")]

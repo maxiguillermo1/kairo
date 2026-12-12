@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 
 /// The schema this build writes. `PRAGMA user_version` holds the file's.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const CLOCK_KEY: &str = "change_clock_ms";
 
 /// A reminder is one line. The React Native app's limit, so its reminders come in whole.
@@ -20,10 +20,17 @@ pub struct Reminder {
     pub day: Day,
     pub title: String,
     pub done: bool,
+    /// The time of day to be reminded, in minutes after midnight, or none. A cue inside the app:
+    /// Kairo sends no notification.
+    pub remind_minutes: Option<u16>,
     pub created_at_ms: i64,
     pub title_at_ms: i64,
     pub done_at_ms: i64,
+    pub remind_at_ms: i64,
 }
+
+/// A day has this many minutes. A reminder's time of day is below it.
+pub const MINUTES_IN_A_DAY: u16 = 24 * 60;
 
 /// A note is short on purpose. Counted in characters, as the person sees them.
 pub const NOTE_MAX_CHARS: usize = 200;
@@ -156,48 +163,42 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if found < 5 {
+            let tx = conn.transaction()?;
+            // A reminder's time of day, with the time it last changed. A reminder made before this
+            // has no time of day, and that was so from when it was made.
+            tx.execute_batch(
+                "ALTER TABLE reminders ADD COLUMN remind_minutes INTEGER
+                    CHECK (remind_minutes IS NULL OR (remind_minutes >= 0 AND remind_minutes < 1440));
+                 ALTER TABLE reminders ADD COLUMN remind_at_ms INTEGER NOT NULL DEFAULT 0;
+                 UPDATE reminders SET remind_at_ms = created_at_ms;
+                 PRAGMA user_version = 5;",
+            )?;
+            tx.commit()?;
+        }
         Ok(Store { conn })
     }
 
     /// The day's reminders in the order they were made. Deleted ones are not shown.
     pub fn reminders_for(&self, day: Day) -> Result<Vec<Reminder>, CoreError> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT id, date, title, done, created_at_ms, title_at_ms, done_at_ms FROM reminders
+            "SELECT id, title, done, remind_minutes, created_at_ms, title_at_ms, done_at_ms, remind_at_ms FROM reminders
              WHERE date = ?1 AND deleted_at_ms IS NULL ORDER BY created_at_ms, id",
         )?;
         let rows = statement.query_map(params![day.key()], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-                row.get(6)?,
-            ))
+            Ok(Reminder {
+                id: row.get(0)?,
+                day,
+                title: row.get(1)?,
+                done: row.get(2)?,
+                remind_minutes: row.get(3)?,
+                created_at_ms: row.get(4)?,
+                title_at_ms: row.get(5)?,
+                done_at_ms: row.get(6)?,
+                remind_at_ms: row.get(7)?,
+            })
         })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (id, date, title, done, created_at_ms, title_at_ms, done_at_ms): (
-                String,
-                String,
-                String,
-                bool,
-                i64,
-                i64,
-                i64,
-            ) = row?;
-            out.push(Reminder {
-                id,
-                day: Day::parse(&date).map_err(|_| CoreError::Corrupt(date.clone()))?,
-                title,
-                done,
-                created_at_ms,
-                title_at_ms,
-                done_at_ms,
-            });
-        }
-        Ok(out)
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Adds a reminder to the day. `device` is this phone's own id, which makes the reminder's id
@@ -214,7 +215,8 @@ impl Store {
         let at = stamp(&tx, wall_ms)?;
         let id = format!("{device}-{at}");
         tx.execute(
-            "INSERT INTO reminders (id, date, title, done, created_at_ms, title_at_ms, done_at_ms) VALUES (?1, ?2, ?3, 0, ?4, ?4, ?4)",
+            "INSERT INTO reminders (id, date, title, done, created_at_ms, title_at_ms, done_at_ms, remind_at_ms)
+             VALUES (?1, ?2, ?3, 0, ?4, ?4, ?4, ?4)",
             params![id, day.key(), title, at],
         )?;
         tx.commit()?;
@@ -223,10 +225,44 @@ impl Store {
             day,
             title,
             done: false,
+            remind_minutes: None,
             created_at_ms: at,
             title_at_ms: at,
             done_at_ms: at,
+            remind_at_ms: at,
         })
+    }
+
+    /// Gives a reminder a time of day, in minutes after midnight, or takes it away. Asking for what
+    /// it already has changes nothing. True when it changed.
+    pub fn set_reminder_time(
+        &mut self,
+        id: &str,
+        minutes: Option<u16>,
+        wall_ms: i64,
+    ) -> Result<bool, CoreError> {
+        if let Some(minutes) = minutes.filter(|minutes| *minutes >= MINUTES_IN_A_DAY) {
+            return Err(CoreError::BadReminderTime(minutes));
+        }
+        let tx = self.conn.transaction()?;
+        let held: Option<u16> = tx
+            .query_row(
+                "SELECT remind_minutes FROM reminders WHERE id = ?1 AND deleted_at_ms IS NULL",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(CoreError::NoSuchReminder)?;
+        if held == minutes {
+            return Ok(false);
+        }
+        let at = stamp(&tx, wall_ms)?;
+        tx.execute(
+            "UPDATE reminders SET remind_minutes = ?1, remind_at_ms = ?2 WHERE id = ?3",
+            params![minutes, at, id],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Marks a reminder done or not done. Asking for what it already is changes nothing. True when it changed.
@@ -1030,6 +1066,92 @@ mod tests {
         );
         assert!(store.set_reminder_done(&made.id, false, 10).unwrap());
         assert_eq!(store.reminders_for(d).unwrap()[0].done_at_ms, 2_001);
+    }
+
+    #[test]
+    fn a_reminders_time_of_day_is_set_changed_and_taken_away_with_its_own_time() {
+        let mut store = Store::open_in_memory().unwrap();
+        let d = day("2026-03-01");
+        let made = store.add_reminder(d, "Call the bank", "phoneA", 1_000).unwrap();
+        assert_eq!((made.remind_minutes, made.remind_at_ms), (None, 1_000));
+        // What was handed back is what the file holds.
+        assert_eq!(store.reminders_for(d).unwrap(), vec![made.clone()]);
+        // Taking away a time it does not have writes nothing.
+        assert!(!store.set_reminder_time(&made.id, None, 5_000).unwrap());
+        assert_eq!(store.change_clock().unwrap().last_ms(), 1_000);
+
+        assert!(
+            store
+                .set_reminder_time(&made.id, Some(9 * 60 + 30), 2_000)
+                .unwrap()
+        );
+        let held = store.reminders_for(d).unwrap().remove(0);
+        assert_eq!((held.remind_minutes, held.remind_at_ms), (Some(570), 2_000));
+        // Only the time of day's own time moved.
+        assert_eq!(
+            (held.done_at_ms, held.title_at_ms, held.created_at_ms),
+            (1_000, 1_000, 1_000)
+        );
+        assert!(!store.set_reminder_time(&made.id, Some(570), 9_000).unwrap());
+        assert_eq!(store.change_clock().unwrap().last_ms(), 2_000);
+
+        // The first and the last minute of the day are times. The minute after the last is not.
+        assert!(store.set_reminder_time(&made.id, Some(0), 10).unwrap());
+        assert!(store.set_reminder_time(&made.id, Some(1_439), 10).unwrap());
+        assert!(matches!(
+            store.set_reminder_time(&made.id, Some(1_440), 10),
+            Err(CoreError::BadReminderTime(1_440))
+        ));
+        assert_eq!(store.reminders_for(d).unwrap()[0].remind_minutes, Some(1_439));
+
+        assert!(store.set_reminder_time(&made.id, None, 10).unwrap());
+        let held = store.reminders_for(d).unwrap().remove(0);
+        assert_eq!((held.remind_minutes, held.remind_at_ms), (None, 2_003));
+
+        // A reminder that is gone has no time to set.
+        store.delete_reminder(&made.id, 10).unwrap();
+        assert!(matches!(
+            store.set_reminder_time(&made.id, Some(60), 10),
+            Err(CoreError::NoSuchReminder)
+        ));
+        assert!(matches!(
+            store.set_reminder_time("phoneA-404", Some(60), 10),
+            Err(CoreError::NoSuchReminder)
+        ));
+    }
+
+    #[test]
+    fn a_reminder_from_before_times_of_day_has_none_as_of_when_it_was_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        {
+            // A file as schema 4 left it: reminders without the two columns.
+            let mut store = Store::open(&path).unwrap();
+            store
+                .add_reminder(day("2026-03-01"), "Made before", "phoneA", 1_000)
+                .unwrap();
+            store
+                .conn
+                .execute_batch(
+                    "ALTER TABLE reminders DROP COLUMN remind_minutes;
+                 ALTER TABLE reminders DROP COLUMN remind_at_ms;
+                 PRAGMA user_version = 4;",
+                )
+                .unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        let held = store.reminders_for(day("2026-03-01")).unwrap().remove(0);
+        assert_eq!(
+            (held.title.as_str(), held.remind_minutes, held.remind_at_ms),
+            ("Made before", None, 1_000)
+        );
+        assert!(store.set_reminder_time(&held.id, Some(480), 5).unwrap());
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.reminders_for(day("2026-03-01")).unwrap()[0].remind_minutes,
+            Some(480)
+        );
     }
 
     #[test]

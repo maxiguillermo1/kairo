@@ -16,9 +16,6 @@ enum ImportWords {
         if report.goalsLeftOut > 0 {
             lines.append("\(count(report.goalsLeftOut, "goal", "goals")) stayed in the file. This build has no goals yet.")
         }
-        if report.reminderTimesLeftOut > 0 {
-            lines.append("\(count(report.reminderTimesLeftOut, "reminder", "reminders")) came in without a time of day.")
-        }
         if report.unreadable > 0 {
             lines.append("\(count(report.unreadable, "item", "items")) in the file could not be read and stayed there.")
         }

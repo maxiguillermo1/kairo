@@ -23,4 +23,6 @@ pub use import::{
 };
 pub use mood::Mood;
 pub use photos::PhotoStore;
-pub use store::{Entry, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note};
+pub use store::{
+    Entry, MINUTES_IN_A_DAY, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note,
+};

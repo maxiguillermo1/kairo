@@ -278,8 +278,8 @@ fn reminders_are_read_from_each_days_list() {
             "kairo.tasks.day.2026-03-01",
             json!([
                 { "id": "task-a", "title": "  Call the bank ", "done": true, "createdAt": 100, "doneAt": 400, "sortIndex": 0, "reminderMinutes": 570 },
-                { "id": "task-b", "title": "Water the plants", "done": false, "createdAt": 200, "sortIndex": 1, "reminderMinutes": null },
-                { "id": "task-c", "title": long, "done": "yes" },
+                { "id": "task-b", "title": "Water the plants", "done": false, "createdAt": 200, "sortIndex": 1, "reminderMinutes": null, "remindAt": 900 },
+                { "id": "task-c", "title": long, "done": "yes", "reminderMinutes": 1440 },
                 { "id": "task-a", "title": "A second with the same id", "createdAt": 300 },
                 { "id": "", "title": "No id", "createdAt": 300 },
                 { "id": "task-d", "title": "   ", "createdAt": 300 },
@@ -302,16 +302,22 @@ fn reminders_are_read_from_each_days_list() {
                 day: day("2026-03-01"),
                 title: "Call the bank".into(),
                 done: true,
+                // A time of day with no time of its own was set when the reminder was made.
+                remind_minutes: Some(570),
                 created_at_ms: 100,
-                done_at_ms: 400
+                done_at_ms: 400,
+                remind_at_ms: 100
             },
             ImportedReminder {
                 id: "task-b".into(),
                 day: day("2026-03-01"),
                 title: "Water the plants".into(),
                 done: false,
+                // A time of day taken away at a known time keeps that time.
+                remind_minutes: None,
                 created_at_ms: 200,
-                done_at_ms: 200
+                done_at_ms: 200,
+                remind_at_ms: 900
             },
             // No made time: there by the time of the export. The React Native app's 200 characters come in whole.
             ImportedReminder {
@@ -319,8 +325,11 @@ fn reminders_are_read_from_each_days_list() {
                 day: day("2026-03-01"),
                 title: "x".repeat(200),
                 done: false,
+                // The minute after the last minute of the day is not a time of day.
+                remind_minutes: None,
                 created_at_ms: EXPORTED,
-                done_at_ms: EXPORTED
+                done_at_ms: EXPORTED,
+                remind_at_ms: EXPORTED
             },
         ]
     );
@@ -328,10 +337,21 @@ fn reminders_are_read_from_each_days_list() {
         export.left_out,
         LeftOut {
             goals: 0,
-            reminder_times: 1,
             unreadable: 6
         }
     );
+    // The React Native app rounds a time of day to the minute and drops one outside the day.
+    let minutes = |value: Value| {
+        let item =
+            json!({ "id": "task-a", "title": "Call the bank", "createdAt": 100, "reminderMinutes": value });
+        parsed(&[("kairo.tasks.day.2026-03-01", json!([item]))]).reminders[0].remind_minutes
+    };
+    assert_eq!(minutes(json!(0)), Some(0));
+    assert_eq!(minutes(json!(1439)), Some(1439));
+    assert_eq!(minutes(json!(569.5)), Some(570));
+    assert_eq!(minutes(json!(-1)), None);
+    assert_eq!(minutes(json!(1439.5)), None);
+    assert_eq!(minutes(json!("570")), None);
 
     let mut cut = serde_json::from_str::<Value>(&file(EXPORTED, &[])).unwrap();
     cut["kv"]["kairo.tasks.day.2026-03-01"] = json!("[ cut off");
@@ -409,7 +429,6 @@ fn a_file_read_into_an_empty_phone_brings_every_day_habit_and_reminder() {
             reminders_changed: 0,
             left_out: LeftOut {
                 goals: 1,
-                reminder_times: 1,
                 unreadable: 0
             },
         }
@@ -452,6 +471,13 @@ fn a_file_read_into_an_empty_phone_brings_every_day_habit_and_reminder() {
     );
 
     let reminders = store.reminders_for(day("2026-03-01")).unwrap();
+    assert_eq!(
+        reminders
+            .iter()
+            .map(|r| (r.remind_minutes, r.remind_at_ms))
+            .collect::<Vec<_>>(),
+        vec![(None, 6_000), (Some(480), 6_500)]
+    );
     let shown: Vec<(&str, &str, bool, i64, i64)> = reminders
         .iter()
         .map(|r| {
@@ -703,6 +729,62 @@ fn a_reminder_is_done_or_open_by_whichever_copy_is_newer_and_a_delete_here_stand
 }
 
 #[test]
+fn a_reminders_time_of_day_goes_to_whichever_copy_is_newer() {
+    let d = day("2026-03-01");
+    let with_time = |as_of_ms: i64, minutes: Value, remind_at_ms: i64| {
+        let item = json!({ "id": "task-b", "title": "Water the plants", "done": false, "createdAt": 6_500, "reminderMinutes": minutes, "remindAt": remind_at_ms });
+        ReactNativeExport::parse(&file(as_of_ms, &[("kairo.tasks.day.2026-03-01", json!([item]))])).unwrap()
+    };
+    let time_of = |store: &Store| {
+        store
+            .reminders_for(d)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == "task-b")
+            .map(|r| r.remind_minutes)
+    };
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .import(&ReactNativeExport::parse(&everything()).unwrap())
+        .unwrap();
+    assert_eq!(time_of(&store), Some(Some(480)));
+
+    // Changed here after the file: the change here stands when the file is read again.
+    store.set_reminder_time("task-b", Some(600), 10).unwrap();
+    let changed_at_ms = store.change_clock().unwrap().last_ms();
+    store
+        .import(&ReactNativeExport::parse(&everything()).unwrap())
+        .unwrap();
+    assert_eq!(time_of(&store), Some(Some(600)));
+    // A file that took the time away later wins, and one that set it earlier does not.
+    store
+        .import(&with_time(changed_at_ms + 50, json!(720), changed_at_ms - 1))
+        .unwrap();
+    assert_eq!(time_of(&store), Some(Some(600)));
+    let summary = store
+        .import(&with_time(changed_at_ms + 50, Value::Null, changed_at_ms + 1))
+        .unwrap();
+    assert_eq!(time_of(&store), Some(None));
+    assert_eq!(summary.reminders_changed, 1);
+
+    // Deleted here, then given a time of day on the old phone after that: it is kept, with the time.
+    store.delete_reminder("task-b", 10).unwrap();
+    let deleted_at_ms = store.change_clock().unwrap().last_ms();
+    store
+        .import(&with_time(deleted_at_ms + 50, json!(480), deleted_at_ms - 1))
+        .unwrap();
+    assert_eq!(
+        time_of(&store),
+        None,
+        "a time of day set before the delete brought the reminder back"
+    );
+    store
+        .import(&with_time(deleted_at_ms + 50, json!(480), deleted_at_ms))
+        .unwrap();
+    assert_eq!(time_of(&store), Some(Some(480)));
+}
+
+#[test]
 fn a_reminder_deleted_and_marked_done_at_the_same_moment_is_kept() {
     let d = day("2026-03-01");
     let mut store = Store::open_in_memory().unwrap();
@@ -785,12 +867,12 @@ fn a_change_in_the_file_later_than_the_file_itself_still_moves_the_clock() {
             (ENTRIES_KEY, json!({ "2026-03-01": { "date": "2026-03-01", "mood": "B", "note": "x", "createdAt": 40_000, "updatedAt": 50_000, "moodAt": 45_000, "noteAt": 50_000 } })),
             (TRACKED_KEY, json!(["workout", "read_book", "meditate", "drink_water", "journaling", "early_wake"])),
             (TRACKED_TIMES_KEY, json!({ "no_junk_food": 70_000 })),
-            ("kairo.tasks.day.2026-03-01", json!([{ "id": "task-a", "title": "Call the bank", "done": true, "createdAt": 20_000, "doneAt": 80_000 }])),
+            ("kairo.tasks.day.2026-03-01", json!([{ "id": "task-a", "title": "Call the bank", "done": true, "createdAt": 20_000, "doneAt": 80_000, "reminderMinutes": 60, "remindAt": 85_000 }])),
         ],
     ))
     .unwrap();
     for (leave_out, newest) in [
-        ("nothing", 80_000),
+        ("nothing", 85_000),
         ("reminders", 70_000),
         ("reminders and habits", 50_000),
     ] {
@@ -836,6 +918,9 @@ const REMINDERS: [(&str, &str, i64); 3] = [
     ("task-c", "2026-03-02", 2),
 ];
 
+/// A reminder, whether it is done and when that changed, and its time of day and when that changed.
+type ReminderCopy = (usize, bool, Option<i64>, Option<u16>, Option<i64>);
+
 #[derive(Debug, Clone)]
 struct Phone {
     as_of_ms: i64,
@@ -843,7 +928,7 @@ struct Phone {
     check_offs: Vec<(usize, usize)>,
     /// A habit, whether it shows, and when it was switched if the file says.
     switches: Vec<(usize, bool, Option<i64>)>,
-    reminders: Vec<(usize, bool, Option<i64>)>,
+    reminders: Vec<ReminderCopy>,
 }
 
 fn phone() -> impl Strategy<Value = Phone> {
@@ -856,7 +941,16 @@ fn phone() -> impl Strategy<Value = Phone> {
         proptest::collection::vec((0..3_usize, 0..7_usize), 0..5),
         // Few habits and few times, so two files often switch the same habit at the same time.
         proptest::collection::vec((0..3_usize, any::<bool>(), proptest::option::of(1_i64..4)), 0..3),
-        proptest::collection::vec((0..3_usize, any::<bool>(), proptest::option::of(1_i64..12)), 0..4),
+        proptest::collection::vec(
+            (
+                0..3_usize,
+                any::<bool>(),
+                proptest::option::of(1_i64..12),
+                proptest::option::of(0_u16..3),
+                proptest::option::of(1_i64..6),
+            ),
+            0..4,
+        ),
     )
         .prop_map(|(as_of_ms, days, check_offs, switches, reminders)| Phone {
             as_of_ms,
@@ -906,7 +1000,7 @@ fn written(phone: &Phone) -> ReactNativeExport {
     }
     let mut by_day: std::collections::BTreeMap<&str, Vec<Value>> = std::collections::BTreeMap::new();
     let mut seen = Vec::new();
-    for (which, done, done_at) in &phone.reminders {
+    for (which, done, done_at, minutes, remind_at) in &phone.reminders {
         if seen.contains(which) {
             continue;
         }
@@ -916,6 +1010,10 @@ fn written(phone: &Phone) -> ReactNativeExport {
             json!({ "id": id, "title": format!("Reminder {id}"), "done": done, "createdAt": created });
         if let Some(done_at) = done_at {
             item["doneAt"] = json!(done_at);
+        }
+        item["reminderMinutes"] = json!(minutes);
+        if let Some(remind_at) = remind_at {
+            item["remindAt"] = json!(remind_at);
         }
         by_day.entry(on).or_default().push(item);
     }
@@ -984,8 +1082,10 @@ proptest! {
             }
             for reminder in first.reminders_for(day(key)).unwrap() {
                 let copies = one.reminders.iter().chain(&two.reminders).filter(|r| r.id == reminder.id);
-                let newest = copies.map(|r| (r.done_at_ms, r.done)).max().unwrap();
+                let newest = copies.clone().map(|r| (r.done_at_ms, r.done)).max().unwrap();
                 prop_assert_eq!((reminder.done_at_ms, reminder.done), newest);
+                let time_of_day = copies.map(|r| (r.remind_at_ms, r.remind_minutes)).max().unwrap();
+                prop_assert_eq!((reminder.remind_at_ms, reminder.remind_minutes), time_of_day);
             }
         }
         let read: usize = DAYS.iter().map(|key| first.reminders_for(day(key)).unwrap().len()).sum();

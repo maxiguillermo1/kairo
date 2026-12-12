@@ -327,7 +327,6 @@ fn the_old_apps_export_file_is_read_in_from_where_the_person_picked_it() {
             reminders_added: 3,
             reminders_changed: 0,
             goals_left_out: 1,
-            reminder_times_left_out: 1,
             unreadable: 0,
         }
     );
@@ -344,6 +343,23 @@ fn the_old_apps_export_file_is_read_in_from_where_the_person_picked_it() {
         .map(|r| r.title)
         .collect();
     assert_eq!(titles, vec!["Call the bank", "Water the plants"]);
+    // The time of day the old app held came in, and can be changed and taken away here.
+    let plants = kairo.day_reminders("2026-05-01".into()).unwrap().remove(1);
+    assert_eq!(plants.remind_minutes, Some(570));
+    kairo.set_reminder_time(plants.id.clone(), Some(8 * 60)).unwrap();
+    assert_eq!(
+        kairo.day_reminders("2026-05-01".into()).unwrap()[1].remind_minutes,
+        Some(480)
+    );
+    kairo.set_reminder_time(plants.id.clone(), None).unwrap();
+    assert_eq!(
+        kairo.day_reminders("2026-05-01".into()).unwrap()[1].remind_minutes,
+        None
+    );
+    assert!(matches!(
+        kairo.set_reminder_time(plants.id, Some(1_440)),
+        Err(KairoError::BadRequest { .. })
+    ));
     // A reminder made here after reading the file in orders after the file's.
     let after = kairo
         .add_reminder("2026-05-01".into(), "Made here".into())

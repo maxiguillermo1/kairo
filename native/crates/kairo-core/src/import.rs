@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
 
 use crate::store::{normalize_reminder_title, observe, read_entry};
-use crate::{CoreError, Day, Habit, Mood, Store, normalize_note};
+use crate::{CoreError, Day, Habit, MINUTES_IN_A_DAY, Mood, Store, normalize_note};
 
 const KIND: &str = "kairo.localExport.v1";
 const FORMAT_REVISION: i64 = 1;
@@ -62,8 +62,11 @@ pub struct ImportedReminder {
     pub day: Day,
     pub title: String,
     pub done: bool,
+    /// Minutes after midnight, or none.
+    pub remind_minutes: Option<u16>,
     pub created_at_ms: i64,
     pub done_at_ms: i64,
+    pub remind_at_ms: i64,
 }
 
 /// What the file holds that this build does not read in. The file is not changed, so a later build
@@ -72,8 +75,6 @@ pub struct ImportedReminder {
 pub struct LeftOut {
     /// Goals: this build has none yet.
     pub goals: u32,
-    /// Reminders whose time of day was dropped. The reminder itself comes in.
-    pub reminder_times: u32,
     /// Days, check-offs and reminders the file holds in a form neither app accepts.
     pub unreadable: u32,
 }
@@ -303,7 +304,7 @@ fn read_tracking(
 
 /// `normalizeDayShardItem` from the React Native app's `tasksStorage.js`. A reminder with no made
 /// time was there by the time the file was made.
-fn read_reminder(day: Day, value: &Value, as_of_ms: i64, left_out: &mut LeftOut) -> Option<ImportedReminder> {
+fn read_reminder(day: Day, value: &Value, as_of_ms: i64) -> Option<ImportedReminder> {
     let id = value.get("id")?.as_str()?;
     if id.is_empty() || id.chars().count() > REMINDER_ID_MAX_CHARS {
         return None;
@@ -311,16 +312,24 @@ fn read_reminder(day: Day, value: &Value, as_of_ms: i64, left_out: &mut LeftOut)
     let title = normalize_reminder_title(value.get("title")?.as_str()?)?;
     let created_at_ms = time(value.get("createdAt")).unwrap_or(as_of_ms);
     let done_at_ms = time(value.get("doneAt")).unwrap_or(created_at_ms);
-    if value.get("reminderMinutes").is_some_and(Value::is_number) {
-        left_out.reminder_times += 1;
-    }
+    // The React Native app rounds a time of day to the minute and drops one outside the day. A part
+    // with no time of its own was set when the reminder was made.
+    let remind_minutes = value
+        .get("reminderMinutes")
+        .and_then(Value::as_f64)
+        .map(f64::round)
+        .filter(|minutes| (0.0..f64::from(MINUTES_IN_A_DAY)).contains(minutes))
+        .map(|minutes| minutes as u16);
+    let remind_at_ms = time(value.get("remindAt")).unwrap_or(created_at_ms);
     Some(ImportedReminder {
         id: id.to_owned(),
         day,
         title,
         done: value.get("done").and_then(Value::as_bool) == Some(true),
+        remind_minutes,
         created_at_ms,
         done_at_ms,
+        remind_at_ms,
     })
 }
 
@@ -338,7 +347,7 @@ fn read_reminders(kv: &Map<String, Value>, as_of_ms: i64, left_out: &mut LeftOut
             continue;
         };
         for item in &items {
-            match read_reminder(day, item, as_of_ms, left_out) {
+            match read_reminder(day, item, as_of_ms) {
                 // One id is one reminder. A second with the same id is not read.
                 Some(reminder) if reminders.iter().all(|held| held.id != reminder.id) => {
                     reminders.push(reminder)
@@ -377,7 +386,10 @@ impl Store {
             merge_tracking(&tx, *tracking, &mut summary)?;
         }
         for reminder in &export.reminders {
-            newest = newest.max(reminder.created_at_ms).max(reminder.done_at_ms);
+            newest = newest
+                .max(reminder.created_at_ms)
+                .max(reminder.done_at_ms)
+                .max(reminder.remind_at_ms);
             merge_reminder(&tx, reminder, &mut summary)?;
         }
 
@@ -520,11 +532,19 @@ fn merge_tracking(
     Ok(())
 }
 
-type HeldReminder = (bool, i64, i64, Option<i64>);
+struct HeldReminder {
+    done: bool,
+    remind_minutes: Option<u16>,
+    created_at_ms: i64,
+    done_at_ms: i64,
+    remind_at_ms: i64,
+    deleted_at_ms: Option<i64>,
+}
 
-/// A reminder's words and day never change in the React Native app, so only done and deleted can
-/// differ. A reminder deleted here comes back only if the file made it, or marked it done or open,
-/// at or after the delete: the React Native app's rule for two phones (its audit row 74).
+/// A reminder's words and day never change in the React Native app, so done, the time of day and
+/// deleted are what can differ. Each part goes to its newer copy. A reminder deleted here comes back
+/// only if the file made it, marked it done or open, or gave it a time of day at or after the
+/// delete: the React Native app's rule for two phones (its audit row 74).
 fn merge_reminder(
     tx: &Transaction<'_>,
     reminder: &ImportedReminder,
@@ -532,46 +552,69 @@ fn merge_reminder(
 ) -> Result<(), CoreError> {
     let held: Option<HeldReminder> = tx
         .query_row(
-            "SELECT done, created_at_ms, done_at_ms, deleted_at_ms FROM reminders WHERE id = ?1",
+            "SELECT done, remind_minutes, created_at_ms, done_at_ms, remind_at_ms, deleted_at_ms
+             FROM reminders WHERE id = ?1",
             params![reminder.id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok(HeldReminder {
+                    done: row.get(0)?,
+                    remind_minutes: row.get(1)?,
+                    created_at_ms: row.get(2)?,
+                    done_at_ms: row.get(3)?,
+                    remind_at_ms: row.get(4)?,
+                    deleted_at_ms: row.get(5)?,
+                })
+            },
         )
         .optional()?;
-    let Some((held_done, held_created_at_ms, held_done_at_ms, deleted_at_ms)) = held else {
+    let Some(held) = held else {
         tx.execute(
-            "INSERT INTO reminders (id, date, title, done, created_at_ms, title_at_ms, done_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+            "INSERT INTO reminders (id, date, title, done, remind_minutes, created_at_ms, title_at_ms, done_at_ms, remind_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8)",
             params![
                 reminder.id,
                 reminder.day.key(),
                 reminder.title,
                 reminder.done,
+                reminder.remind_minutes,
                 reminder.created_at_ms,
-                reminder.done_at_ms
+                reminder.done_at_ms,
+                reminder.remind_at_ms
             ],
         )?;
         summary.reminders_added += 1;
         return Ok(());
     };
-    let takes_done = (reminder.done_at_ms, reminder.done) > (held_done_at_ms, held_done);
-    let live_at_ms = reminder.created_at_ms.max(reminder.done_at_ms);
-    let comes_back = deleted_at_ms.is_some_and(|deleted_at_ms| live_at_ms >= deleted_at_ms);
-    let created_at_ms = held_created_at_ms.min(reminder.created_at_ms);
-    if !takes_done && !comes_back && created_at_ms == held_created_at_ms {
+    let (done_at_ms, done) = (reminder.done_at_ms, reminder.done).max((held.done_at_ms, held.done));
+    let (remind_at_ms, remind_minutes) =
+        (reminder.remind_at_ms, reminder.remind_minutes).max((held.remind_at_ms, held.remind_minutes));
+    let live_at_ms = reminder
+        .created_at_ms
+        .max(reminder.done_at_ms)
+        .max(reminder.remind_at_ms);
+    let comes_back = held
+        .deleted_at_ms
+        .is_some_and(|deleted_at_ms| live_at_ms >= deleted_at_ms);
+    let created_at_ms = held.created_at_ms.min(reminder.created_at_ms);
+    let same = (done, done_at_ms, remind_minutes, remind_at_ms, created_at_ms)
+        == (
+            held.done,
+            held.done_at_ms,
+            held.remind_minutes,
+            held.remind_at_ms,
+            held.created_at_ms,
+        );
+    if same && !comes_back {
         return Ok(());
     }
-    let (done, done_at_ms) = if takes_done {
-        (reminder.done, reminder.done_at_ms)
-    } else {
-        (held_done, held_done_at_ms)
-    };
     tx.execute(
-        "UPDATE reminders SET done = ?1, done_at_ms = ?2, created_at_ms = ?3,
-                deleted_at_ms = CASE WHEN ?4 THEN NULL ELSE deleted_at_ms END
-         WHERE id = ?5",
-        params![done, done_at_ms, created_at_ms, comes_back, reminder.id],
+        "UPDATE reminders SET done = ?1, done_at_ms = ?2, remind_minutes = ?3, remind_at_ms = ?4, created_at_ms = ?5,
+                deleted_at_ms = CASE WHEN ?6 THEN NULL ELSE deleted_at_ms END
+         WHERE id = ?7",
+        params![done, done_at_ms, remind_minutes, remind_at_ms, created_at_ms, comes_back, reminder.id],
     )?;
-    if comes_back || (deleted_at_ms.is_none() && done != held_done) {
+    let shows = held.deleted_at_ms.is_none() || comes_back;
+    if comes_back || (shows && (done != held.done || remind_minutes != held.remind_minutes)) {
         summary.reminders_changed += 1;
     }
     Ok(())
