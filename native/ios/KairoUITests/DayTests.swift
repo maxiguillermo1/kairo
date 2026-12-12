@@ -44,8 +44,10 @@ final class DayTests: XCTestCase {
 
         app.tabBars.buttons["Year"].tap()
         // The month's heading counts the day, and the day's own cell holds its mood.
-        let thisMonth = app.descendants(matching: .any).matching(NSPredicate(format: "value BEGINSWITH %@", "1 of ")).firstMatch
-        XCTAssertTrue(thisMonth.waitForExistence(timeout: 10), "the year map never showed a month with one day")
+        let monthAndYear = Date().formatted(.dateTime.month(.wide)) + " " + String(Calendar(identifier: .gregorian).component(.year, from: Date()))
+        let thisMonth = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", monthAndYear)).firstMatch
+        XCTAssertTrue(thisMonth.waitForExistence(timeout: 10), "the year map never showed this month's heading, \(monthAndYear)")
+        waitUntil("this month to count one day with a mood") { ((thisMonth.value as? String) ?? "").hasPrefix("1 of ") }
         let cell = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "mood B, Good, today")).firstMatch
         XCTAssertTrue(cell.exists, "the year map did not color today")
 
