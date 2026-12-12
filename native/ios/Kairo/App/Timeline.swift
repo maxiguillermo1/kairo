@@ -10,6 +10,7 @@ final class Timeline: ObservableObject {
     @Published private(set) var journal: [DayEntry] = []
     @Published private(set) var entries: [String: DayEntry] = [:]
     @Published private(set) var habits: [String: [HabitState]] = [:]
+    @Published private(set) var reminders: [String: [DayReminder]] = [:]
     /// day → the path of its photo. A day without one has no key.
     @Published private(set) var photos: [String: String] = [:]
     @Published var shownYear: Int
@@ -91,6 +92,35 @@ final class Timeline: ObservableObject {
         }
         if let path = await ask({ try $0.dayPhoto(day: day) }) {
             photos[day] = path
+        }
+        await loadReminders(day: day)
+    }
+
+    private func loadReminders(day: String) async {
+        if let list = await ask({ try $0.dayReminders(day: day) }) {
+            reminders[day] = list
+        }
+    }
+
+    func addReminder(_ title: String, on day: String) {
+        Task {
+            if let list = await ask({ try $0.addReminder(day: day, title: title) }) {
+                reminders[day] = list
+            }
+        }
+    }
+
+    func setReminder(_ id: String, done: Bool, on day: String) {
+        Task {
+            _ = await ask({ try $0.setReminderDone(id: id, done: done) })
+            await loadReminders(day: day)
+        }
+    }
+
+    func deleteReminder(_ id: String, on day: String) {
+        Task {
+            _ = await ask({ try $0.deleteReminder(id: id) })
+            await loadReminders(day: day)
         }
     }
 

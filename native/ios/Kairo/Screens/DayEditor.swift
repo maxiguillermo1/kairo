@@ -64,6 +64,8 @@ struct DayEditor: View {
                     if !focused { saveNote() }
                 }
 
+            ReminderList(day: day)
+
             HabitStrip(day: day)
 
             DayPhoto(day: day)

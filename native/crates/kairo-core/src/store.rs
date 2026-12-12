@@ -5,8 +5,25 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 
 /// The schema this build writes. `PRAGMA user_version` holds the file's.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const CLOCK_KEY: &str = "change_clock_ms";
+
+/// A reminder is one line.
+pub const REMINDER_TITLE_MAX_CHARS: usize = 120;
+
+/// One thing to remember on a day. Its done state keeps its own time, apart from its words, so two
+/// phones that change different parts can both keep their change (the React Native app's audit row 74).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reminder {
+    /// Unique across phones: this phone's own id, then the time the reminder was made.
+    pub id: String,
+    pub day: Day,
+    pub title: String,
+    pub done: bool,
+    pub created_at_ms: i64,
+    pub title_at_ms: i64,
+    pub done_at_ms: i64,
+}
 
 /// A note is short on purpose. Counted in characters, as the person sees them.
 pub const NOTE_MAX_CHARS: usize = 200;
@@ -31,6 +48,14 @@ pub fn normalize_note(note: &str) -> String {
     let collapsed = note.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = collapsed.chars().take(NOTE_MAX_CHARS).collect();
     cut.trim_end().to_owned()
+}
+
+/// A reminder's words as stored: one line, trimmed, at most `REMINDER_TITLE_MAX_CHARS`. None when empty.
+fn normalize_reminder_title(title: &str) -> Option<String> {
+    let collapsed = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = collapsed.chars().take(REMINDER_TITLE_MAX_CHARS).collect();
+    let cut = cut.trim_end().to_owned();
+    if cut.is_empty() { None } else { Some(cut) }
 }
 
 /// The file that holds every day. One connection, used from one thread at a time.
@@ -98,7 +123,141 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if found < 3 {
+            let tx = conn.transaction()?;
+            // A deleted reminder stays as a row with the time it was deleted, for a later sync.
+            tx.execute_batch(
+                "CREATE TABLE reminders (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    date TEXT NOT NULL CHECK (length(date) = 10),
+                    title TEXT NOT NULL,
+                    done INTEGER NOT NULL CHECK (done IN (0, 1)),
+                    created_at_ms INTEGER NOT NULL,
+                    title_at_ms INTEGER NOT NULL,
+                    done_at_ms INTEGER NOT NULL,
+                    deleted_at_ms INTEGER
+                 ) WITHOUT ROWID;
+                 CREATE INDEX reminders_by_date ON reminders (date, created_at_ms);
+                 PRAGMA user_version = 3;",
+            )?;
+            tx.commit()?;
+        }
         Ok(Store { conn })
+    }
+
+    /// The day's reminders in the order they were made. Deleted ones are not shown.
+    pub fn reminders_for(&self, day: Day) -> Result<Vec<Reminder>, CoreError> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id, date, title, done, created_at_ms, title_at_ms, done_at_ms FROM reminders
+             WHERE date = ?1 AND deleted_at_ms IS NULL ORDER BY created_at_ms, id",
+        )?;
+        let rows = statement.query_map(params![day.key()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, date, title, done, created_at_ms, title_at_ms, done_at_ms): (
+                String,
+                String,
+                String,
+                bool,
+                i64,
+                i64,
+                i64,
+            ) = row?;
+            out.push(Reminder {
+                id,
+                day: Day::parse(&date).map_err(|_| CoreError::Corrupt(date.clone()))?,
+                title,
+                done,
+                created_at_ms,
+                title_at_ms,
+                done_at_ms,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Adds a reminder to the day. `device` is this phone's own id, which makes the reminder's id
+    /// different from one made on another phone at the same moment.
+    pub fn add_reminder(
+        &mut self,
+        day: Day,
+        title: &str,
+        device: &str,
+        wall_ms: i64,
+    ) -> Result<Reminder, CoreError> {
+        let title = normalize_reminder_title(title).ok_or(CoreError::EmptyReminder)?;
+        let tx = self.conn.transaction()?;
+        let at = stamp(&tx, wall_ms)?;
+        let id = format!("{device}-{at}");
+        tx.execute(
+            "INSERT INTO reminders (id, date, title, done, created_at_ms, title_at_ms, done_at_ms) VALUES (?1, ?2, ?3, 0, ?4, ?4, ?4)",
+            params![id, day.key(), title, at],
+        )?;
+        tx.commit()?;
+        Ok(Reminder {
+            id,
+            day,
+            title,
+            done: false,
+            created_at_ms: at,
+            title_at_ms: at,
+            done_at_ms: at,
+        })
+    }
+
+    /// Marks a reminder done or not done. Asking for what it already is changes nothing. True when it changed.
+    pub fn set_reminder_done(&mut self, id: &str, done: bool, wall_ms: i64) -> Result<bool, CoreError> {
+        let tx = self.conn.transaction()?;
+        let held: bool = tx
+            .query_row(
+                "SELECT done FROM reminders WHERE id = ?1 AND deleted_at_ms IS NULL",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(CoreError::NoSuchReminder)?;
+        if held == done {
+            return Ok(false);
+        }
+        let at = stamp(&tx, wall_ms)?;
+        tx.execute(
+            "UPDATE reminders SET done = ?1, done_at_ms = ?2 WHERE id = ?3",
+            params![done, at, id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Deletes a reminder. True when it was there.
+    pub fn delete_reminder(&mut self, id: &str, wall_ms: i64) -> Result<bool, CoreError> {
+        let tx = self.conn.transaction()?;
+        let live: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM reminders WHERE id = ?1 AND deleted_at_ms IS NULL",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if live.is_none() {
+            return Ok(false);
+        }
+        let at = stamp(&tx, wall_ms)?;
+        tx.execute(
+            "UPDATE reminders SET deleted_at_ms = ?1 WHERE id = ?2",
+            params![at, id],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// The day's entry, or none when the day has no mood.
@@ -305,6 +464,20 @@ impl Store {
             .conn
             .query_row("SELECT count(*) FROM mood_entries", [], |row| row.get(0))?;
         Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    /// This phone's own id, which goes into the ids of things made here. The first call keeps
+    /// `candidate`; every later call returns what the first one kept.
+    pub fn device_id(&mut self, candidate: &str) -> Result<String, CoreError> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO kairo_meta (key, value) VALUES ('device_id', ?1)",
+            params![candidate],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT value FROM kairo_meta WHERE key = 'device_id'",
+            [],
+            |row| row.get(0),
+        )?)
     }
 
     /// The change clock as the file holds it.
@@ -727,6 +900,109 @@ mod tests {
         assert_eq!(kept, 1);
     }
 
+    #[test]
+    fn reminders_belong_to_their_day_in_the_order_they_were_made() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (d1, d2) = (day("2026-03-01"), day("2026-03-02"));
+        let bank = store
+            .add_reminder(d1, "  Call   the bank ", "phoneA", 1_000)
+            .unwrap();
+        let plants = store
+            .add_reminder(d1, "Water the plants", "phoneA", 1_000)
+            .unwrap();
+        store.add_reminder(d2, "Other day", "phoneA", 500).unwrap();
+        assert_eq!(
+            (bank.title.as_str(), bank.done, bank.id.as_str()),
+            ("Call the bank", false, "phoneA-1000")
+        );
+        assert_ne!(bank.id, plants.id);
+        let titles = |store: &Store, d: Day| {
+            store
+                .reminders_for(d)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(titles(&store, d1), ["Call the bank", "Water the plants"]);
+        assert_eq!(titles(&store, d2), ["Other day"]);
+        assert!(matches!(
+            store.add_reminder(d1, " \n ", "phoneA", 2_000),
+            Err(CoreError::EmptyReminder)
+        ));
+        let long = store.add_reminder(d1, &"x".repeat(500), "phoneA", 3_000).unwrap();
+        assert_eq!(long.title.chars().count(), REMINDER_TITLE_MAX_CHARS);
+    }
+
+    #[test]
+    fn done_moves_only_its_own_time_and_the_same_state_again_writes_nothing() {
+        let mut store = Store::open_in_memory().unwrap();
+        let d = day("2026-03-01");
+        let made = store.add_reminder(d, "Call the bank", "phoneA", 1_000).unwrap();
+        assert!(!store.set_reminder_done(&made.id, false, 5_000).unwrap());
+        assert_eq!(store.change_clock().unwrap().last_ms(), 1_000);
+        assert!(store.set_reminder_done(&made.id, true, 2_000).unwrap());
+        let held = store.reminders_for(d).unwrap().remove(0);
+        assert_eq!(
+            (held.done, held.done_at_ms, held.title_at_ms, held.created_at_ms),
+            (true, 2_000, 1_000, 1_000)
+        );
+        assert!(store.set_reminder_done(&made.id, false, 10).unwrap());
+        assert_eq!(store.reminders_for(d).unwrap()[0].done_at_ms, 2_001);
+    }
+
+    #[test]
+    fn a_deleted_reminder_is_gone_from_the_day_and_kept_as_a_dated_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        let mut store = Store::open(&path).unwrap();
+        let d = day("2026-03-01");
+        let made = store.add_reminder(d, "Call the bank", "phoneA", 1_000).unwrap();
+        let other = store
+            .add_reminder(d, "Water the plants", "phoneA", 2_000)
+            .unwrap();
+        assert!(store.delete_reminder(&made.id, 3_000).unwrap());
+        assert!(!store.delete_reminder(&made.id, 4_000).unwrap());
+        assert!(matches!(
+            store.set_reminder_done(&made.id, true, 5_000),
+            Err(CoreError::NoSuchReminder)
+        ));
+        assert!(matches!(
+            store.set_reminder_done("never-made", true, 5_000),
+            Err(CoreError::NoSuchReminder)
+        ));
+        assert_eq!(
+            store
+                .reminders_for(d)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.id)
+                .collect::<Vec<_>>(),
+            [other.id]
+        );
+        drop(store);
+        let conn = Connection::open(&path).unwrap();
+        let deleted_at: i64 = conn
+            .query_row(
+                "SELECT deleted_at_ms FROM reminders WHERE id = ?1",
+                params![made.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(deleted_at, 3_000);
+    }
+
+    #[test]
+    fn the_phones_own_id_is_chosen_once_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.device_id("first").unwrap(), "first");
+        assert_eq!(store.device_id("second").unwrap(), "first");
+        drop(store);
+        assert_eq!(Store::open(&path).unwrap().device_id("third").unwrap(), "first");
+    }
+
     /// The file as the first native build made it (schema 1), with a day in it.
     fn schema_1_file(path: &std::path::Path) {
         let conn = Connection::open(path).unwrap();
@@ -765,6 +1041,10 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(store.change_clock().unwrap().last_ms(), 201);
+        let added = store
+            .add_reminder(day("2026-03-01"), "after the upgrade", "phoneA", 5)
+            .unwrap();
+        assert_eq!(added.id, "phoneA-202");
         drop(store);
         // Opening it again changes nothing more.
         let store = Store::open(&path).unwrap();

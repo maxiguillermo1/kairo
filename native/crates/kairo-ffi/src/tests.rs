@@ -240,3 +240,47 @@ fn a_photo_is_kept_for_its_day_and_can_be_replaced_and_removed() {
     // A photo needs no mood.
     assert_eq!(kairo.count().unwrap(), 0);
 }
+
+#[test]
+fn reminders_are_added_marked_and_deleted_through_the_boundary() {
+    let (dir, kairo) = open();
+    let day = "2026-03-01".to_owned();
+    assert!(kairo.day_reminders(day.clone()).unwrap().is_empty());
+    kairo.add_reminder(day.clone(), "Call the bank".into()).unwrap();
+    let both = kairo
+        .add_reminder(day.clone(), " Water the plants ".into())
+        .unwrap();
+    assert_eq!(
+        both.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+        ["Call the bank", "Water the plants"]
+    );
+    assert_ne!(both[0].id, both[1].id);
+    kairo.set_reminder_done(both[0].id.clone(), true).unwrap();
+    assert!(kairo.delete_reminder(both[1].id.clone()).unwrap());
+    let left = kairo.day_reminders(day.clone()).unwrap();
+    assert_eq!(
+        left.iter()
+            .map(|r| (r.title.as_str(), r.done))
+            .collect::<Vec<_>>(),
+        [("Call the bank", true)]
+    );
+    assert!(matches!(
+        kairo.add_reminder(day.clone(), "  ".into()),
+        Err(KairoError::BadRequest { .. })
+    ));
+    assert!(matches!(
+        kairo.set_reminder_done(both[1].id.clone(), true),
+        Err(KairoError::BadRequest { .. })
+    ));
+    // The phone's id is in every reminder's id, and stays the same when the file is opened again.
+    let prefix = both[0].id.rsplit_once('-').unwrap().0.to_owned();
+    assert_eq!(prefix.len(), 12);
+    drop(kairo);
+    let again = Kairo::open(
+        dir.path().join("kairo.db").to_string_lossy().into_owned(),
+        dir.path().join("day-photos").to_string_lossy().into_owned(),
+    )
+    .unwrap();
+    let more = again.add_reminder(day, "Third".into()).unwrap();
+    assert!(more.last().unwrap().id.starts_with(&prefix));
+}

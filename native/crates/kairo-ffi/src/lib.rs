@@ -7,11 +7,13 @@
 // UniFFI generates the C functions Swift calls. That generated code is this crate's only unsafe code.
 #![allow(unsafe_code)]
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kairo_core::{CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, Store};
+use kairo_core::{CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, Reminder, Store};
 
 uniffi::setup_scaffolding!();
 
@@ -32,6 +34,8 @@ impl From<CoreError> for KairoError {
             CoreError::BadDay(_)
             | CoreError::BadMood(_)
             | CoreError::BadHabit(_)
+            | CoreError::EmptyReminder
+            | CoreError::NoSuchReminder
             | CoreError::NeedsMood(_) => Self::BadRequest { message },
             CoreError::NewerSchema { .. }
             | CoreError::Corrupt(_)
@@ -139,6 +143,26 @@ impl From<HabitDay> for HabitState {
     }
 }
 
+/// One thing to remember on a day.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DayReminder {
+    pub id: String,
+    pub day: String,
+    pub title: String,
+    pub done: bool,
+}
+
+impl From<Reminder> for DayReminder {
+    fn from(reminder: Reminder) -> Self {
+        Self {
+            id: reminder.id,
+            day: reminder.day.key(),
+            title: reminder.title,
+            done: reminder.done,
+        }
+    }
+}
+
 /// One day as the person left it. `day` is `YYYY-MM-DD`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DayEntry {
@@ -198,6 +222,8 @@ pub fn note_max_chars() -> u32 {
 pub struct Kairo {
     store: Mutex<Store>,
     photos: Mutex<PhotoStore>,
+    /// This phone's own id, kept in the file since its first open.
+    device: String,
 }
 
 fn wall_ms() -> i64 {
@@ -226,9 +252,17 @@ impl Kairo {
     /// The file's own folder must exist.
     #[uniffi::constructor]
     pub fn open(path: String, photos_folder: String) -> Result<Arc<Self>, KairoError> {
+        let mut store = Store::open(&PathBuf::from(path))?;
+        // Random bits from the standard library's hasher seed. Only the first open's are kept.
+        let candidate = format!(
+            "{:012x}",
+            RandomState::new().build_hasher().finish() & 0xffff_ffff_ffff
+        );
+        let device = store.device_id(&candidate)?;
         Ok(Arc::new(Self {
-            store: Mutex::new(Store::open(&PathBuf::from(path))?),
+            store: Mutex::new(store),
             photos: Mutex::new(PhotoStore::open(&PathBuf::from(photos_folder))?),
+            device,
         }))
     }
 
@@ -348,6 +382,39 @@ impl Kairo {
         self.store()?
             .set_habit_tracked(habit.into(), tracked, wall_ms())?;
         Ok(())
+    }
+
+    /// The day's reminders in the order they were made.
+    pub fn day_reminders(&self, day: String) -> Result<Vec<DayReminder>, KairoError> {
+        Ok(self
+            .store()?
+            .reminders_for(Day::parse(&day)?)?
+            .into_iter()
+            .map(DayReminder::from)
+            .collect())
+    }
+
+    /// Adds a reminder to the day and returns the day's reminders as they now are.
+    pub fn add_reminder(&self, day: String, title: String) -> Result<Vec<DayReminder>, KairoError> {
+        let day = Day::parse(&day)?;
+        let mut store = self.store()?;
+        store.add_reminder(day, &title, &self.device, wall_ms())?;
+        Ok(store
+            .reminders_for(day)?
+            .into_iter()
+            .map(DayReminder::from)
+            .collect())
+    }
+
+    /// Marks a reminder done or not done.
+    pub fn set_reminder_done(&self, id: String, done: bool) -> Result<(), KairoError> {
+        self.store()?.set_reminder_done(&id, done, wall_ms())?;
+        Ok(())
+    }
+
+    /// Deletes a reminder. True when it was there.
+    pub fn delete_reminder(&self, id: String) -> Result<bool, KairoError> {
+        Ok(self.store()?.delete_reminder(&id, wall_ms())?)
     }
 
     /// How many days have a mood.

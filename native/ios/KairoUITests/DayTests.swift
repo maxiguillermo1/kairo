@@ -71,6 +71,26 @@ final class DayTests: XCTestCase {
         waitUntil("the habit to still be done after a relaunch") { (again.value as? String) == "Done" }
     }
 
+    func testAReminderIsAddedMarkedDoneAndKept() {
+        let store = "uitest-\(UUID().uuidString).db"
+        var app = launch(store: store)
+        let field = app.descendants(matching: .any).matching(identifier: "new-reminder").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "Today never showed its reminders")
+        field.tap()
+        field.typeText("Call the bank\n")
+        let row = app.buttons["Call the bank"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the reminder never showed")
+        XCTAssertEqual(row.value as? String, "Not done")
+        row.tap()
+        waitUntil("the reminder to show as done") { (row.value as? String) == "Done" }
+
+        app.terminate()
+        app = launch(store: store)
+        let again = app.buttons["Call the bank"]
+        XCTAssertTrue(again.waitForExistence(timeout: 30))
+        waitUntil("the reminder to still be done after a relaunch") { (again.value as? String) == "Done" }
+    }
+
     func testANoteWaitsForAMood() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
         let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch

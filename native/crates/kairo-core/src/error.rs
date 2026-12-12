@@ -8,6 +8,10 @@ pub enum CoreError {
     BadMood(String),
     #[error("\"{0}\" is not a habit this build knows")]
     BadHabit(String),
+    #[error("a reminder needs a few words")]
+    EmptyReminder,
+    #[error("that reminder is no longer there")]
+    NoSuchReminder,
     #[error("{0} has no mood yet, and a note needs one")]
     NeedsMood(String),
     #[error("this file was written by a newer Kairo (schema {found}, this build knows {known})")]

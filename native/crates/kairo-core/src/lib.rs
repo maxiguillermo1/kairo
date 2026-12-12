@@ -18,4 +18,4 @@ pub use error::CoreError;
 pub use habit::{Habit, HabitDay};
 pub use mood::Mood;
 pub use photos::PhotoStore;
-pub use store::{Entry, NOTE_MAX_CHARS, Store, normalize_note};
+pub use store::{Entry, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note};
