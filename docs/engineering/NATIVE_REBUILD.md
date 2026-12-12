@@ -28,7 +28,7 @@ Each one ends with its check passing. The order puts what Maxi sees first and wh
 
 | # | What | Check | Status |
 |---|---|---|---|
-| 1 | Days: a mood and a note per day, the year map, the journal. Local only. | Core: 29 tests, one a model-based property with the app closed and opened at any point; 7 planted breaks each fail one. App: two UI tests in a Simulator (a mood and a note survive a relaunch; a note waits for a mood). | Core done and measured on Linux. App written, not yet compiled. |
+| 1 | Days: a mood and a note per day, the year map, the journal. Local only. | Core: 29 tests, one a model-based property with the app closed and opened at any point; 7 planted breaks each fail one. App: two UI tests in a Simulator (a mood and a note survive a relaunch; a note waits for a mood). | Done in CI at `d3bfa3f` (Native run 48929013832): the core's tests pass on Linux, and on a Mac runner the app compiles, both UI tests pass in an iPhone Simulator, and a launch writes its log. Not yet run on a phone, and nobody has looked at it: the Simulator's screenshots are in the run's `native-reports` files. |
 | 2 | The look: Kairo's design on the system's own materials, the app icon, the year map as the first thing seen, the Duo's two layouts tuned on the device. | Maxi on the Duo, plus screenshots from the Simulator run. | Next |
 | 3 | Habits, goals and reminders as day context. | Core tests per rule in `docs/AGENTS.md`; UI tests per feature-map row. | |
 | 4 | A photo on a day (decision 24), in the core's store folder, never synced. | The storage tests of `dayPhotosStorage.test.js`, ported. | |
