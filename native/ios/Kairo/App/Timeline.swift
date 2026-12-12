@@ -102,6 +102,20 @@ final class Timeline: ObservableObject {
         }
     }
 
+    /// Clear All Data: everything the person put in goes, here and in the core, and the screens start over.
+    func clearAll() {
+        Task {
+            if await ask({ try $0.clearAll() }) != nil {
+                entries = [:]
+                habits = [:]
+                reminders = [:]
+                photos = [:]
+                pickedDay = nil
+                await refresh()
+            }
+        }
+    }
+
     func addReminder(_ title: String, on day: String) {
         Task {
             if let list = await ask({ try $0.addReminder(day: day, title: title) }) {

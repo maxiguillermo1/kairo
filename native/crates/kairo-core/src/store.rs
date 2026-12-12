@@ -466,6 +466,16 @@ impl Store {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// Removes every day, habit check-off, habit choice and reminder: what Clear All Data promises.
+    /// The phone's own id and the change clock stay, so what is made next still orders after
+    /// everything made before.
+    pub fn clear_all(&mut self) -> Result<(), CoreError> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch("DELETE FROM mood_entries; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;")?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// This phone's own id, which goes into the ids of things made here. The first call keeps
     /// `candidate`; every later call returns what the first one kept.
     pub fn device_id(&mut self, candidate: &str) -> Result<String, CoreError> {
@@ -990,6 +1000,43 @@ mod tests {
             )
             .unwrap();
         assert_eq!(deleted_at, 3_000);
+    }
+
+    #[test]
+    fn clearing_everything_leaves_no_day_habit_or_reminder_and_keeps_the_clock_and_the_phones_id() {
+        let mut store = Store::open_in_memory().unwrap();
+        let d = day("2026-03-01");
+        let device = store.device_id("phoneA").unwrap();
+        store.set_mood(d, Mood::B, 1_000).unwrap();
+        store.set_note(d, "gone soon", 2_000).unwrap();
+        store.set_habit_checked(d, Habit::Workout, true, 3_000).unwrap();
+        store.set_habit_tracked(Habit::Meditate, false, 4_000).unwrap();
+        let reminder = store.add_reminder(d, "Call the bank", &device, 5_000).unwrap();
+        store.delete_reminder(&reminder.id, 6_000).unwrap();
+        store.add_reminder(d, "Water the plants", &device, 7_000).unwrap();
+
+        store.clear_all().unwrap();
+
+        assert_eq!(store.count().unwrap(), 0);
+        assert!(store.year(2026).unwrap().is_empty());
+        assert!(store.journal(None, 10).unwrap().is_empty());
+        assert!(store.reminders_for(d).unwrap().is_empty());
+        assert!(
+            store
+                .habits_for(d)
+                .unwrap()
+                .iter()
+                .all(|h| h.tracked && !h.checked)
+        );
+        for table in ["mood_entries", "habit_checks", "habit_tracking", "reminders"] {
+            let rows: i64 = store
+                .conn
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(rows, 0, "{table} still holds rows");
+        }
+        assert_eq!(store.device_id("other").unwrap(), "phoneA");
+        assert_eq!(store.set_mood(d, Mood::A, 5).unwrap().created_at_ms, 7_001);
     }
 
     #[test]

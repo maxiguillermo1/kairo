@@ -8,6 +8,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var timeline: Timeline
     @State private var tab = RootView.firstTab
+    @State private var settingsShown = false
 
     enum Tab: Hashable {
         case today, year, journal
@@ -45,6 +46,14 @@ struct RootView: View {
             Text(timeline.problem ?? "")
         }
         .onAppear { LaunchLog.todayDrawn() }
+        .sheet(isPresented: $settingsShown) { SettingsView() }
+    }
+
+    private var settingsButton: some View {
+        Button { settingsShown = true } label: {
+            Image(systemName: "gearshape")
+        }
+        .accessibilityLabel("Settings")
     }
 
     private var problemShown: Binding<Bool> {
@@ -62,6 +71,9 @@ struct RootView: View {
                     .padding()
                 }
                 .navigationTitle("Today")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { settingsButton }
+                }
             }
             .tabItem { Label("Today", systemImage: "sun.max") }
             .tag(Tab.today)
@@ -114,6 +126,7 @@ struct RootView: View {
                         if timeline.pickedDay != nil {
                             Button("Today") { timeline.pickedDay = nil }
                         }
+                        settingsButton
                     }
                     DayEditor(day: timeline.pickedDay ?? timeline.today)
                 }

@@ -31,17 +31,15 @@ struct ReminderList: View {
                 }
                 .buttonStyle(.plain)
                 .sensoryFeedback(.selection, trigger: reminder.done)
-                .contextMenu {
-                    Button("Delete", systemImage: "trash", role: .destructive) {
-                        timeline.deleteReminder(reminder.id, on: day)
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(reminder.title)
                 .accessibilityValue(reminder.done ? "Done" : "Not done")
                 .accessibilityAction(named: "Delete") {
                     timeline.deleteReminder(reminder.id, on: day)
+                }
+                .contextMenu {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        timeline.deleteReminder(reminder.id, on: day)
+                    }
                 }
             }
 

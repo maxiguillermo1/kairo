@@ -78,17 +78,44 @@ final class DayTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 30), "Today never showed its reminders")
         field.tap()
         field.typeText("Call the bank\n")
-        let row = app.buttons["Call the bank"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "the reminder never showed")
+        let rows = app.buttons.matching(identifier: "Call the bank")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "the reminder never showed")
+        // One reminder is one row VoiceOver can reach. Two means it was added twice or is read twice,
+        // and the frames below say which.
+        XCTAssertEqual(
+            rows.count, 1,
+            "one reminder showed as \(rows.count) rows: "
+                + rows.allElementsBoundByIndex.map { "\($0.frame) \($0.value ?? "")" }.joined(separator: " | ")
+        )
+        let row = rows.firstMatch
         XCTAssertEqual(row.value as? String, "Not done")
         row.tap()
         waitUntil("the reminder to show as done") { (row.value as? String) == "Done" }
 
         app.terminate()
         app = launch(store: store)
-        let again = app.buttons["Call the bank"]
-        XCTAssertTrue(again.waitForExistence(timeout: 30))
+        let kept = app.buttons.matching(identifier: "Call the bank")
+        XCTAssertTrue(kept.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertEqual(kept.count, 1, "one reminder came back as \(kept.count) rows")
+        let again = kept.firstMatch
         waitUntil("the reminder to still be done after a relaunch") { (again.value as? String) == "Done" }
+    }
+
+    func testClearAllDataRemovesTheDayAfterAsking() {
+        let app = launch(store: "uitest-\(UUID().uuidString).db")
+        let good = app.buttons["Mood B, Good"]
+        XCTAssertTrue(good.waitForExistence(timeout: 30))
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        app.buttons["Settings"].tap()
+        let clear = app.buttons["Clear All Data"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 10))
+        clear.tap()
+        let confirm = app.buttons["Clear Everything"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Clear All Data did not ask first")
+        confirm.tap()
+        waitUntil("the day to be empty again") { good.exists && !good.isSelected }
     }
 
     func testANoteWaitsForAMood() {

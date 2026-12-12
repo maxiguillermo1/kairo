@@ -284,3 +284,26 @@ fn reminders_are_added_marked_and_deleted_through_the_boundary() {
     let more = again.add_reminder(day, "Third".into()).unwrap();
     assert!(more.last().unwrap().id.starts_with(&prefix));
 }
+
+#[test]
+fn clear_all_removes_days_reminders_habits_and_photos() {
+    let (dir, kairo) = open();
+    let picked = dir.path().join("picked.jpg");
+    std::fs::write(&picked, b"JPEG").unwrap();
+    let day = "2026-03-01".to_owned();
+    kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
+    kairo.add_reminder(day.clone(), "Call the bank".into()).unwrap();
+    kairo
+        .set_habit_checked(day.clone(), HabitKind::Workout, true)
+        .unwrap();
+    let kept = kairo
+        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
+        .unwrap();
+    kairo.clear_all().unwrap();
+    assert_eq!(kairo.count().unwrap(), 0);
+    assert!(kairo.day_reminders(day.clone()).unwrap().is_empty());
+    assert!(kairo.day_habits(day.clone()).unwrap().iter().all(|h| !h.checked));
+    assert_eq!(kairo.day_photo(day).unwrap(), None);
+    assert!(!std::path::Path::new(&kept).exists());
+    assert!(kairo.photo_days().unwrap().is_empty());
+}

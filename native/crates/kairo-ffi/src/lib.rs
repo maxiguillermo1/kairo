@@ -417,6 +417,13 @@ impl Kairo {
         Ok(self.store()?.delete_reminder(&id, wall_ms())?)
     }
 
+    /// Removes everything the person has put in: days, habits, reminders and day photos.
+    pub fn clear_all(&self) -> Result<(), KairoError> {
+        self.photos()?.clear()?;
+        self.store()?.clear_all()?;
+        Ok(())
+    }
+
     /// How many days have a mood.
     pub fn count(&self) -> Result<u64, KairoError> {
         Ok(self.store()?.count()?)
