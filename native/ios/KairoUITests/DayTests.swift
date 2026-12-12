@@ -43,8 +43,11 @@ final class DayTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the journal never showed the note")
 
         app.tabBars.buttons["Year"].tap()
-        let thisMonth = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", ", 1 of ")).firstMatch
+        // The month's heading counts the day, and the day's own cell holds its mood.
+        let thisMonth = app.descendants(matching: .any).matching(NSPredicate(format: "value BEGINSWITH %@", "1 of ")).firstMatch
         XCTAssertTrue(thisMonth.waitForExistence(timeout: 10), "the year map never showed a month with one day")
+        let cell = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "mood B, Good, today")).firstMatch
+        XCTAssertTrue(cell.exists, "the year map did not color today")
 
         app.terminate()
         app = launch(store: store)
