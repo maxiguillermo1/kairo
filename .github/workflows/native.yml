@@ -33,6 +33,8 @@ jobs:
         run: cargo test --workspace
       - name: The privacy manifest check catches planted manifests
         run: python3 scripts/check_privacy_manifest.py --self-test
+      - name: The mood colors can be told apart, and the check catches planted palettes
+        run: python3 scripts/check_palette.py --self-test && python3 scripts/check_palette.py
       - name: The phone update script, with stand-ins for Xcode and the phone
         run: bash scripts/phone-selftest.sh
       - name: The Swift API still generates
@@ -50,8 +52,17 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Build the core and the app, and run the UI tests in a Simulator
         run: bash native/scripts/build.sh
+      # Runs when a UI test failed too: the pictures are how a look is reviewed, and they need only the build.
       - name: Screenshots into the log
+        if: ${{ !cancelled() }}
         run: bash native/scripts/screenshots.sh
+      # Two UI tests each failed once on 2026-12-12 for a cause not yet found. This says how often,
+      # and whether drawing the press has a part in it. A measurement: it does not fail the job.
+      - name: How often the two unsteady UI tests pass
+        if: ${{ !cancelled() }}
+        run: |
+          bash native/scripts/ui-soak.sh 6 testAReminderIsGivenATimeOfDayAndKeepsIt testClearAllDataRemovesTheDayAfterAsking
+          KAIRO_FLAGS="-KairoPlainPress YES" bash native/scripts/ui-soak.sh 6 testAReminderIsGivenATimeOfDayAndKeepsIt testClearAllDataRemovesTheDayAfterAsking
       - name: Why it failed
         if: failure()
         run: |

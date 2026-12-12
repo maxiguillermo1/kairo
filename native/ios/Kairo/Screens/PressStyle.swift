@@ -6,11 +6,22 @@ import UIKit
 struct PressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
 
+    /// A Debug build launched with `-KairoPlainPress YES` draws no press at all. `ui-soak.sh` runs
+    /// the UI tests both ways to learn whether this style gets in the way of holding a row.
+    private static let plain: Bool = {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "KairoPlainPress")
+        #else
+        return false
+        #endif
+    }()
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .scaleEffect(configuration.isPressed && !lessMotion ? 0.96 : 1)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+        let pressed = configuration.isPressed && !PressStyle.plain
+        return configuration.label
+            .opacity(pressed ? 0.7 : 1)
+            .scaleEffect(pressed && !lessMotion ? 0.96 : 1)
+            .animation(PressStyle.plain ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
 
