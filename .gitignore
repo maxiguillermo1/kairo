@@ -65,6 +65,8 @@ coverage/
 
 # Native Kairo (native/): the Swift sources live in native/ios, which the Expo rule above would hide.
 !/native/ios/
+# The one-command phone update, where Media Vault keeps its own: scripts/ios/phone.sh.
+!/scripts/ios/
 /native/target/
 /native/build/
 /native/ios/Generated/

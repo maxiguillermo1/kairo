@@ -26,6 +26,8 @@ The layout follows the width it is given: three tabs when narrow, the year besid
 
 `npm run phone:native` ran on Maxi's Mac on 2026-12-12 and worked the first time: revision `42afcef`, signed with his team, installed on the iPhone Duo (iPhone19,4) beside the React Native Kairo, and opened. The first screen drew 109 ms after iOS started the app (measured on the phone by `LaunchLog`, one launch, a Release build, an empty store). That is one launch, not gate 3's median of five, and it is not the same measure as the React Native app's 580 ms, which ran from the Mac's launch request. How it looks and feels folded and open is still Maxi's to say.
 
+Updating the phone is one command from any folder, the same place and shape as Media Vault's: `bash ~/Developer/kairo/scripts/ios/phone.sh`. It gets the newest `main` itself (fast-forward only, and never over uncommitted changes or from another branch), builds the core without printing the compilers' lines, builds and signs, installs, opens, and prints the launch time. `native/scripts/phone-selftest.sh` runs it on any machine with stand-ins for Xcode, cargo and the phone through six states of the Mac, 12 checks, and three planted breaks each fail it. It has not yet run on the Mac in this form.
+
 ## Increments
 
 Each one ends with its check passing. The order puts what Maxi sees first and what is hardest to verify, sync, last, when the core's habits are set.

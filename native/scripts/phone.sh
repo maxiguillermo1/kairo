@@ -1,12 +1,15 @@
 #!/bin/bash
-# Puts native Kairo on the iPhone that Xcode can see (plugged in, or paired over Wi-Fi) and opens it.
-# The method is Media Vault's scripts/ios/phone.sh, which ran on the iPhone Duo on 2026-12-11.
+# Updates Kairo on the iPhone that Xcode can see (plugged in, or paired over Wi-Fi), and opens it.
+# One command, from any folder, the way Media Vault's scripts/ios/phone.sh works:
 #
-#   bash native/scripts/phone.sh        (or: npm run phone:native)
+#   bash ~/Developer/kairo/scripts/ios/phone.sh
 #
-# It builds the Rust core and the Xcode project first, waits up to 10 minutes for a phone, builds a
-# signed Release app, installs it beside the React Native Kairo (it has its own app id, and its own
-# data), opens it, and prints how long the first screen took.
+# It gets the newest Kairo from GitHub, builds the Rust core and the Xcode project, waits up to
+# 10 minutes for a phone, builds a signed Release app, installs it beside the React Native Kairo
+# (it has its own app id and its own data, which an update keeps), opens it, and prints how long
+# the first screen took.
+#
+#   --no-pull   build what is on this Mac, without asking GitHub for anything newer
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -18,7 +21,33 @@ LOG=build/ios/xcodebuild-phone.log
 say() { printf '\n== %s\n' "$1"; }
 stop() { printf '\nSTOPPED: %s\n' "$1"; exit 1; }
 
-bash scripts/build.sh --project-only
+mkdir -p build/ios
+WAS=$(git rev-parse --short HEAD)
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [ "${1:-}" = "--updated" ]; then
+  : # This is the new copy of the script, started by the old one just after it updated.
+elif [ "${1:-}" = "--no-pull" ]; then
+  say "Getting the newest Kairo"
+  echo "Building what is on this Mac ($WAS)."
+elif [ "$BRANCH" != "main" ]; then
+  say "Getting the newest Kairo"
+  echo "This Mac is on the branch $BRANCH, not main. Building what is here ($WAS)."
+elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  say "Getting the newest Kairo"
+  echo "This Mac has changes that are not committed. Building what is here ($WAS), without getting anything newer."
+elif say "Getting the newest Kairo" && git pull --ff-only --quiet origin main > build/ios/git-pull.log 2>&1; then
+  NOW=$(git rev-parse --short HEAD)
+  if [ "$NOW" = "$WAS" ]; then
+    echo "Already the newest ($NOW)."
+  else
+    echo "Updated $WAS to $NOW: $(git log -1 --format=%s)"
+    # The update may have changed this script. Start again from the new copy.
+    exec bash "$0" --updated
+  fi
+else
+  echo "GitHub could not be reached, or this Mac's copy has gone its own way (native/build/ios/git-pull.log)."
+  echo "Building what is here ($WAS)."
+fi
 
 # A real phone's line reads "{ platform:iOS, arch:arm64e, id:<id>, name:<name> }". The "Any iOS
 # Device" line has a placeholder id and is left out, as are Simulators and the Mac.
@@ -27,6 +56,9 @@ phone_id() {
     | grep "platform:iOS," | grep -v "placeholder" \
     | sed -n 's/.*id:\([^,}]*\),.*/\1/p' | tr -d ' ' | head -1
 }
+
+say "Building Kairo's core (a minute or two after an update)"
+KAIRO_QUIET=1 bash scripts/build.sh --project-only
 
 say "Looking for the iPhone"
 ID=""
@@ -39,8 +71,7 @@ done
 [ -n "$ID" ] || stop "Xcode sees no iPhone after 10 minutes."
 echo "Found iPhone $ID"
 
-say "Building and signing for the iPhone"
-mkdir -p build/ios
+say "Building and signing for the iPhone (a few minutes the first time)"
 xcodebuild -project "$PROJECT" -scheme Kairo -configuration Release \
   -destination "id=$ID" -derivedDataPath build/ios \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
@@ -56,19 +87,19 @@ APP="build/ios/Build/Products/Release-iphoneos/Kairo.app"
 [ -d "$APP" ] || stop "the build made no app at native/$APP"
 
 # Gate 4 on the build that ships: the manifest inside the Release app covers what its binary calls.
-# A gap is reported and kept for the record. It does not stop a build going onto your own phone.
+# The result is kept for the record and shown only if it needs work. It does not stop a build
+# going onto your own phone.
 OUT="build/reports/phone"
 mkdir -p "$OUT"
 STAMP=$(date +%Y%m%d-%H%M%S)
-say "The privacy manifest in the Release app"
-python3 scripts/check_privacy_manifest.py "$APP" 2>&1 | tee "$OUT/privacy-$STAMP.txt" \
-  || echo "NOTE: the privacy manifest needs work before an App Store upload. Kept in native/$OUT/privacy-$STAMP.txt"
+python3 scripts/check_privacy_manifest.py "$APP" > "$OUT/privacy-$STAMP.txt" 2>&1 \
+  || echo "NOTE: the privacy manifest needs work before an App Store upload. See native/$OUT/privacy-$STAMP.txt"
 
 say "Installing on the iPhone"
 xcrun devicectl device install app --device "$ID" "$APP" \
   || stop "install failed. Unlock the phone, check Developer Mode is on, and run this again."
 
-say "Opening Kairo Native"
+say "Opening Kairo on the iPhone"
 xcrun devicectl device process launch --terminate-existing --device "$ID" "$APP_ID" \
   || stop "installed, but it did not open. Unlock the phone and tap Kairo Native."
 
@@ -82,10 +113,10 @@ for _ in $(seq 10); do
     break
   fi
 done
-printf '\nDONE: Kairo Native is on the iPhone and open.\n'
+printf '\nDONE: Kairo is on the iPhone and open, at %s. Your days are kept across updates.\n' "$(git rev-parse --short HEAD)"
 if [ -s "$PHONE_LOG" ]; then
   MS=$(tail -1 "$PHONE_LOG" | sed -n 's/.*"sinceProcessStartMs":\([0-9]*\).*/\1/p')
-  echo "First screen ${MS:-?} ms after iOS started the app (measured on the phone). Log: native/$PHONE_LOG"
+  echo "First screen ${MS:-?} ms after iOS started the app (measured on the phone)."
 else
   echo "No launch time came back. Unlock the phone; the next run copies it."
 fi

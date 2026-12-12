@@ -33,6 +33,8 @@ jobs:
         run: cargo test --workspace
       - name: The privacy manifest check catches planted manifests
         run: python3 scripts/check_privacy_manifest.py --self-test
+      - name: The phone update script, with stand-ins for Xcode and the phone
+        run: bash scripts/phone-selftest.sh
       - name: The Swift API still generates
         run: |
           cargo build -p kairo-ffi

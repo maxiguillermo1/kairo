@@ -17,45 +17,70 @@ export IPHONEOS_DEPLOYMENT_TARGET=17.0
 step() { printf '\n== %s\n' "$1"; }
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf '\nFAILED: %s\n' "$1"; exit 1; }
+# phone.sh sets KAIRO_QUIET: one line for the whole core build, as Media Vault's phone script reads.
+# The compilers' own output goes to a log, and its last lines are shown only if a step fails.
+QUIET="${KAIRO_QUIET:-}"
+if [ -n "$QUIET" ]; then
+  step() { :; }
+  pass() { :; }
+fi
 
 [ "$(uname)" = "Darwin" ] || fail "this needs a Mac with Xcode"
 command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://rustup.rs, then run this again."
 REVISION=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
 OUT="build/reports/$REVISION"
 mkdir -p "$OUT"
+CORE_LOG="$OUT/core-build.log"
+: > "$CORE_LOG"
+# run <what failed> <command...>: the command, with its output kept out of the way when quiet.
+run() {
+  local what="$1"
+  shift
+  if [ -n "$QUIET" ]; then
+    "$@" >> "$CORE_LOG" 2>&1 || { tail -30 "$CORE_LOG"; fail "$what. Full log: native/$CORE_LOG"; }
+  else
+    "$@" || fail "$what"
+  fi
+}
 
 step "Tools"
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null 2>&1 \
+  || fail "rustup could not add the iPhone targets"
 command -v xcodegen >/dev/null || brew install xcodegen
 # Which Xcode and SDK built this, for the record: the iPhone Duo's behaviors need the iOS 27.1 SDK.
-echo "$(xcodebuild -version | tr '\n' ' '), iOS SDK $(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo unknown)"
+echo "$(xcodebuild -version | tr '\n' ' '), iOS SDK $(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo unknown)" >> "$CORE_LOG"
+[ -n "$QUIET" ] || tail -1 "$CORE_LOG"
 pass "Rust targets for iPhone and Simulator, xcodegen $(xcodegen --version 2>/dev/null | head -1)"
 
-step "The core's own tests"
-TESTS=$(cargo test --workspace --quiet 2>&1) || { printf '%s\n' "$TESTS" | tail -40; fail "cargo test"; }
-# The last lines cargo prints are the documentation tests, which are none, so the totals are added
-# up here. A run that ran nothing is not a pass.
-RAN=$(printf '%s\n' "$TESTS" | awk '/^test result: ok/ { n += $4 } END { print n + 0 }')
-[ "$RAN" -gt 0 ] || fail "cargo test ran no tests"
-pass "cargo test, $RAN tests"
+# A phone update skips the core's tests: CI runs them on every revision, and an update should be quick.
+if [ -z "$QUIET" ]; then
+  step "The core's own tests"
+  TESTS=$(cargo test --workspace --quiet 2>&1) || { printf '%s\n' "$TESTS" | tail -40; fail "cargo test"; }
+  # The last lines cargo prints are the documentation tests, which are none, so the totals are added
+  # up here. A run that ran nothing is not a pass.
+  RAN=$(printf '%s\n' "$TESTS" | awk '/^test result: ok/ { n += $4 } END { print n + 0 }')
+  [ "$RAN" -gt 0 ] || fail "cargo test ran no tests"
+  pass "cargo test, $RAN tests"
+fi
 
 step "Rust core for iPhone and Simulator"
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
-  cargo rustc --release -p kairo-ffi --lib --target "$target" --crate-type staticlib
+  run "the Rust core did not build for $target" \
+    cargo rustc --release -p kairo-ffi --lib --target "$target" --crate-type staticlib
 done
 pass "kairo-ffi for aarch64-apple-ios and aarch64-apple-ios-sim"
 
 step "Swift bindings"
 rm -rf ios/Generated
-cargo build --release -p kairo-ffi
-cargo run --release -q -p uniffi-bindgen -- generate \
+run "the Rust core did not build for this Mac" cargo build --release -p kairo-ffi
+run "the Swift bindings were not generated" cargo run --release -q -p uniffi-bindgen -- generate \
   --library target/release/libkairo_ffi.dylib --language swift --out-dir ios/Generated
 pass "Swift bindings, $(wc -l < ios/Generated/kairo_ffi.swift | tr -d ' ') lines"
 
 step "XCFramework"
 rm -rf ios/Frameworks/KairoFFI.xcframework
 mkdir -p ios/Frameworks
-xcodebuild -create-xcframework \
+run "the XCFramework was not made" xcodebuild -create-xcframework \
   -library target/aarch64-apple-ios/release/libkairo_ffi.a \
   -library target/aarch64-apple-ios-sim/release/libkairo_ffi.a \
   -output ios/Frameworks/KairoFFI.xcframework
@@ -73,6 +98,7 @@ step "Xcode project"
 pass "ios/Kairo.xcodeproj generated from ios/project.yml"
 
 if [ "${1:-}" = "--project-only" ]; then
+  [ -z "$QUIET" ] || echo "Core and Xcode project ready ($REVISION)."
   exit 0
 fi
 

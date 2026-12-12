@@ -68,7 +68,8 @@ Decision 25: Kairo is being rebuilt as a native iPhone app, Swift screens over a
 |---|---|
 | The core's tests, lint and format (any machine) | `cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check` |
 | Build the core for iPhone, generate the Swift API and the Xcode project, build the app and run its UI tests in a Simulator (Mac only; CI runs it in `.github/workflows/native.yml`) | `bash native/scripts/build.sh` |
-| Put native Kairo on the iPhone and open it (Mac only) | `npm run phone:native` |
+| Update native Kairo on the iPhone and open it, in one command from any folder, as Media Vault's `scripts/ios/phone.sh` does: gets the newest `main`, builds, installs, opens, prints the launch time (Mac only; `--no-pull` builds what is there) | `bash ~/Developer/kairo/scripts/ios/phone.sh` |
+| That script proven on any machine with stand-ins for Xcode, cargo and the phone, through each state the Mac can be in (CI runs it) | `bash native/scripts/phone-selftest.sh` |
 | The privacy manifest check's own rules against planted manifests (gate 4; any machine). `build.sh` runs the check itself on the built app | `python3 native/scripts/check_privacy_manifest.py --self-test` |
 
 The core decides, Swift draws: no day math, grade rules or storage in Swift. The core reads no clock and no network; `kairo-ffi` passes the time in. A fix lands as a failing test first, and a new check is proven by a planted break, as everywhere else here.
