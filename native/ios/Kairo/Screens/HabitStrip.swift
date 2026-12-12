@@ -1,20 +1,5 @@
 import SwiftUI
 
-extension HabitKind {
-    /// The system symbol drawn for the habit.
-    var symbol: String {
-        switch self {
-        case .workout: return "dumbbell"
-        case .readBook: return "book"
-        case .meditate: return "leaf"
-        case .drinkWater: return "drop"
-        case .journaling: return "square.and.pencil"
-        case .earlyWake: return "sunrise"
-        case .noJunkFood: return "carrot"
-        }
-    }
-}
-
 /// The day's habits: a tap checks one off or clears it. Context for the day's color, not a score.
 struct HabitStrip: View {
     @EnvironmentObject private var timeline: Timeline
@@ -25,38 +10,37 @@ struct HabitStrip: View {
 
     /// Two or more across, or one to a line when the names are set very large.
     private var columns: [GridItem] {
-        textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 136), spacing: 8)]
+        textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 150), spacing: 12)]
     }
 
     var body: some View {
         let shown = (timeline.habits[day] ?? []).filter { $0.tracked }
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Habits")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
+                SectionLabel("Habits")
                 Spacer()
                 Button("Choose") { choosing = true }
-                    .font(.subheadline)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
                     .accessibilityLabel("Choose which habits show")
             }
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 0) {
                 ForEach(shown, id: \.habit) { state in
                     Button {
                         taps += 1
                         timeline.setHabit(state.habit, checked: !state.checked, on: day)
                     } label: {
-                        // Done is a filled chip and a checkmark: told by shape as well as by tone.
-                        Label(state.label, systemImage: state.checked ? "checkmark" : state.habit.symbol)
-                            .font(.subheadline.weight(state.checked ? .semibold : .regular))
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .padding(.horizontal, 12)
-                            .foregroundStyle(state.checked ? Color(.systemBackground) : Color.primary)
-                            .background(state.checked ? Color.primary : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        // A habit is its name and the same ring a reminder has. No picture, no box.
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            DoneMark(done: state.checked)
+                            Text(state.label)
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel(state.label)
@@ -83,14 +67,25 @@ private struct HabitChooser: View {
 
     var body: some View {
         NavigationStack {
+            // A list to pick from, with the same ring as everywhere else: filled means it shows.
             List(timeline.habits[day] ?? [], id: \.habit) { state in
-                Toggle(isOn: Binding(
-                    get: { state.tracked },
-                    set: { timeline.setHabit(state.habit, tracked: $0) }
-                )) {
-                    Label(state.label, systemImage: state.habit.symbol)
+                Button {
+                    timeline.setHabit(state.habit, tracked: !state.tracked)
+                } label: {
+                    HStack(spacing: 12) {
+                        DoneMark(done: state.tracked)
+                        Text(state.label)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .accessibilityLabel(state.label)
+                .accessibilityValue(state.tracked ? "Shown" : "Hidden")
+                .accessibilityAddTraits(state.tracked ? [.isSelected] : [])
             }
+            .listStyle(.plain)
             .navigationTitle("Habits")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

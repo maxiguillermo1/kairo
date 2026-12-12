@@ -76,21 +76,21 @@ struct RootView: View {
                     ToolbarItem(placement: .topBarTrailing) { settingsButton }
                 }
             }
-            .tabItem { Label("Today", systemImage: "sun.max") }
+            .tabItem { TabLabel("Today", symbol: "sun.max") }
             .tag(Tab.today)
 
             NavigationStack {
                 YearView()
                     .navigationTitle(String(timeline.shownYear))
             }
-            .tabItem { Label("Year", systemImage: "square.grid.3x3") }
+            .tabItem { TabLabel("Year", symbol: "square.grid.3x3") }
             .tag(Tab.year)
 
             NavigationStack {
                 JournalView()
                     .navigationTitle("Journal")
             }
-            .tabItem { Label("Journal", systemImage: "book") }
+            .tabItem { TabLabel("Journal", symbol: "book") }
             .tag(Tab.journal)
         }
         .sheet(item: pickedDaySheet) { picked in
@@ -177,6 +177,23 @@ struct RootView: View {
             get: { timeline.pickedDay.map(PickedDay.init(key:)) },
             set: { timeline.pickedDay = $0?.key }
         )
+    }
+}
+
+/// A tab's name and its symbol in outline. The system would fill the symbol, and three solid
+/// shapes in a row are the heaviest thing on the screen.
+private struct TabLabel: View {
+    let name: String
+    let symbol: String
+
+    init(_ name: String, symbol: String) {
+        self.name = name
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        Label(name, systemImage: symbol)
+            .environment(\.symbolVariants, .none)
     }
 }
 

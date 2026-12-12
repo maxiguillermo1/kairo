@@ -12,20 +12,15 @@ struct ReminderList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Reminders")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
+            SectionLabel("Reminders")
 
             ForEach(timeline.reminders[day] ?? [], id: \.id) { reminder in
                 Button {
                     doneTaps += 1
                     timeline.setReminder(reminder.id, done: !reminder.done, on: day)
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: reminder.done ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(reminder.done ? Color.primary : Color.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        DoneMark(done: reminder.done)
                         // At very large text the time goes under the words, so both can be read.
                         if textSize.isAccessibilitySize {
                             VStack(alignment: .leading, spacing: 2) {
@@ -57,25 +52,16 @@ struct ReminderList: View {
                 }
             }
 
-            TextField("Reminder", text: $draft, prompt: Text("Add a reminder").foregroundStyle(.secondary))
-                .textFieldStyle(.plain)
-                .submitLabel(.done)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityLabel("Add a reminder")
-                .accessibilityIdentifier("new-reminder")
-                .onSubmit {
-                    let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !title.isEmpty else {
-                        draft = ""
-                        return
-                    }
-                    // The words stay in the field until the core has kept them.
-                    Task {
-                        if await timeline.addReminder(title, on: day) { draft = "" }
-                    }
-                }
+            HStack(spacing: 12) {
+                AddMark()
+                TextField("Reminder", text: $draft, prompt: Text("Add a reminder").foregroundStyle(.secondary))
+                    .textFieldStyle(.plain)
+                    .submitLabel(.done)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Add a reminder")
+                    .accessibilityIdentifier("new-reminder")
+                    .onSubmit { add() }
+            }
         }
         // One tick for a tap, none when a day's reminders only arrive from storage.
         .sensoryFeedback(.selection, trigger: doneTaps)
@@ -84,6 +70,18 @@ struct ReminderList: View {
                 timeline.setReminder(reminder.id, time: minutes, on: day)
             }
             .showsProblems()
+        }
+    }
+
+    private func add() {
+        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else {
+            draft = ""
+            return
+        }
+        // The words stay in the field until the core has kept them.
+        Task {
+            if await timeline.addReminder(title, on: day) { draft = "" }
         }
     }
 

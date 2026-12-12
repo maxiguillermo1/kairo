@@ -27,24 +27,59 @@ extension MoodGrade {
         }
     }
 
-    /// The year map's color for the grade. The same six colors as Kairo has always used.
-    var color: Color {
+    /// Each grade's color and the color of a letter set on it, as sRGB hex.
+    ///
+    /// The six run in order, deep teal for the best day through sand to rust for the worst, so the
+    /// year reads as a scale and not as six unrelated colors. `native/scripts/check_palette.py`
+    /// reads these lines and fails when two grades, or a grade and an empty day, are too close to
+    /// tell apart with typical, red-blind, green-blind or blue-blind vision, or a letter is under
+    /// 4.5 to 1 on its color.
+    private var paint: (color: UInt32, ink: UInt32) {
         switch self {
-        case .aPlus: return Color(red: 0x1B / 255, green: 0x78 / 255, blue: 0x38 / 255)
-        case .a: return Color(red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255)
-        case .b: return Color(red: 0x4A / 255, green: 0x90 / 255, blue: 0xE2 / 255)
-        case .c: return Color(red: 0xFF / 255, green: 0xD6 / 255, blue: 0x0A / 255)
-        case .d: return Color(red: 0xFF / 255, green: 0x9F / 255, blue: 0x0A / 255)
-        case .f: return Color(red: 0xFF / 255, green: 0x45 / 255, blue: 0x3A / 255)
+        case .aPlus: return (0x0A625E, 0xFFFFFF)
+        case .a: return (0x499D8E, 0x000000)
+        case .b: return (0x9DC9B5, 0x000000)
+        case .c: return (0xE7D39C, 0x000000)
+        case .d: return (0xE0995C, 0x000000)
+        case .f: return (0xB8492E, 0xFFFFFF)
         }
     }
 
-    /// Text on top of `color`. White reads on the dark green alone (5.5 to 1). On the other five
-    /// black is the one that clears 4.5 to 1: white on B is 3.3 and on F 3.4.
-    var inkOnColor: Color {
+    /// The year map's color for the grade.
+    var color: Color { Color(hex: paint.color) }
+
+    /// A letter on top of `color`.
+    var inkOnColor: Color { Color(hex: paint.ink) }
+
+    /// What VoiceOver calls the color.
+    var colorName: String {
         switch self {
-        case .aPlus: return .white
-        default: return .black
+        case .aPlus: return "deep teal"
+        case .a: return "teal"
+        case .b: return "pale green"
+        case .c: return "sand"
+        case .d: return "amber"
+        case .f: return "rust"
         }
+    }
+}
+
+enum DayPaint {
+    /// How strongly the text color is laid over the background for a day with no mood, and for a
+    /// day still to come. `check_palette.py` reads both.
+    static let emptyDayOpacity = 0.07
+    static let dayToComeOpacity = 0.035
+    /// How strongly a grade's color shows on the day's row of six once another grade is picked.
+    /// Its letter is then in the text color, and the check reads this too.
+    static let fadedGradeOpacity = 0.28
+}
+
+private extension Color {
+    init(hex: UInt32) {
+        self.init(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
     }
 }

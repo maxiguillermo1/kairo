@@ -22,7 +22,7 @@ struct DayEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text(DayKey.title(for: day))
                     .font(.title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
@@ -33,18 +33,21 @@ struct DayEditor: View {
                             confirmingRemoval = true
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.title3)
-                            .frame(minWidth: 44, minHeight: 44)
+                        Image(systemName: "ellipsis")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("More for this day")
                 }
             }
+            // As tall with the menu as without, so picking a mood does not push the page down.
+            .frame(minHeight: 44)
 
             LazyVGrid(columns: gradeColumns, spacing: 10) {
                 ForEach(MoodGrade.all, id: \.self) { grade in
-                    GradeButton(grade: grade, chosen: entry?.mood == grade) {
+                    GradeButton(grade: grade, chosen: entry?.mood == grade, dimmed: entry != nil && entry?.mood != grade) {
                         gradeTaps += 1
                         timeline.setMood(grade, on: day)
                     }
@@ -65,11 +68,13 @@ struct DayEditor: View {
                 prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a short note").foregroundStyle(.secondary),
                 axis: .vertical
             )
-            .lineLimit(3...8)
+            .lineLimit(1...8)
             .textFieldStyle(.plain)
             .submitLabel(.done)
-            .padding(14)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            // No box: the note is words on the page. The whole line is the place to tap.
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { noteFocused = true }
             .focused($noteFocused)
             .disabled(entry == nil)
             .accessibilityLabel("Note")
@@ -100,10 +105,11 @@ struct DayEditor: View {
                 if !Task.isCancelled { saveNote() }
             }
 
+            Divider()
             ReminderList(day: day)
-
+            Divider()
             HabitStrip(day: day)
-
+            Divider()
             DayPhoto(day: day)
         }
         .task(id: day) {
@@ -149,23 +155,33 @@ struct DayEditor: View {
 private struct GradeButton: View {
     let grade: MoodGrade
     let chosen: Bool
+    /// Another grade is the day's: this one steps back.
+    let dimmed: Bool
     let action: () -> Void
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+    }
 
     var body: some View {
         Button(action: action) {
             Text(grade.letter)
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundStyle(chosen ? grade.inkOnColor : Color.primary)
-                .background(chosen ? grade.color : grade.color.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                // The chosen grade is ringed as the chosen day is on the year map, so it is told
-                // apart by more than how strong its color is.
+                // A day with no mood shows all six at full strength, as the year map would paint
+                // them. Once one is picked the other five fade and keep the text color.
+                .foregroundStyle(dimmed ? Color.primary : grade.inkOnColor)
+                .background(grade.color.opacity(dimmed ? DayPaint.fadedGradeOpacity : 1), in: shape)
+                // The chosen grade is also ringed, a little way out, so it is told apart by more
+                // than how strong its color is.
+                .padding(4)
                 .overlay {
                     if chosen {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.primary, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.primary, lineWidth: 1.5)
                     }
                 }
+                .padding(-4)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Mood \(grade.letter), \(grade.meaning)")

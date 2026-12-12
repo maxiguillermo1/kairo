@@ -114,7 +114,7 @@ struct MonthMap: View {
                         } else {
                             // A day still to come is fainter than a day that went by without a mood,
                             // so the year visibly ends at today.
-                            context.fill(path, with: .color(.primary.opacity(key > today ? 0.035 : 0.07)))
+                            context.fill(path, with: .color(.primary.opacity(key > today ? DayPaint.dayToComeOpacity : DayPaint.emptyDayOpacity)))
                         }
                         if key == picked {
                             context.stroke(path, with: .color(.primary), lineWidth: 2)
@@ -199,7 +199,7 @@ private struct Legend: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Colors: A plus dark green, A green, B blue, C yellow, D orange, F red")
+        .accessibilityLabel("Colors: " + MoodGrade.all.map { "\($0.letter == "A+" ? "A plus" : $0.letter) \($0.colorName)" }.joined(separator: ", "))
     }
 
     private func keys(_ grades: [MoodGrade]) -> some View {

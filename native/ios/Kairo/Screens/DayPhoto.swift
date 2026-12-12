@@ -15,10 +15,7 @@ struct DayPhoto: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Photo")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
+            SectionLabel("Photo")
 
             if let image {
                 Image(uiImage: image)
@@ -45,11 +42,13 @@ struct DayPhoto: View {
                 .font(.subheadline)
             } else {
                 PhotosPicker(selection: $picked, matching: .images) {
-                    Label(saving ? "Saving…" : "Add a photo", systemImage: "photo")
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    HStack(spacing: 12) {
+                        AddMark()
+                        Text(saving ? "Saving…" : "Add a photo")
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .disabled(saving)
             }

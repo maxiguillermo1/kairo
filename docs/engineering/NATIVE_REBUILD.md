@@ -75,6 +75,18 @@ An adversarial review of the core found 11 bugs, each with a failing test (`test
 
 19 planted breaks of these fixes each fail a test (measured, `cargo test -p kairo-core` per plant). `tests/held_claims.rs` holds the 11 claims the review could not break, and `tests/order_after_local_changes.rs` is the two-file order property run after local changes.
 
+## How it looks
+
+Maxi's call on 2026-12-12: the layout stays, the colors, icons and surfaces were ugly and not minimal. The rules since:
+
+- **Color means mood and nothing else.** The accent is the text color. Buttons, rings and marks are the text color at two strengths.
+- **The six grades are one scale**, deep teal for the best day through sand to rust for the worst (`MoodStyle.swift`), since a grade is an order and not a category. `native/scripts/check_palette.py` reads the colors from that file and fails when two grades, or a grade and an empty day, are under 10 apart (CIEDE2000) with typical vision or as simulated for red-blind, green-blind and blue-blind vision, or a letter on a color is under 4.5 to 1. Closest pair now: 15.8 typical, 12.5 red-blind, 11.5 green-blind, 16.2 blue-blind (measured). The first palette's dark green and red were 1.6 apart for red-blind vision, and it is one of the check's six planted palettes. The simulation is a model, not a person. The sand is 1.5 to 1 against a white page, as the first yellow was 1.4, so letters (Differentiate Without Color) and VoiceOver remain the ways that do not rest on color.
+- **No boxes.** A section is a small label, its rows and a hairline. The note is words on the page.
+- **One mark.** Done is a ring that fills, for reminders, habits and the habit chooser. Rows that add something start with a plus. Habits have no pictures. Tab symbols are outlines.
+- **The app icon** is nine days in the same colors, drawn by `native/scripts/make_icon.py` from the same file.
+
+Not yet seen on a phone or in a Simulator: these files were written without a compiler, and CI's screenshots are the first look.
+
 ## What carries over
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.
