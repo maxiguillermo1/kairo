@@ -26,6 +26,7 @@ struct YearView: View {
                         }
                     }
                     .padding()
+                    Legend().padding(.bottom, 24)
                 } else {
                     ProgressView().padding(.top, 80)
                 }
@@ -53,7 +54,7 @@ struct YearView: View {
 }
 
 /// One month, drawn in a single pass. A tap finds its day from where it landed.
-private struct MonthMap: View {
+struct MonthMap: View {
     let year: Int
     let shape: MonthShape
     let days: [DayMood]
@@ -123,5 +124,47 @@ private struct MonthMap: View {
         let slot = Int(point.y / step) * 7 + min(Int(point.x / step), 6)
         let day = slot - Int(shape.firstWeekday) + 1
         return (1...Int(shape.days)).contains(day) ? day : nil
+    }
+}
+
+/// The six grades and their colors, best first.
+private struct Legend: View {
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(MoodGrade.all, id: \.self) { grade in
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(grade.color)
+                        .frame(width: 14, height: 14)
+                    Text(grade.letter)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Colors run from A plus, dark green, to F, red")
+    }
+}
+
+/// This month's map under Today's editor: the day just graded takes its place in the month.
+struct ThisMonth: View {
+    @EnvironmentObject private var timeline: Timeline
+
+    var body: some View {
+        let year = DayKey.year(of: timeline.today)
+        let month = DayKey.month(of: timeline.today)
+        if let map = timeline.yearMap, Int(map.year) == year, let shape = map.months.first(where: { Int($0.month) == month }) {
+            MonthMap(
+                year: year,
+                shape: shape,
+                days: map.days.filter { Int($0.month) == month },
+                today: timeline.today,
+                picked: nil
+            ) { key in
+                if key != timeline.today { timeline.pickedDay = key }
+            }
+            .frame(maxWidth: 320)
+        }
     }
 }

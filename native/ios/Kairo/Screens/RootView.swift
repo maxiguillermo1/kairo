@@ -7,10 +7,23 @@ import SwiftUI
 /// unfolding only changes the width; what is open lives in `Timeline`, so nothing is lost.
 struct RootView: View {
     @EnvironmentObject private var timeline: Timeline
-    @State private var tab = Tab.today
+    @State private var tab = RootView.firstTab
 
     enum Tab: Hashable {
         case today, year, journal
+    }
+
+    /// Today, unless a Debug build was launched with `-KairoTab year` or `journal` for a screenshot.
+    private static var firstTab: Tab {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "KairoTab") {
+        case "year": return .year
+        case "journal": return .journal
+        default: return .today
+        }
+        #else
+        return .today
+        #endif
     }
 
     /// Wide enough for the year and a day side by side.
@@ -41,8 +54,14 @@ struct RootView: View {
     private var narrow: some View {
         TabView(selection: $tab) {
             NavigationStack {
-                ScrollView { DayEditor(day: timeline.today).padding() }
-                    .navigationTitle("Today")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 32) {
+                        DayEditor(day: timeline.today)
+                        ThisMonth()
+                    }
+                    .padding()
+                }
+                .navigationTitle("Today")
             }
             .tabItem { Label("Today", systemImage: "sun.max") }
             .tag(Tab.today)

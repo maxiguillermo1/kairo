@@ -38,6 +38,12 @@ enum DayKey {
         return date.formatted(.dateTime.weekday(.wide).month(.wide).day())
     }
 
+    /// "December 2026" for a journal section.
+    static func monthTitle(for key: String) -> String {
+        guard let date = date(for: key) else { return String(key.prefix(7)) }
+        return date.formatted(.dateTime.month(.wide).year())
+    }
+
     /// "Dec 11, 2026" for a journal row.
     static func short(for key: String) -> String {
         guard let date = date(for: key) else { return key }

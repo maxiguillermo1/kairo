@@ -46,6 +46,8 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Build the core and the app, and run the UI tests in a Simulator
         run: bash native/scripts/build.sh
+      - name: Screenshots into the log
+        run: bash native/scripts/screenshots.sh
       - name: Why it failed
         if: failure()
         run: |

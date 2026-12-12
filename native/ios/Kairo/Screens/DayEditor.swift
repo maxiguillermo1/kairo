@@ -25,6 +25,11 @@ struct DayEditor: View {
                 }
             }
 
+            Text(entry?.mood.meaning ?? "How was the day?")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
             TextField("Add a short note", text: $note, axis: .vertical)
                 .lineLimit(3...8)
                 .textFieldStyle(.plain)

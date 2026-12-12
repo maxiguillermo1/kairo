@@ -258,6 +258,16 @@ impl Kairo {
                     Mood::F,
                 ][(state >> 16) as usize % 10];
                 store.set_mood(day, mood, wall_ms())?;
+                if (state >> 8).is_multiple_of(6) {
+                    let notes = [
+                        "Long walk by the river.",
+                        "Slept badly, slow day.",
+                        "Dinner with friends.",
+                        "Finished the hard part at work.",
+                        "Rain all day. Read a lot.",
+                    ];
+                    store.set_note(day, notes[(state >> 20) as usize % notes.len()], wall_ms())?;
+                }
                 filled += 1;
             }
         }
