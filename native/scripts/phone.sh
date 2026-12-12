@@ -18,7 +18,7 @@ LOG=build/ios/xcodebuild-phone.log
 say() { printf '\n== %s\n' "$1"; }
 stop() { printf '\nSTOPPED: %s\n' "$1"; exit 1; }
 
-bash scripts/build.sh --no-sim
+bash scripts/build.sh --project-only
 
 # A real phone's line reads "{ platform:iOS, arch:arm64e, id:<id>, name:<name> }". The "Any iOS
 # Device" line has a placeholder id and is left out, as are Simulators and the Mac.

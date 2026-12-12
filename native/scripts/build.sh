@@ -3,7 +3,8 @@
 # and the app for the Simulator. The method is Media Vault's scripts/ios/build.sh.
 #
 #   bash native/scripts/build.sh            # build, then run the UI tests in an iPhone Simulator
-#   bash native/scripts/build.sh --no-sim   # build only (what phone.sh needs)
+#   bash native/scripts/build.sh --no-sim         # build for the Simulator, no tests
+#   bash native/scripts/build.sh --project-only   # the core and the Xcode project only (what phone.sh needs)
 #
 # Needs a Mac with Xcode, Rust (rustup) and Homebrew. The first run adds the iPhone targets for
 # Rust and installs xcodegen.
@@ -64,6 +65,10 @@ pass "signing team: ${TEAM:-none (fine for the Simulator)}"
 step "Xcode project"
 (cd ios && xcodegen generate --quiet)
 pass "ios/Kairo.xcodeproj generated from ios/project.yml"
+
+if [ "${1:-}" = "--project-only" ]; then
+  exit 0
+fi
 
 step "Build for the Simulator"
 LOG="$OUT/xcodebuild-simulator.log"
