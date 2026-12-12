@@ -177,6 +177,27 @@ final class DayTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "a day from the export is not in the journal")
     }
 
+    func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {
+        let app = launch(store: "uitest-\(UUID().uuidString).db")
+        let good = app.buttons["Mood B, Good"]
+        XCTAssertTrue(good.waitForExistence(timeout: 30))
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        app.tabBars.buttons["Year"].tap()
+        // Today's cell says its date, its mood and that it is today. Every other day of the month is
+        // there too, so the month is more than one picture.
+        let today = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "mood B, Good, today")).firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 15), "VoiceOver cannot reach today on the year map")
+        let empty = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", ", no mood"))
+        XCTAssertGreaterThanOrEqual(empty.count, 27, "the other days of the month are not each reachable")
+
+        today.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "opening today from the year map did not show the day")
+        waitUntil("the opened day to show its mood") { app.buttons["Mood B, Good"].firstMatch.isSelected }
+    }
+
     func testANoteWaitsForAMood() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
         let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch

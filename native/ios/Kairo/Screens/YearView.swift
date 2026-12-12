@@ -73,6 +73,9 @@ struct MonthMap: View {
             Text(name)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityLabel("\(name) \(String(year))")
+                .accessibilityValue("\(days.count) of \(shape.days) days have a mood")
             GeometryReader { space in
                 let cell = (space.size.width - MonthMap.gap * 6) / 7
                 Canvas { context, _ in
@@ -101,11 +104,35 @@ struct MonthMap: View {
                         }
                     }
                 )
+                // The drawing is one picture to VoiceOver, so each day is given to it here: a button
+                // where its cell is, read as the date and its mood. Built only when something asks.
+                .accessibilityChildren {
+                    ZStack(alignment: .topLeading) {
+                        ForEach(1...Int(shape.days), id: \.self) { day in
+                            let rect = frame(of: day, cell: cell)
+                            let key = DayKey.key(year: year, month: Int(shape.month), day: day)
+                            // Named before it is placed, so the element is the cell and not the
+                            // whole month, which is the space `position` takes.
+                            Rectangle()
+                                .frame(width: rect.width, height: rect.height)
+                                .accessibilityLabel(spoken(day: day, key: key))
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { pick(key) }
+                                .position(x: rect.midX, y: rect.midY)
+                        }
+                    }
+                }
             }
             .aspectRatio(7.0 / CGFloat(rows), contentMode: .fit)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name) \(String(year)), \(days.count) of \(shape.days) days have a mood")
+        .accessibilityElement(children: .contain)
+    }
+
+    /// "Saturday, December 12, mood B, Good, today", or "…, no mood".
+    private func spoken(day: Int, key: String) -> String {
+        let mood = days.first { Int($0.dayOfMonth) == day }?.mood
+        let held = mood.map { "mood \($0.letter), \($0.meaning)" } ?? "no mood"
+        return "\(DayKey.title(for: key)), \(held)\(key == today ? ", today" : "")"
     }
 
     private var rows: Int {
