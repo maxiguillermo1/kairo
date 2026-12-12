@@ -2,7 +2,11 @@ use super::*;
 
 fn open() -> (tempfile::TempDir, Arc<Kairo>) {
     let dir = tempfile::tempdir().unwrap();
-    let kairo = Kairo::open(dir.path().join("kairo.db").to_string_lossy().into_owned()).unwrap();
+    let kairo = Kairo::open(
+        dir.path().join("kairo.db").to_string_lossy().into_owned(),
+        dir.path().join("day-photos").to_string_lossy().into_owned(),
+    )
+    .unwrap();
     (dir, kairo)
 }
 
@@ -40,8 +44,9 @@ fn what_the_app_got_wrong_is_told_apart_from_what_the_file_got_wrong() {
         Err(KairoError::BadRequest { .. })
     ));
     let missing_folder = dir.path().join("no-such-folder").join("kairo.db");
+    let photos = dir.path().join("day-photos").to_string_lossy().into_owned();
     assert!(matches!(
-        Kairo::open(missing_folder.to_string_lossy().into_owned()),
+        Kairo::open(missing_folder.to_string_lossy().into_owned(), photos),
         Err(KairoError::Storage { .. })
     ));
 }
@@ -161,4 +166,77 @@ fn calls_from_many_threads_take_turns() {
         .collect();
     assert_eq!(notes.len(), 8);
     assert!(notes.iter().all(|n| n.starts_with("day ")));
+}
+
+#[test]
+fn habits_cross_the_boundary_with_their_names_and_states() {
+    let (_dir, kairo) = open();
+    let day = "2026-03-01".to_owned();
+    let all = kairo.day_habits(day.clone()).unwrap();
+    assert_eq!(all.len(), Habit::ALL.len());
+    assert_eq!(
+        (
+            all[0].habit,
+            all[0].label.as_str(),
+            all[0].tracked,
+            all[0].checked
+        ),
+        (HabitKind::Workout, "Workout", true, false)
+    );
+    let after = kairo
+        .set_habit_checked(day.clone(), HabitKind::Meditate, true)
+        .unwrap();
+    assert_eq!(
+        after
+            .iter()
+            .filter(|h| h.checked)
+            .map(|h| h.habit)
+            .collect::<Vec<_>>(),
+        [HabitKind::Meditate]
+    );
+    kairo.set_habit_tracked(HabitKind::Meditate, false).unwrap();
+    let hidden = kairo.day_habits(day).unwrap();
+    assert_eq!(
+        hidden
+            .iter()
+            .find(|h| h.habit == HabitKind::Meditate)
+            .map(|h| (h.tracked, h.checked)),
+        Some((false, true))
+    );
+    for habit in Habit::ALL {
+        assert_eq!(Habit::from(HabitKind::from(habit)), habit);
+    }
+    assert!(matches!(
+        kairo.day_habits("someday".into()),
+        Err(KairoError::BadRequest { .. })
+    ));
+}
+
+#[test]
+fn a_photo_is_kept_for_its_day_and_can_be_replaced_and_removed() {
+    let (dir, kairo) = open();
+    let picked = dir.path().join("picked.jpg");
+    std::fs::write(&picked, b"JPEG").unwrap();
+    let day = "2026-03-01".to_owned();
+    assert_eq!(kairo.day_photo(day.clone()).unwrap(), None);
+    let kept = kairo
+        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
+        .unwrap();
+    assert!(kept.contains("day-photos/2026-03-01."), "{kept}");
+    assert_eq!(std::fs::read(&kept).unwrap(), b"JPEG");
+    assert_eq!(kairo.day_photo(day.clone()).unwrap(), Some(kept.clone()));
+    assert_eq!(kairo.photo_days().unwrap(), std::slice::from_ref(&day));
+    let again = kairo
+        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
+        .unwrap();
+    assert_ne!(again, kept);
+    assert!(!std::path::Path::new(&kept).exists());
+    assert!(kairo.remove_day_photo(day.clone()).unwrap());
+    assert_eq!(kairo.day_photo(day.clone()).unwrap(), None);
+    assert!(matches!(
+        kairo.set_day_photo(day, "/no/such/file.jpg".into()),
+        Err(KairoError::Storage { .. })
+    ));
+    // A photo needs no mood.
+    assert_eq!(kairo.count().unwrap(), 0);
 }

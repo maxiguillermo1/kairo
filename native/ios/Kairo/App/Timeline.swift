@@ -9,6 +9,9 @@ final class Timeline: ObservableObject {
     @Published private(set) var yearMap: YearMap?
     @Published private(set) var journal: [DayEntry] = []
     @Published private(set) var entries: [String: DayEntry] = [:]
+    @Published private(set) var habits: [String: [HabitState]] = [:]
+    /// day → the path of its photo. A day without one has no key.
+    @Published private(set) var photos: [String: String] = [:]
     @Published var shownYear: Int
     /// The day open in the editor beside Today's own: a day picked on the year map or in the journal.
     @Published var pickedDay: String?
@@ -82,6 +85,54 @@ final class Timeline: ObservableObject {
     func load(day: String) async {
         if let found = await ask({ try $0.entry(day: day) }) {
             entries[day] = found
+        }
+        if let states = await ask({ try $0.dayHabits(day: day) }) {
+            habits[day] = states
+        }
+        if let path = await ask({ try $0.dayPhoto(day: day) }) {
+            photos[day] = path
+        }
+    }
+
+    /// Keeps a smaller JPEG copy of the picked photo as the day's photo. The picked data is not kept.
+    func setPhoto(from data: Data, on day: String) async {
+        let prepared = await Task.detached(priority: .userInitiated) { PhotoPrep.jpegCopy(of: data) }.value
+        guard let prepared else {
+            problem = "Kairo could not read that photo."
+            return
+        }
+        defer { try? FileManager.default.removeItem(at: prepared) }
+        if let kept = await ask({ try $0.setDayPhoto(day: day, sourcePath: prepared.path) }) {
+            photos[day] = kept
+        }
+    }
+
+    func removePhoto(on day: String) {
+        Task {
+            if await ask({ try $0.removeDayPhoto(day: day) }) != nil {
+                photos[day] = nil
+            }
+        }
+    }
+
+    func setHabit(_ habit: HabitKind, checked: Bool, on day: String) {
+        Task {
+            if let states = await ask({ try $0.setHabitChecked(day: day, habit: habit, checked: checked) }) {
+                habits[day] = states
+            }
+        }
+    }
+
+    /// Shows or hides a habit, then reads every loaded day again, since it shows or hides on all of them.
+    func setHabit(_ habit: HabitKind, tracked: Bool) {
+        Task {
+            if await ask({ try $0.setHabitTracked(habit: habit, tracked: tracked) }) != nil {
+                for day in habits.keys {
+                    if let states = await ask({ try $0.dayHabits(day: day) }) {
+                        habits[day] = states
+                    }
+                }
+            }
         }
     }
 

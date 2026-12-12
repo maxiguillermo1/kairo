@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kairo_core::{CoreError, Day, Entry, Mood, Store};
+use kairo_core::{CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, Store};
 
 uniffi::setup_scaffolding!();
 
@@ -29,12 +29,14 @@ impl From<CoreError> for KairoError {
     fn from(err: CoreError) -> Self {
         let message = err.to_string();
         match err {
-            CoreError::BadDay(_) | CoreError::BadMood(_) | CoreError::NeedsMood(_) => {
-                Self::BadRequest { message }
-            }
-            CoreError::NewerSchema { .. } | CoreError::Corrupt(_) | CoreError::Storage(_) => {
-                Self::Storage { message }
-            }
+            CoreError::BadDay(_)
+            | CoreError::BadMood(_)
+            | CoreError::BadHabit(_)
+            | CoreError::NeedsMood(_) => Self::BadRequest { message },
+            CoreError::NewerSchema { .. }
+            | CoreError::Corrupt(_)
+            | CoreError::Files(_)
+            | CoreError::Storage(_) => Self::Storage { message },
         }
     }
 }
@@ -72,6 +74,67 @@ impl From<MoodGrade> for Mood {
             MoodGrade::C => Self::C,
             MoodGrade::D => Self::D,
             MoodGrade::F => Self::F,
+        }
+    }
+}
+
+/// A habit a day can be checked off for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum HabitKind {
+    Workout,
+    ReadBook,
+    Meditate,
+    DrinkWater,
+    Journaling,
+    EarlyWake,
+    NoJunkFood,
+}
+
+impl From<Habit> for HabitKind {
+    fn from(habit: Habit) -> Self {
+        match habit {
+            Habit::Workout => Self::Workout,
+            Habit::ReadBook => Self::ReadBook,
+            Habit::Meditate => Self::Meditate,
+            Habit::DrinkWater => Self::DrinkWater,
+            Habit::Journaling => Self::Journaling,
+            Habit::EarlyWake => Self::EarlyWake,
+            Habit::NoJunkFood => Self::NoJunkFood,
+        }
+    }
+}
+
+impl From<HabitKind> for Habit {
+    fn from(kind: HabitKind) -> Self {
+        match kind {
+            HabitKind::Workout => Self::Workout,
+            HabitKind::ReadBook => Self::ReadBook,
+            HabitKind::Meditate => Self::Meditate,
+            HabitKind::DrinkWater => Self::DrinkWater,
+            HabitKind::Journaling => Self::Journaling,
+            HabitKind::EarlyWake => Self::EarlyWake,
+            HabitKind::NoJunkFood => Self::NoJunkFood,
+        }
+    }
+}
+
+/// One habit on one day, with the name to show.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HabitState {
+    pub habit: HabitKind,
+    pub label: String,
+    /// False when the person has hidden this habit. Its check-offs are kept.
+    pub tracked: bool,
+    pub checked: bool,
+}
+
+impl From<HabitDay> for HabitState {
+    fn from(state: HabitDay) -> Self {
+        Self {
+            habit: state.habit.into(),
+            label: state.habit.label().to_owned(),
+            tracked: state.tracked,
+            checked: state.checked,
         }
     }
 }
@@ -134,6 +197,7 @@ pub fn note_max_chars() -> u32 {
 #[derive(uniffi::Object)]
 pub struct Kairo {
     store: Mutex<Store>,
+    photos: Mutex<PhotoStore>,
 }
 
 fn wall_ms() -> i64 {
@@ -143,6 +207,12 @@ fn wall_ms() -> i64 {
 }
 
 impl Kairo {
+    fn photos(&self) -> Result<MutexGuard<'_, PhotoStore>, KairoError> {
+        self.photos.lock().map_err(|_| KairoError::Storage {
+            message: "an earlier photo change failed partway; open Kairo again".to_owned(),
+        })
+    }
+
     fn store(&self) -> Result<MutexGuard<'_, Store>, KairoError> {
         self.store.lock().map_err(|_| KairoError::Storage {
             message: "an earlier change failed partway; open Kairo again".to_owned(),
@@ -152,12 +222,40 @@ impl Kairo {
 
 #[uniffi::export]
 impl Kairo {
-    /// Opens the file at `path`, making it when it is not there. Its folder must exist.
+    /// Opens the file at `path`, making it when it is not there, and the folder of day photos.
+    /// The file's own folder must exist.
     #[uniffi::constructor]
-    pub fn open(path: String) -> Result<Arc<Self>, KairoError> {
+    pub fn open(path: String, photos_folder: String) -> Result<Arc<Self>, KairoError> {
         Ok(Arc::new(Self {
             store: Mutex::new(Store::open(&PathBuf::from(path))?),
+            photos: Mutex::new(PhotoStore::open(&PathBuf::from(photos_folder))?),
         }))
+    }
+
+    /// The path of the day's photo, or nothing. Photos stay on this phone (decision 24).
+    pub fn day_photo(&self, day: String) -> Result<Option<String>, KairoError> {
+        Ok(self
+            .photos()?
+            .photo(Day::parse(&day)?)
+            .map(|path| path.to_string_lossy().into_owned()))
+    }
+
+    /// Copies the file at `source_path` in as the day's photo and returns where it is kept.
+    pub fn set_day_photo(&self, day: String, source_path: String) -> Result<String, KairoError> {
+        let kept = self
+            .photos()?
+            .set_photo(Day::parse(&day)?, &PathBuf::from(source_path), wall_ms())?;
+        Ok(kept.to_string_lossy().into_owned())
+    }
+
+    /// Removes the day's photo. True when there was one.
+    pub fn remove_day_photo(&self, day: String) -> Result<bool, KairoError> {
+        Ok(self.photos()?.remove_photo(Day::parse(&day)?)?)
+    }
+
+    /// Every day that has a photo, oldest first.
+    pub fn photo_days(&self) -> Result<Vec<String>, KairoError> {
+        Ok(self.photos()?.days().into_iter().map(Day::key).collect())
     }
 
     /// The day's entry, or nothing when the day has no mood.
@@ -222,6 +320,36 @@ impl Kairo {
             .collect())
     }
 
+    /// Every habit for the day, in a fixed order.
+    pub fn day_habits(&self, day: String) -> Result<Vec<HabitState>, KairoError> {
+        Ok(self
+            .store()?
+            .habits_for(Day::parse(&day)?)?
+            .into_iter()
+            .map(HabitState::from)
+            .collect())
+    }
+
+    /// Checks a habit off for the day, or clears it, and returns the day's habits as they now are.
+    pub fn set_habit_checked(
+        &self,
+        day: String,
+        habit: HabitKind,
+        checked: bool,
+    ) -> Result<Vec<HabitState>, KairoError> {
+        let day = Day::parse(&day)?;
+        let mut store = self.store()?;
+        store.set_habit_checked(day, habit.into(), checked, wall_ms())?;
+        Ok(store.habits_for(day)?.into_iter().map(HabitState::from).collect())
+    }
+
+    /// Shows or hides a habit everywhere. Its check-offs stay.
+    pub fn set_habit_tracked(&self, habit: HabitKind, tracked: bool) -> Result<(), KairoError> {
+        self.store()?
+            .set_habit_tracked(habit.into(), tracked, wall_ms())?;
+        Ok(())
+    }
+
     /// How many days have a mood.
     pub fn count(&self) -> Result<u64, KairoError> {
         Ok(self.store()?.count()?)
@@ -249,6 +377,10 @@ impl Kairo {
                     Mood::APlus,
                     Mood::A,
                     Mood::A,
+                    Mood::A,
+                    Mood::A,
+                    Mood::B,
+                    Mood::B,
                     Mood::B,
                     Mood::B,
                     Mood::B,
@@ -256,7 +388,7 @@ impl Kairo {
                     Mood::C,
                     Mood::D,
                     Mood::F,
-                ][(state >> 16) as usize % 10];
+                ][(state >> 16) as usize % 14];
                 store.set_mood(day, mood, wall_ms())?;
                 if (state >> 8).is_multiple_of(6) {
                     let notes = [

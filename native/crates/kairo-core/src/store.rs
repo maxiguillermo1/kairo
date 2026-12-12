@@ -2,10 +2,10 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use crate::{ChangeClock, CoreError, Day, Mood};
+use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 
 /// The schema this build writes. `PRAGMA user_version` holds the file's.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const CLOCK_KEY: &str = "change_clock_ms";
 
 /// A note is short on purpose. Counted in characters, as the person sees them.
@@ -73,6 +73,28 @@ impl Store {
                  ) WITHOUT ROWID;
                  CREATE TABLE kairo_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;
                  PRAGMA user_version = 1;",
+            )?;
+            tx.commit()?;
+        }
+        if found < 2 {
+            let tx = conn.transaction()?;
+            // A check-off that was cleared stays as a row with its time, so a later sync can tell a
+            // clear from a day never checked (the React Native app's audit row 44). A habit never
+            // switched has no row in habit_tracking and shows by default.
+            tx.execute_batch(
+                "CREATE TABLE habit_checks (
+                    date TEXT NOT NULL CHECK (length(date) = 10),
+                    habit_id TEXT NOT NULL,
+                    checked INTEGER NOT NULL CHECK (checked IN (0, 1)),
+                    changed_at_ms INTEGER NOT NULL,
+                    PRIMARY KEY (date, habit_id)
+                 ) WITHOUT ROWID;
+                 CREATE TABLE habit_tracking (
+                    habit_id TEXT PRIMARY KEY NOT NULL,
+                    tracked INTEGER NOT NULL CHECK (tracked IN (0, 1)),
+                    switched_at_ms INTEGER NOT NULL
+                 ) WITHOUT ROWID;
+                 PRAGMA user_version = 2;",
             )?;
             tx.commit()?;
         }
@@ -187,6 +209,95 @@ impl Store {
         ))?;
         let rows = statement.query_map(params![upper, limit], raw_entry)?;
         rows.map(|row| entry_from(row?)).collect()
+    }
+
+    /// Every habit for the day, in the catalog's order: whether it shows and whether it is checked.
+    pub fn habits_for(&self, day: Day) -> Result<Vec<HabitDay>, CoreError> {
+        let mut checked = Vec::new();
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT habit_id FROM habit_checks WHERE date = ?1 AND checked = 1")?;
+        for id in statement.query_map(params![day.key()], |row| row.get::<_, String>(0))? {
+            // An id from a newer build is left in the file and not shown.
+            if let Ok(habit) = Habit::parse(&id?) {
+                checked.push(habit);
+            }
+        }
+        let mut hidden = Vec::new();
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT habit_id FROM habit_tracking WHERE tracked = 0")?;
+        for id in statement.query_map([], |row| row.get::<_, String>(0))? {
+            if let Ok(habit) = Habit::parse(&id?) {
+                hidden.push(habit);
+            }
+        }
+        Ok(Habit::ALL
+            .into_iter()
+            .map(|habit| HabitDay {
+                habit,
+                tracked: !hidden.contains(&habit),
+                checked: checked.contains(&habit),
+            })
+            .collect())
+    }
+
+    /// Checks the habit off for the day, or clears it. Asking for what the day already holds changes
+    /// nothing. True when it changed.
+    pub fn set_habit_checked(
+        &mut self,
+        day: Day,
+        habit: Habit,
+        checked: bool,
+        wall_ms: i64,
+    ) -> Result<bool, CoreError> {
+        let tx = self.conn.transaction()?;
+        let held: Option<bool> = tx
+            .query_row(
+                "SELECT checked FROM habit_checks WHERE date = ?1 AND habit_id = ?2",
+                params![day.key(), habit.id()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if held.unwrap_or(false) == checked {
+            return Ok(false);
+        }
+        let at = stamp(&tx, wall_ms)?;
+        tx.execute(
+            "INSERT INTO habit_checks (date, habit_id, checked, changed_at_ms) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(date, habit_id) DO UPDATE SET checked = excluded.checked, changed_at_ms = excluded.changed_at_ms",
+            params![day.key(), habit.id(), checked, at],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Shows or hides a habit. Its check-offs stay either way. True when it changed.
+    pub fn set_habit_tracked(
+        &mut self,
+        habit: Habit,
+        tracked: bool,
+        wall_ms: i64,
+    ) -> Result<bool, CoreError> {
+        let tx = self.conn.transaction()?;
+        let held: Option<bool> = tx
+            .query_row(
+                "SELECT tracked FROM habit_tracking WHERE habit_id = ?1",
+                params![habit.id()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if held.unwrap_or(true) == tracked {
+            return Ok(false);
+        }
+        let at = stamp(&tx, wall_ms)?;
+        tx.execute(
+            "INSERT INTO habit_tracking (habit_id, tracked, switched_at_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT(habit_id) DO UPDATE SET tracked = excluded.tracked, switched_at_ms = excluded.switched_at_ms",
+            params![habit.id(), tracked, at],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn count(&self) -> Result<u64, CoreError> {
@@ -499,11 +610,181 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_habit_is_checked_off_for_its_day_only_and_can_be_cleared() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (d1, d2) = (day("2026-03-01"), day("2026-03-02"));
+        let checked = |store: &Store, d: Day| -> Vec<Habit> {
+            store
+                .habits_for(d)
+                .unwrap()
+                .into_iter()
+                .filter(|h| h.checked)
+                .map(|h| h.habit)
+                .collect()
+        };
+        assert_eq!(store.habits_for(d1).unwrap().len(), Habit::ALL.len());
+        assert!(
+            store
+                .habits_for(d1)
+                .unwrap()
+                .iter()
+                .all(|h| h.tracked && !h.checked)
+        );
+        assert!(store.set_habit_checked(d1, Habit::Meditate, true, 1_000).unwrap());
+        assert!(store.set_habit_checked(d1, Habit::Workout, true, 2_000).unwrap());
+        assert_eq!(checked(&store, d1), [Habit::Workout, Habit::Meditate]);
+        assert_eq!(checked(&store, d2), []);
+        assert!(
+            store
+                .set_habit_checked(d1, Habit::Meditate, false, 3_000)
+                .unwrap()
+        );
+        assert_eq!(checked(&store, d1), [Habit::Workout]);
+        // A day needs no mood to have a habit checked off.
+        assert_eq!(store.entry(d1).unwrap(), None);
+    }
+
+    #[test]
+    fn asking_for_what_a_habit_already_holds_writes_nothing() {
+        let mut store = Store::open_in_memory().unwrap();
+        let d = day("2026-03-01");
+        assert!(!store.set_habit_checked(d, Habit::Workout, false, 500).unwrap());
+        assert!(!store.set_habit_tracked(Habit::Workout, true, 600).unwrap());
+        assert_eq!(store.change_clock().unwrap().last_ms(), 0);
+        assert!(store.set_habit_checked(d, Habit::Workout, true, 1_000).unwrap());
+        assert!(!store.set_habit_checked(d, Habit::Workout, true, 9_000).unwrap());
+        assert_eq!(store.change_clock().unwrap().last_ms(), 1_000);
+    }
+
+    #[test]
+    fn a_hidden_habit_keeps_its_check_offs_and_comes_back_with_them() {
+        let mut store = Store::open_in_memory().unwrap();
+        let d = day("2026-03-01");
+        store.set_habit_checked(d, Habit::ReadBook, true, 1_000).unwrap();
+        assert!(store.set_habit_tracked(Habit::ReadBook, false, 2_000).unwrap());
+        let read = |store: &Store| {
+            store
+                .habits_for(d)
+                .unwrap()
+                .into_iter()
+                .find(|h| h.habit == Habit::ReadBook)
+                .unwrap()
+        };
+        assert_eq!(
+            read(&store),
+            HabitDay {
+                habit: Habit::ReadBook,
+                tracked: false,
+                checked: true
+            }
+        );
+        assert!(store.set_habit_tracked(Habit::ReadBook, true, 3_000).unwrap());
+        assert_eq!(
+            read(&store),
+            HabitDay {
+                habit: Habit::ReadBook,
+                tracked: true,
+                checked: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_habit_id_from_a_newer_build_is_kept_in_the_file_and_not_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        drop(Store::open(&path).unwrap());
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO habit_checks VALUES ('2026-03-01', 'cold_plunge', 1, 5)",
+            [],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO habit_tracking VALUES ('cold_plunge', 0, 5)", [])
+            .unwrap();
+        drop(conn);
+        let mut store = Store::open(&path).unwrap();
+        assert!(
+            store
+                .habits_for(day("2026-03-01"))
+                .unwrap()
+                .iter()
+                .all(|h| h.tracked && !h.checked)
+        );
+        store
+            .set_habit_checked(day("2026-03-01"), Habit::Workout, true, 10)
+            .unwrap();
+        drop(store);
+        let conn = Connection::open(&path).unwrap();
+        let kept: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM habit_checks WHERE habit_id = 'cold_plunge'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
+
+    /// The file as the first native build made it (schema 1), with a day in it.
+    fn schema_1_file(path: &std::path::Path) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE mood_entries (
+                date TEXT PRIMARY KEY NOT NULL CHECK (length(date) = 10),
+                mood TEXT NOT NULL CHECK (mood IN ('A+', 'A', 'B', 'C', 'D', 'F')),
+                note TEXT NOT NULL DEFAULT '',
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                mood_at_ms INTEGER NOT NULL,
+                note_at_ms INTEGER NOT NULL
+             ) WITHOUT ROWID;
+             CREATE TABLE kairo_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;
+             INSERT INTO mood_entries VALUES ('2026-03-01', 'B', 'from the first build', 100, 200, 100, 200);
+             INSERT INTO kairo_meta VALUES ('change_clock_ms', '200');
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_file_from_the_first_build_gains_habits_and_keeps_its_days_and_its_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        schema_1_file(&path);
+        let mut store = Store::open(&path).unwrap();
+        let held = store.entry(day("2026-03-01")).unwrap().unwrap();
+        assert_eq!(
+            (held.mood, held.note.as_str(), held.mood_at_ms, held.note_at_ms),
+            (Mood::B, "from the first build", 100, 200)
+        );
+        assert!(
+            store
+                .set_habit_checked(day("2026-03-01"), Habit::Workout, true, 5)
+                .unwrap()
+        );
+        assert_eq!(store.change_clock().unwrap().last_ms(), 201);
+        drop(store);
+        // Opening it again changes nothing more.
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.count().unwrap(), 1);
+        assert!(
+            store
+                .habits_for(day("2026-03-01"))
+                .unwrap()
+                .iter()
+                .any(|h| h.habit == Habit::Workout && h.checked)
+        );
+    }
+
     #[derive(Debug, Clone)]
     enum Op {
         Mood(u32, Mood),
         Note(u32, String),
         Delete(u32),
+        Check(u32, Habit, bool),
+        Track(Habit, bool),
         Reopen,
     }
 
@@ -513,6 +794,8 @@ mod tests {
             4 => (1u32..=3, mood).prop_map(|(d, m)| Op::Mood(d, m)),
             3 => (1u32..=3, "[a-c ]{0,6}").prop_map(|(d, n)| Op::Note(d, n)),
             1 => (1u32..=3).prop_map(Op::Delete),
+            3 => (1u32..=3, prop::sample::select(Habit::ALL[..3].to_vec()), any::<bool>()).prop_map(|(d, h, on)| Op::Check(d, h, on)),
+            1 => (prop::sample::select(Habit::ALL[..3].to_vec()), any::<bool>()).prop_map(|(h, on)| Op::Track(h, on)),
             1 => Just(Op::Reopen),
         ]
     }
@@ -529,6 +812,8 @@ mod tests {
             let path = dir.path().join("kairo.db");
             let mut store = Store::open(&path).unwrap();
             let mut model: BTreeMap<u32, (Mood, String)> = BTreeMap::new();
+            let mut checks: BTreeMap<(u32, Habit), bool> = BTreeMap::new();
+            let mut hidden: BTreeMap<Habit, bool> = BTreeMap::new();
             let mut newest = 0i64;
             for (op, wall_ms) in ops {
                 match op {
@@ -568,9 +853,33 @@ mod tests {
                         let removed = store.delete_day(Day::from_ymd(2026, 3, d).unwrap()).unwrap();
                         prop_assert_eq!(removed, model.remove(&d).is_some());
                     }
+                    Op::Check(d, habit, on) => {
+                        let changed = store.set_habit_checked(Day::from_ymd(2026, 3, d).unwrap(), habit, on, wall_ms).unwrap();
+                        prop_assert_eq!(changed, checks.get(&(d, habit)).copied().unwrap_or(false) != on);
+                        checks.insert((d, habit), on);
+                        if changed {
+                            prop_assert!(store.change_clock().unwrap().last_ms() > newest);
+                            newest = store.change_clock().unwrap().last_ms();
+                        }
+                    }
+                    Op::Track(habit, on) => {
+                        let changed = store.set_habit_tracked(habit, on, wall_ms).unwrap();
+                        prop_assert_eq!(changed, !hidden.get(&habit).copied().unwrap_or(false) != on);
+                        hidden.insert(habit, !on);
+                        if changed {
+                            newest = store.change_clock().unwrap().last_ms();
+                        }
+                    }
                     Op::Reopen => {
                         drop(store);
                         store = Store::open(&path).unwrap();
+                    }
+                }
+                // Habits: every day shows each habit as last left, and deleting a day's mood leaves them.
+                for d in 1u32..=3 {
+                    for state in store.habits_for(Day::from_ymd(2026, 3, d).unwrap()).unwrap() {
+                        prop_assert_eq!(state.checked, checks.get(&(d, state.habit)).copied().unwrap_or(false), "day {} {:?}", d, state.habit);
+                        prop_assert_eq!(state.tracked, !hidden.get(&state.habit).copied().unwrap_or(false), "{:?}", state.habit);
                     }
                 }
                 let held: BTreeMap<u32, (Mood, String)> = store

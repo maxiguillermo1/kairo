@@ -13,9 +13,24 @@ struct DayEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(DayKey.title(for: day))
-                .font(.title2.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline) {
+                Text(DayKey.title(for: day))
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if entry != nil {
+                    Menu {
+                        Button("Remove this day", systemImage: "trash", role: .destructive) {
+                            note = ""
+                            timeline.delete(day: day)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.title3)
+                    }
+                    .accessibilityLabel("More for this day")
+                }
+            }
 
             HStack(spacing: 10) {
                 ForEach(MoodGrade.all, id: \.self) { grade in
@@ -49,13 +64,9 @@ struct DayEditor: View {
                     if !focused { saveNote() }
                 }
 
-            if entry != nil {
-                Button("Remove this day", role: .destructive) {
-                    note = ""
-                    timeline.delete(day: day)
-                }
-                .font(.footnote)
-            }
+            HabitStrip(day: day)
+
+            DayPhoto(day: day)
         }
         .task(id: day) {
             await timeline.load(day: day)

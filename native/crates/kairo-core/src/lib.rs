@@ -7,11 +7,15 @@
 mod clock;
 mod day;
 mod error;
+mod habit;
 mod mood;
+mod photos;
 mod store;
 
 pub use clock::ChangeClock;
 pub use day::{Day, MonthLayout, year_layout};
 pub use error::CoreError;
+pub use habit::{Habit, HabitDay};
 pub use mood::Mood;
+pub use photos::PhotoStore;
 pub use store::{Entry, NOTE_MAX_CHARS, Store, normalize_note};

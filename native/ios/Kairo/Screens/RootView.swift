@@ -102,19 +102,26 @@ struct RootView: View {
                     .navigationTitle(String(timeline.shownYear))
             }
             Divider()
+            // A navigation stack with its bar hidden: the note's keyboard bar needs one above it.
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
-                        DayEditor(day: timeline.pickedDay ?? timeline.today)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(timeline.pickedDay == nil ? "Today" : DayKey.short(for: timeline.pickedDay ?? ""))
+                            .font(.largeTitle.weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
                         if timeline.pickedDay != nil {
-                            Button("Back to today") { timeline.pickedDay = nil }
+                            Button("Today") { timeline.pickedDay = nil }
                         }
                     }
-                    .padding()
+                    DayEditor(day: timeline.pickedDay ?? timeline.today)
                 }
-                .navigationTitle(timeline.pickedDay == nil ? "Today" : DayKey.short(for: timeline.pickedDay ?? ""))
+                .padding(24)
             }
-            .frame(width: 380)
+            .toolbar(.hidden, for: .navigationBar)
+            }
+            .frame(width: 400)
         }
     }
 

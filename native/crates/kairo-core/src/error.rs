@@ -6,12 +6,16 @@ pub enum CoreError {
     BadDay(String),
     #[error("\"{0}\" is not a mood grade")]
     BadMood(String),
+    #[error("\"{0}\" is not a habit this build knows")]
+    BadHabit(String),
     #[error("{0} has no mood yet, and a note needs one")]
     NeedsMood(String),
     #[error("this file was written by a newer Kairo (schema {found}, this build knows {known})")]
     NewerSchema { found: i64, known: i64 },
     #[error("the stored data for {0} cannot be read")]
     Corrupt(String),
+    #[error("a photo file could not be read or written: {0}")]
+    Files(String),
     #[error("storage failed: {0}")]
     Storage(#[from] rusqlite::Error),
 }

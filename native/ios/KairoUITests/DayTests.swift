@@ -55,6 +55,22 @@ final class DayTests: XCTestCase {
         waitUntil("the note to come back after a relaunch") { (noteAgain.value as? String) == "Walked by the river" }
     }
 
+    func testAHabitIsCheckedOffAndStillDoneAfterTheAppCloses() {
+        let store = "uitest-\(UUID().uuidString).db"
+        var app = launch(store: store)
+        let workout = app.buttons["Workout"]
+        XCTAssertTrue(workout.waitForExistence(timeout: 30), "Today never showed its habits")
+        XCTAssertEqual(workout.value as? String, "Not done")
+        workout.tap()
+        waitUntil("the habit to show as done") { (workout.value as? String) == "Done" }
+
+        app.terminate()
+        app = launch(store: store)
+        let again = app.buttons["Workout"]
+        XCTAssertTrue(again.waitForExistence(timeout: 30))
+        waitUntil("the habit to still be done after a relaunch") { (again.value as? String) == "Done" }
+    }
+
     func testANoteWaitsForAMood() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
         let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch

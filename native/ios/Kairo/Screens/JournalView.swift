@@ -56,7 +56,7 @@ private struct JournalRow: View {
                     .frame(width: 36, height: 36)
                     .background(entry.mood.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(DayKey.short(for: entry.day))
+                    Text(DayKey.weekdayAndDay(for: entry.day))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     if !entry.note.isEmpty {

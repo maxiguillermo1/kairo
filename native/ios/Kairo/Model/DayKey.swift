@@ -38,6 +38,19 @@ enum DayKey {
         return date.formatted(.dateTime.weekday(.wide).month(.wide).day())
     }
 
+    /// "December", in the phone's language. (A calendar built by hand has no locale, and its own
+    /// month names come out as "M12".)
+    static func monthName(_ month: Int) -> String {
+        guard let date = calendar.date(from: DateComponents(year: 2001, month: month, day: 15, hour: 12)) else { return "" }
+        return date.formatted(.dateTime.month(.wide))
+    }
+
+    /// "Saturday 12" for a journal row under its month.
+    static func weekdayAndDay(for key: String) -> String {
+        guard let date = date(for: key) else { return key }
+        return date.formatted(.dateTime.weekday(.wide).day())
+    }
+
     /// "December 2026" for a journal section.
     static func monthTitle(for key: String) -> String {
         guard let date = date(for: key) else { return String(key.prefix(7)) }

@@ -65,7 +65,7 @@ struct MonthMap: View {
     private static let gap: CGFloat = 3
 
     private var name: String {
-        DayKey.calendar.monthSymbols[Int(shape.month) - 1]
+        DayKey.monthName(Int(shape.month))
     }
 
     var body: some View {

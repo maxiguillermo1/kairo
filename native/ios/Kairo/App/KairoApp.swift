@@ -36,7 +36,10 @@ struct KairoApp: App {
         #endif
         do {
             let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            let core = try Kairo.open(path: folder.appendingPathComponent(file).path)
+            let core = try Kairo.open(
+                path: folder.appendingPathComponent(file).path,
+                photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : "day-photos").path
+            )
             if demo {
                 let today = DayKey.key(for: Date())
                 _ = try core.fillDemoYear(year: Int32(DayKey.year(of: today)), throughDay: today)
