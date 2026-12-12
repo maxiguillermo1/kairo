@@ -22,6 +22,10 @@ The native app replaces the React Native app when all of these hold, each shown 
 
 The layout follows the width it is given: three tabs when narrow, the year beside the day at 700 points or more. The iPhone Duo folding is a change of width, and what is open lives in one model (`Timeline`), so folding loses nothing. Not yet seen on a Duo.
 
+## On the phone
+
+`npm run phone:native` ran on Maxi's Mac on 2026-12-12 and worked the first time: revision `42afcef`, signed with his team, installed on the iPhone Duo (iPhone19,4) beside the React Native Kairo, and opened. The first screen drew 109 ms after iOS started the app (measured on the phone by `LaunchLog`, one launch, a Release build, an empty store). That is one launch, not gate 3's median of five, and it is not the same measure as the React Native app's 580 ms, which ran from the Mac's launch request. How it looks and feels folded and open is still Maxi's to say.
+
 ## Increments
 
 Each one ends with its check passing. The order puts what Maxi sees first and what is hardest to verify, sync, last, when the core's habits are set.

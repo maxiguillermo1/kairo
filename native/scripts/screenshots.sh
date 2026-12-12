@@ -23,14 +23,14 @@ for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=
 ' "$1" "${2:-}"
 }
 
-# shoot <udid> <label> <tab>...: one screenshot per tab, the app launched fresh on its demo year.
+# shoot <udid> <label> <light|dark> <text size> <tab>...: one screenshot per tab, the app launched
+# fresh on its demo year. The text size is one of simctl's content sizes: "large" is the phone's
+# default, "accessibility-extra-extra-extra-large" the largest a person can choose.
 shoot() {
-  local udid="$1" label="$2"
-  shift 2
-  xcrun simctl boot "$udid" 2>/dev/null || true
-  xcrun simctl bootstatus "$udid" -b > /dev/null
-  xcrun simctl ui "$udid" appearance light
-  xcrun simctl install "$udid" "$APP"
+  local udid="$1" label="$2" appearance="$3" size="$4"
+  shift 4
+  xcrun simctl ui "$udid" appearance "$appearance"
+  xcrun simctl ui "$udid" content_size "$size" || echo "note: this Simulator did not take text size $size"
   for tab in "$@"; do
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null || true
     xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo YES -KairoTab "$tab" > /dev/null
@@ -41,11 +41,37 @@ shoot() {
     base64 -b 160 -i "$OUT/$label-$tab.jpg"
     echo "SHOT-END $label-$tab"
   done
-  xcrun simctl shutdown "$udid" 2>/dev/null || true
+}
+
+start() {
+  xcrun simctl boot "$1" 2>/dev/null || true
+  xcrun simctl bootstatus "$1" -b > /dev/null
+  xcrun simctl install "$1" "$APP"
+}
+
+# Leaves the Simulator as it was found: light, default text size, off.
+finish() {
+  xcrun simctl ui "$1" appearance light
+  xcrun simctl ui "$1" content_size large || true
+  xcrun simctl shutdown "$1" 2>/dev/null || true
 }
 
 PHONE=$(device "iPhone" "iPhone Duo")
-[ -n "$PHONE" ] && shoot "$PHONE" phone today year journal
+if [ -n "$PHONE" ]; then
+  start "$PHONE"
+  shoot "$PHONE" phone light large today year journal
+  # Polish is judged where it is hardest: on black, and at the largest text a person can set.
+  shoot "$PHONE" phone-dark dark large today year journal
+  shoot "$PHONE" phone-xxl light accessibility-extra-extra-extra-large today year journal
+  finish "$PHONE"
+fi
 # An iPad is wide enough for the two-pane layout the iPhone Duo gets when opened.
 PAD=$(device "iPad" || true)
-if [ -n "$PAD" ]; then shoot "$PAD" pad today; else echo "No iPad Simulator here: the wide layout was not photographed."; fi
+if [ -n "$PAD" ]; then
+  start "$PAD"
+  shoot "$PAD" pad light large today
+  shoot "$PAD" pad-dark dark large today
+  finish "$PAD"
+else
+  echo "No iPad Simulator here: the wide layout was not photographed."
+fi

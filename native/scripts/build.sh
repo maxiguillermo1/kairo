@@ -30,8 +30,12 @@ command -v xcodegen >/dev/null || brew install xcodegen
 pass "Rust targets for iPhone and Simulator, xcodegen $(xcodegen --version 2>/dev/null | head -1)"
 
 step "The core's own tests"
-cargo test --workspace --quiet 2>&1 | tail -12
-pass "cargo test"
+TESTS=$(cargo test --workspace --quiet 2>&1) || { printf '%s\n' "$TESTS" | tail -40; fail "cargo test"; }
+# The last lines cargo prints are the documentation tests, which are none, so the totals are added
+# up here. A run that ran nothing is not a pass.
+RAN=$(printf '%s\n' "$TESTS" | awk '/^test result: ok/ { n += $4 } END { print n + 0 }')
+[ "$RAN" -gt 0 ] || fail "cargo test ran no tests"
+pass "cargo test, $RAN tests"
 
 step "Rust core for iPhone and Simulator"
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
