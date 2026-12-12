@@ -62,6 +62,13 @@ jobs:
             echo "-- last lines"
             tail -30 "$log"
           done
+          # Each failed UI test, step by step, with what was on the screen when it gave up.
+          for log in native/build/reports/*/xcodebuild-uitests.log; do
+            [ -f "$log" ] || continue
+            awk '/^Test Case .* started\.$/ { block = "" }
+                 { block = block $0 "\n" }
+                 /^Test Case .* failed \(/ { printf "%s", block }' "$log" | grep -E "^Test Case|^ *t = |SCREEN: |error:" | cut -c1-240 | head -400
+          done
       - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v7

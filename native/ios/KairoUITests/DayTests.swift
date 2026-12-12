@@ -19,6 +19,11 @@ final class DayTests: XCTestCase {
             if condition() { return }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
+        // What was on the screen instead goes to the log, line by line, so a failure in CI can be
+        // read without the result bundle.
+        for line in XCUIApplication().debugDescription.split(separator: "\n").prefix(160) {
+            print("SCREEN: \(line)")
+        }
         XCTFail("waited \(Int(timeout)) s for: \(what)")
     }
 
