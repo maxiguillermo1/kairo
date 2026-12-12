@@ -16,7 +16,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const STAND_IN = `#!/bin/bash
 # $0 is the stand-in's own name. One line per call: name, then the arguments, then the build env.
 name=$(basename "$0")
-echo "$name $* | APP_VARIANT=$APP_VARIANT KAIRO_LAUNCH_LOG=$KAIRO_LAUNCH_LOG KAIRO_REVISION=$KAIRO_REVISION" >> "$CALLS"
+echo "$name $* | APP_VARIANT=$APP_VARIANT KAIRO_LAUNCH_LOG=$KAIRO_LAUNCH_LOG KAIRO_REVISION=$KAIRO_REVISION NO_APPLE=$KAIRO_NO_APPLE_SIGN_IN" >> "$CALLS"
 arg() { local want=$1; shift; while [ $# -gt 0 ]; do [ "$1" = "$want" ] && { echo "$2"; return; }; shift; done; }
 case "$name" in
   npm) mkdir -p node_modules ;;
@@ -32,6 +32,10 @@ case "$name" in
       exit 0
     fi
     if [ -n "$BUILD_ERROR" ]; then echo "error: $BUILD_ERROR"; echo "** BUILD FAILED **"; exit 65; fi
+    if [ -n "$PERSONAL_TEAM" ] && [ "$KAIRO_NO_APPLE_SIGN_IN" != "1" ]; then
+      echo "/x/Kairo.xcodeproj: error: Personal development teams, including T, do not support the Sign in with Apple capability. (in target 'Kairo')"
+      echo "** BUILD FAILED **"; exit 65
+    fi
     app="$(arg -derivedDataPath "$@")/Build/Products/Release-iphoneos/Kairo.app"
     mkdir -p "$app" && echo "bundle" > "$app/main.jsbundle"
     echo "** BUILD SUCCEEDED **" ;;
@@ -103,7 +107,9 @@ describe('npm run phone', () => {
         expect(build).toMatch(/-destination id=00008150-TEST/);
         expect(build).toMatch(/DEVELOPMENT_TEAM=AB12CD34EF/);
         expect(build).toMatch(/-allowProvisioningDeviceRegistration/);
-        expect(build).toContain(`APP_VARIANT=production KAIRO_LAUNCH_LOG=1 KAIRO_REVISION=${t.revision}`);
+        expect(build).toContain(`APP_VARIANT=production KAIRO_LAUNCH_LOG=1 KAIRO_REVISION=${t.revision} NO_APPLE=`);
+        expect(build).toMatch(/NO_APPLE=$/);
+        expect(r.stdout).not.toMatch(/free/);
         expect(calls.find((c) => c.startsWith('npx expo prebuild'))).toContain(`KAIRO_LAUNCH_LOG=1 KAIRO_REVISION=${t.revision}`);
 
         const firstCopy = index(calls, /^xcrun devicectl device copy from/);
@@ -140,6 +146,45 @@ describe('npm run phone', () => {
         expect(r.status).toBe(1);
         expect(r.stdout).toMatch(/turn on Developer Mode/);
         expect(t.calls().some((c) => /install app/.test(c))).toBe(false);
+    });
+});
+
+describe('a free personal signing team', () => {
+    const builds = (calls) => calls.filter((c) => /^xcodebuild .* build \|/.test(c));
+    const prebuilds = (calls) => calls.filter((c) => c.startsWith('npx expo prebuild'));
+
+    it('gets Kairo without Sign in with Apple after Xcode refuses it, and later runs skip the refused build', () => {
+        const t = setup();
+        const first = t.phone(['--wait-minutes', '0'], { PHONE: '1', PERSONAL_TEAM: '1' });
+        expect(first.stdout).toContain('free personal team');
+        expect(first.stdout).toContain(`DONE: Kairo ${t.revision} is on Test iPhone and open.`);
+        expect(first.status).toBe(0);
+        let calls = t.calls();
+        expect(prebuilds(calls).map((c) => /NO_APPLE=1$/.test(c))).toEqual([false, true]);
+        expect(builds(calls).map((c) => /NO_APPLE=1$/.test(c))).toEqual([false, true]);
+        expect(calls.filter((c) => /install app/.test(c))).toHaveLength(1);
+
+        const second = t.phone(['--wait-minutes', '0'], { PHONE: '1', PERSONAL_TEAM: '1' });
+        expect(second.status).toBe(0);
+        calls = t.calls();
+        expect(prebuilds(calls).map((c) => /NO_APPLE=1$/.test(c))).toEqual([false, true, true]);
+        expect(builds(calls)).toHaveLength(3);
+    });
+
+    it('tries with Sign in with Apple again when asked to, as after joining the paid program', () => {
+        const t = setup();
+        t.phone(['--wait-minutes', '0'], { PHONE: '1', PERSONAL_TEAM: '1' });
+        const paid = t.phone(['--wait-minutes', '0', '--with-apple-sign-in'], { PHONE: '1' });
+        expect(paid.status).toBe(0);
+        expect(paid.stdout).not.toMatch(/free/);
+        expect(builds(t.calls()).at(-1)).toMatch(/NO_APPLE=$/);
+    });
+
+    it('does not hide any other build failure behind the fallback', () => {
+        const t = setup();
+        const r = t.phone(['--wait-minutes', '0'], { PHONE: '1', BUILD_ERROR: 'Personal development teams do not support the Push Notifications capability.' });
+        expect(r.status).toBe(1);
+        expect(builds(t.calls())).toHaveLength(1);
     });
 });
 

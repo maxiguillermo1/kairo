@@ -4,7 +4,7 @@
  *
  * @see docs/DEPLOYMENT.md
  */
-const { withPodfileProperties } = require('expo/config-plugins');
+const { withEntitlementsPlist, withPodfileProperties } = require('expo/config-plugins');
 const APP_VARIANT = process.env.APP_VARIANT ?? 'production';
 const IS_DEV_CLIENT = APP_VARIANT === 'development';
 /** Data sync keeps in the cloud: linked to the account, used only to run the app, never to track. */
@@ -47,6 +47,17 @@ const withOnlyDeclaredReasons = (config) => withPodfileProperties(config, (podfi
     podfile.modResults['apple.privacyManifestAggregationEnabled'] = 'false';
     return podfile;
 });
+/**
+ * `npm run phone` sets KAIRO_NO_APPLE_SIGN_IN=1 when the Mac's signing team is a free personal team,
+ * which cannot sign the Sign in with Apple entitlement. That build goes on the owner's own iPhone only.
+ * App Store and TestFlight builds never set it.
+ */
+const APPLE_SIGN_IN = process.env.KAIRO_NO_APPLE_SIGN_IN !== '1';
+/** A project generated with the entitlement keeps it in its file until something takes it out. */
+const withoutAppleSignIn = (config) => withEntitlementsPlist(config, (entitlements) => {
+    delete entitlements.modResults['com.apple.developer.applesignin'];
+    return entitlements;
+});
 const config = {
     name: IS_DEV_CLIENT ? 'Kairo (Dev)' : 'Kairo',
     slug: 'kairo',
@@ -69,7 +80,7 @@ const config = {
     },
     plugins: [
         'expo-sqlite',
-        'expo-apple-authentication',
+        ...(APPLE_SIGN_IN ? ['expo-apple-authentication'] : [withoutAppleSignIn]),
         'expo-secure-store',
         'expo-web-browser',
         [
@@ -104,7 +115,7 @@ const config = {
         bundleIdentifier: 'com.maxiguillermo.kairo',
         buildNumber: '1',
         supportsTablet: true,
-        usesAppleSignIn: true,
+        usesAppleSignIn: APPLE_SIGN_IN,
         infoPlist: {
             CFBundleDisplayName: IS_DEV_CLIENT ? 'Kairo Dev' : 'Kairo',
             // Audit row 38, decided 2026-12-06: iPhone backups keep reminders, the habits list,

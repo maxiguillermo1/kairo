@@ -114,3 +114,45 @@ describe('eas.json', () => {
         expect(eas.cli.appVersionSource).toBe('remote');
     });
 });
+
+// Gates 3 and 6. A free personal signing team cannot sign Sign in with Apple, so `npm run phone` can
+// build without it for the owner's own iPhone. Every other build keeps it, and nothing but that one
+// environment switch takes it out.
+describe('Sign in with Apple', () => {
+    const withSwitch = (value, load) => {
+        const previous = process.env.KAIRO_NO_APPLE_SIGN_IN;
+        if (value === undefined)
+            delete process.env.KAIRO_NO_APPLE_SIGN_IN;
+        else
+            process.env.KAIRO_NO_APPLE_SIGN_IN = value;
+        try {
+            return load();
+        }
+        finally {
+            if (previous === undefined)
+                delete process.env.KAIRO_NO_APPLE_SIGN_IN;
+            else
+                process.env.KAIRO_NO_APPLE_SIGN_IN = previous;
+        }
+    };
+
+    it('is in every build that does not ask to leave it out', () => {
+        for (const value of [undefined, '', '0', 'true']) {
+            const config = withSwitch(value, () => loadConfig('production'));
+            expect({ value, uses: config.ios.usesAppleSignIn, plugin: config.plugins.includes('expo-apple-authentication') }).toEqual({ value, uses: true, plugin: true });
+        }
+    });
+
+    it('is left out, with its entitlement removed, only when the phone build asks', async () => {
+        const config = withSwitch('1', () => loadConfig('production'));
+        expect(config.ios.usesAppleSignIn).toBe(false);
+        expect(config.plugins).not.toContain('expo-apple-authentication');
+        const remover = config.plugins.find((plugin) => typeof plugin === 'function' && plugin.name === 'withoutAppleSignIn');
+        expect(remover).toBeDefined();
+        // Run its entitlements mod on a project file that still holds the entitlement from an earlier build.
+        const modded = remover({ name: 'Kairo', slug: 'kairo' });
+        const held = { 'com.apple.developer.applesignin': ['Default'], 'keychain-access-groups': ['x'] };
+        const result = await modded.mods.ios.entitlements({ ...modded, modResults: held, modRequest: { nextMod: async (next) => next } });
+        expect(result.modResults).toEqual({ 'keychain-access-groups': ['x'] });
+    });
+});

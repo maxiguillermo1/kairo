@@ -5,6 +5,7 @@
  *   npm run phone                                  # the committed HEAD of this checkout
  *   npm run phone -- --revision origin/main        # what the auto-updater installs
  *   npm run phone -- --wait-minutes 0              # give up at once when no phone is there
+ *   npm run phone -- --with-apple-sign-in          # after moving from a free signing team to the paid one
  *
  * The method is Media Vault's `scripts/ios/phone.sh`. It builds the committed revision in a copy
  * beside this checkout (`../kairo-phone`, or KAIRO_PHONE_WORKTREE), so the working tree here is never
@@ -16,14 +17,14 @@
  * Exit codes: 0 installed and opened, 3 no phone (not a failure; the updater tries again), 1 failed.
  * Output lands in .tmp-phone/ here. macOS with Xcode only.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { phoneFromDestinations, teamFromSubject, parseLaunchLines, summarizeLaunches, buildProblem } = require('./lib/phone.js');
+const { phoneFromDestinations, teamFromSubject, parseLaunchLines, summarizeLaunches, buildProblem, isPersonalTeamRefusal } = require('./lib/phone.js');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -53,6 +54,24 @@ const step = (cmd, cmdArgs, logName, opts = {}) => {
     return { ok: r.status === 0, log: fs.readFileSync(logPath, 'utf8'), logPath };
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A long step: its output goes to a log, and a line each minute says it is still going. */
+const longStep = (cmd, cmdArgs, logName, opts = {}) => new Promise((resolve) => {
+    const logPath = path.join(out, logName);
+    const fd = fs.openSync(logPath, 'w');
+    const started = Date.now();
+    const tick = setInterval(() => process.stdout.write(`  still working, ${Math.round((Date.now() - started) / 60_000)} min so far\n`), Number(process.env.KAIRO_PHONE_TICK_MS) || 60_000);
+    const done = (ok) => {
+        clearInterval(tick);
+        fs.closeSync(fd);
+        resolve({ ok, log: fs.readFileSync(logPath, 'utf8'), logPath });
+    };
+    const child = spawn(cmd, cmdArgs, { stdio: ['ignore', fd, fd], ...opts });
+    child.on('error', (error) => {
+        fs.writeSync(fd, `${cmd} could not start: ${error.message}\n`);
+        done(false);
+    });
+    child.on('close', (code) => done(code === 0));
+});
 
 if (process.platform !== 'darwin') stop('this needs a Mac with Xcode. A Linux or cloud session cannot reach an iPhone.');
 if (/\s/.test(root) || /\s/.test(worktree)) stop('the repo path or the phone copy path contains spaces, which the iOS build refuses.');
@@ -94,7 +113,7 @@ fs.mkdirSync(path.dirname(lockStamp), { recursive: true });
 const lockSha = run('git', ['-C', worktree, 'rev-parse', 'HEAD:package-lock.json']).trim();
 if (!fs.existsSync(path.join(worktree, 'node_modules')) || (fs.existsSync(lockStamp) ? fs.readFileSync(lockStamp, 'utf8') : '') !== lockSha) {
     say('Installing packages in the phone copy (a few minutes when they change)');
-    const r = step('npm', ['ci'], 'npm-ci.log', { cwd: worktree, env });
+    const r = await longStep('npm', ['ci'], 'npm-ci.log', { cwd: worktree, env });
     if (!r.ok) stop(`npm ci failed. Log: ${r.logPath}`);
     fs.writeFileSync(lockStamp, lockSha);
 }
@@ -110,11 +129,22 @@ while (!found.phone && fs.existsSync(workspace) && Date.now() < deadline) {
 }
 if (!found.phone && fs.existsSync(workspace)) stop(`Xcode sees no iPhone${waitMinutes ? ` after ${waitMinutes} minutes` : ''}.`, 3);
 
-say('Generating the iOS project');
-let r = step('npx', ['expo', 'prebuild', '--platform', 'ios', '--no-install'], 'prebuild.log', { cwd: worktree, env });
-if (!r.ok) stop(`expo prebuild failed. Log: ${r.logPath}`);
-r = step('pod', ['install'], 'pod-install.log', { cwd: path.join(worktree, 'ios'), env });
-if (!r.ok) stop(`pod install failed. Log: ${r.logPath}`);
+if (spawnSync('pod', ['--version'], { stdio: 'ignore' }).status !== 0) stop('CocoaPods is not installed. Run: brew install cocoapods, then run this again.');
+// A free personal signing team cannot sign Sign in with Apple. Once a build has met that, this copy
+// remembers it and builds without the entitlement (app.config.js), for this iPhone only.
+const personalTeamMark = path.join(worktree, '.tmp-phone-build', 'personal-team');
+if (args.includes('--with-apple-sign-in')) fs.rmSync(personalTeamMark, { force: true });
+let personalTeam = fs.existsSync(personalTeamMark);
+const buildEnv = () => (personalTeam ? { ...env, KAIRO_NO_APPLE_SIGN_IN: '1' } : env);
+let r;
+async function generateProject() {
+    say(`Generating the iOS project${personalTeam ? ' without Sign in with Apple (free signing team)' : ''}`);
+    r = await longStep('npx', ['expo', 'prebuild', '--platform', 'ios', '--no-install'], 'prebuild.log', { cwd: worktree, env: buildEnv() });
+    if (!r.ok) stop(`expo prebuild failed. Log: ${r.logPath}`);
+    r = await longStep('pod', ['install'], 'pod-install.log', { cwd: path.join(worktree, 'ios'), env: buildEnv() });
+    if (!r.ok) stop(`pod install failed. Log: ${r.logPath}`);
+}
+await generateProject();
 
 if (!found.phone) {
     say('Looking for the iPhone');
@@ -144,12 +174,21 @@ if (!team) {
 }
 if (!team) stop('no Apple Development certificate on this Mac. Add your Apple ID in Xcode → Settings → Accounts, then run this again.');
 const derived = path.join(worktree, '.tmp-phone-build');
-r = step('xcodebuild', [
+const build = () => longStep('xcodebuild', [
     '-workspace', workspace, '-scheme', 'Kairo', '-configuration', 'Release',
     '-destination', `id=${phone.id}`, '-derivedDataPath', derived,
     '-allowProvisioningUpdates', '-allowProvisioningDeviceRegistration',
     `DEVELOPMENT_TEAM=${team}`, 'CODE_SIGN_STYLE=Automatic', 'build',
-], 'xcodebuild.log', { cwd: worktree, env });
+], 'xcodebuild.log', { cwd: worktree, env: buildEnv() });
+r = await build();
+if (!r.log.includes('BUILD SUCCEEDED') && !personalTeam && isPersonalTeamRefusal(r.log)) {
+    process.stdout.write('\nYour signing team is a free personal team, which cannot sign Sign in with Apple.\nBuilding Kairo for this iPhone without it. Everything else is the same; signing in with Apple needs the paid Apple Developer Program.\n');
+    personalTeam = true;
+    fs.writeFileSync(personalTeamMark, `${new Date().toISOString()}\n`);
+    await generateProject();
+    say('Building and signing again');
+    r = await build();
+}
 if (!r.ok || !r.log.includes('BUILD SUCCEEDED')) {
     const errors = r.log.split('\n').filter((l) => /error:/.test(l)).slice(0, 12).join('\n');
     if (errors) process.stdout.write(`${errors}\n`);
@@ -178,6 +217,7 @@ const results = { revision, phone: phone.name, launchRequestedAt, ...summary };
 fs.writeFileSync(path.join(runDir, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
 
 process.stdout.write(`\nDONE: Kairo ${revision} is on ${phone.name} and open.\n`);
+if (personalTeam) process.stdout.write('Built without Sign in with Apple (free signing team). iOS stops opening such a build after 7 days; run this again to renew it. Once the Mac has the paid team: npm run phone -- --with-apple-sign-in\n');
 if (summary?.thisLaunch) {
     const t = summary.thisLaunch;
     process.stdout.write(`Today drew ${t.fromRequestMs} ms after the Mac asked the phone to open Kairo (measured; includes devicectl's own time).\n`);

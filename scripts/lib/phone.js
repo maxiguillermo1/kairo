@@ -86,9 +86,17 @@ const PROBLEMS = [
     [/isn't registered in your developer account/i, 'the iPhone is not registered for development yet. The script passes -allowProvisioningDeviceRegistration, so run it again with the phone unlocked; if it repeats, open ios/Kairo.xcworkspace in the phone copy once and press Run.'],
     [/developer mode/i, 'turn on Developer Mode on the iPhone (Settings → Privacy & Security → Developer Mode). It restarts. Then run this again.'],
     [/Personal development teams.*Sign in with Apple|Sign in with Apple.*Personal development team/i, 'Kairo uses Sign in with Apple, which a free Apple ID cannot sign. It needs the Apple Developer Program team that will ship Kairo.'],
+    [/cannot be registered to your development team|Failed to register bundle identifier/i, 'this signing team cannot use the app id com.maxiguillermo.kairo, most likely because another of your teams registered it. Xcode → Settings → Accounts lists your teams. Run it with the owning team: KAIRO_APPLE_TEAM_ID=<its 10-character id> npm run phone.'],
     [/No Accounts|No signing certificate|no account for team/i, 'Xcode has no signing account. Add your Apple ID in Xcode → Settings → Accounts, then run this again.'],
     [/device is locked|is passcode protected/i, 'unlock the iPhone and run this again.'],
 ];
+
+const PERSONAL_TEAM = /Personal development teams[^\n]*do not support the Sign in with Apple capability/i;
+
+/** Xcode's refusal to sign Sign in with Apple with a free personal team. The build can go on without it. */
+function isPersonalTeamRefusal(log) {
+    return PERSONAL_TEAM.test(String(log));
+}
 
 function buildProblem(log) {
     for (const [pattern, fix] of PROBLEMS) if (pattern.test(log)) return fix;
@@ -122,4 +130,4 @@ function launchAgentPlist({ label, node, script, root, path, log }) {
 `;
 }
 
-module.exports = { phoneFromDestinations, teamFromSubject, parseLaunchLines, summarizeLaunches, nextUpdateStep, buildProblem, launchAgentPlist };
+module.exports = { phoneFromDestinations, teamFromSubject, parseLaunchLines, summarizeLaunches, nextUpdateStep, buildProblem, isPersonalTeamRefusal, launchAgentPlist };

@@ -5,6 +5,7 @@ const {
     summarizeLaunches,
     nextUpdateStep,
     buildProblem,
+    isPersonalTeamRefusal,
     launchAgentPlist,
 } = require('./phone');
 
@@ -95,7 +96,17 @@ describe('buildProblem', () => {
         expect(buildProblem('error: Developer Mode disabled on the device')).toMatch(/Developer Mode/);
         expect(buildProblem('error: Personal development teams, including "Maxi", do not support the Sign in with Apple capability.')).toMatch(/Apple Developer Program/);
         expect(buildProblem('error: No Accounts: Add a new account in Accounts settings.')).toMatch(/Xcode → Settings → Accounts/);
+        expect(buildProblem('error: Failed to register bundle identifier: The app identifier "com.maxiguillermo.kairo" cannot be registered to your development team because it is not available.')).toMatch(/KAIRO_APPLE_TEAM_ID/);
         expect(buildProblem('** BUILD SUCCEEDED **')).toBeNull();
+    });
+});
+
+describe('isPersonalTeamRefusal', () => {
+    it('knows Xcode\'s refusal to sign Sign in with Apple with a free team, and nothing else', () => {
+        expect(isPersonalTeamRefusal('/x/Kairo.xcodeproj: error: Personal development teams, including "Maxi Guillermo", do not support the Sign in with Apple capability. (in target \'Kairo\' from project \'Kairo\')')).toBe(true);
+        expect(isPersonalTeamRefusal("error: Device isn't registered in your developer account")).toBe(false);
+        expect(isPersonalTeamRefusal('error: Personal development teams do not support the Push Notifications capability.')).toBe(false);
+        expect(isPersonalTeamRefusal('** BUILD SUCCEEDED **')).toBe(false);
     });
 });
 

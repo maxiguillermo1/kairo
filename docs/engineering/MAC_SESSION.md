@@ -57,7 +57,7 @@ npm run phone
 
 Ten to thirty minutes the first time, a few minutes after. It builds the committed revision as Release in `~/Developer/kairo-phone`, signs it with the team in the Mac's Apple Development certificate, installs it and opens it. Kairo then runs on the phone with no Mac, and your data on the phone stays across updates. It prints how long Today took to draw on this launch, from the phone's own launch log (`src/perf/launchLog.js`). Run it three times for three launches. Send back the printed times, the phone model and iOS version, and `.tmp-phone/<revision>/results.json`.
 
-If it stops, the message names the fix. Kairo uses Sign in with Apple, which only an Apple Developer Program team can sign; a free Apple ID stops at signing.
+If it stops, the message names the fix. Kairo uses Sign in with Apple, which only an Apple Developer Program team can sign. When Xcode refuses it for a free personal team, the script says so, builds again without that entitlement (`KAIRO_NO_APPLE_SIGN_IN=1` in `app.config.js`, for this iPhone only) and remembers it for later runs; iOS stops opening a free team's build after seven days (reported, Apple's free provisioning), and a new run renews it. After joining the paid program, run `npm run phone -- --with-apple-sign-in` once. The Mac copy has only `.env.development`, so this Release build has sync off, which is right until step 2's migrations are on the live project.
 
 Then, to keep the phone on the newest commit without asking:
 
