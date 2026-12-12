@@ -6,7 +6,9 @@ import SwiftUI
 @MainActor
 final class Timeline: ObservableObject {
     @Published private(set) var today: String
-    @Published private(set) var yearMap: YearMap?
+    /// year → its map. The Year screen shows one year and Today shows this month, which can be
+    /// in different years, so each is kept under its own year.
+    @Published private(set) var yearMaps: [Int: YearMap] = [:]
     @Published private(set) var journal: [DayEntry] = []
     @Published private(set) var entries: [String: DayEntry] = [:]
     @Published private(set) var habits: [String: [HabitState]] = [:]
@@ -64,10 +66,17 @@ final class Timeline: ObservableObject {
         return error.localizedDescription
     }
 
-    /// Reads everything the screens show. Called at launch and when the app comes back to the front.
+    /// Reads everything the screens show. Called at launch, when the app comes back to the front,
+    /// and when the day changes under it (midnight, or the clock or time zone being set).
     func refresh() async {
+        let was = today
         today = DayKey.key(for: Date())
-        await loadYear()
+        // A Year screen left on this year follows into the new one. One left on another year stays.
+        if shownYear == DayKey.year(of: was) {
+            shownYear = DayKey.year(of: today)
+        }
+        await loadYear(shownYear)
+        await loadYear(DayKey.year(of: today))
         await loadJournal()
         await load(day: today)
         if let pickedDay {
@@ -75,10 +84,17 @@ final class Timeline: ObservableObject {
         }
     }
 
-    func loadYear() async {
-        let year = shownYear
-        if let map = await ask({ try $0.yearMap(year: Int32(year)) }), year == shownYear {
-            yearMap = map
+    func loadYear(_ year: Int) async {
+        if let map = await ask({ try $0.yearMap(year: Int32(year)) }) {
+            yearMaps[year] = map
+        }
+    }
+
+    /// Reads again the year a changed day is in, when a screen is showing that year.
+    private func reloadYear(of day: String) async {
+        let year = DayKey.year(of: day)
+        if year == shownYear || year == DayKey.year(of: today) {
+            await loadYear(year)
         }
     }
 
@@ -144,12 +160,11 @@ final class Timeline: ObservableObject {
         }
     }
 
-    func addReminder(_ title: String, on day: String) {
-        Task {
-            if let list = await ask({ try $0.addReminder(day: day, title: title) }) {
-                reminders[day] = list
-            }
-        }
+    /// True when the core kept the reminder, so the field that held its words can be emptied.
+    func addReminder(_ title: String, on day: String) async -> Bool {
+        guard let list = await ask({ try $0.addReminder(day: day, title: title) }) else { return false }
+        reminders[day] = list
+        return true
     }
 
     func setReminder(_ id: String, done: Bool, on day: String) {
@@ -218,14 +233,14 @@ final class Timeline: ObservableObject {
 
     func show(year: Int) {
         shownYear = year
-        Task { await loadYear() }
+        Task { await loadYear(year) }
     }
 
     func setMood(_ mood: MoodGrade, on day: String) {
         Task {
             if let saved = await ask({ try $0.setMood(day: day, mood: mood) }) {
                 entries[day] = saved
-                await loadYear()
+                await reloadYear(of: day)
                 await loadJournal()
             }
         }
@@ -244,7 +259,7 @@ final class Timeline: ObservableObject {
         Task {
             if await ask({ try $0.deleteDay(day: day) }) != nil {
                 entries[day] = nil
-                await loadYear()
+                await reloadYear(of: day)
                 await loadJournal()
             }
         }

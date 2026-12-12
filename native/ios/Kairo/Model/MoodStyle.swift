@@ -39,11 +39,12 @@ extension MoodGrade {
         }
     }
 
-    /// Text on top of `color`: dark on the two light grades.
+    /// Text on top of `color`. White reads on the dark green alone (5.5 to 1). On the other five
+    /// black is the one that clears 4.5 to 1: white on B is 3.3 and on F 3.4.
     var inkOnColor: Color {
         switch self {
-        case .c, .d, .a: return .black
-        default: return .white
+        case .aPlus: return .white
+        default: return .black
         }
     }
 }

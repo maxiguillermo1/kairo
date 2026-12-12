@@ -3,8 +3,10 @@ import SwiftUI
 /// The day's reminders: things to remember, in the order they were written. A tap marks one done.
 struct ReminderList: View {
     @EnvironmentObject private var timeline: Timeline
+    @Environment(\.dynamicTypeSize) private var textSize
     let day: String
     @State private var draft = ""
+    @State private var doneTaps = 0
     /// The reminder whose time of day is being set.
     @State private var timing: DayReminder?
 
@@ -13,32 +15,34 @@ struct ReminderList: View {
             Text("Reminders")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
 
             ForEach(timeline.reminders[day] ?? [], id: \.id) { reminder in
                 Button {
+                    doneTaps += 1
                     timeline.setReminder(reminder.id, done: !reminder.done, on: day)
                 } label: {
-                    HStack(spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: reminder.done ? "checkmark.circle.fill" : "circle")
                             .font(.title3)
-                            .foregroundStyle(reminder.done ? Color.accentColor : Color.secondary)
-                        Text(reminder.title)
-                            .strikethrough(reminder.done)
-                            .foregroundStyle(reminder.done ? Color.secondary : Color.primary)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        if let minutes = reminder.remindMinutes {
-                            Text(ReminderTime.label(minutes: minutes))
-                                .font(.subheadline)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                            .foregroundStyle(reminder.done ? Color.primary : Color.secondary)
+                        // At very large text the time goes under the words, so both can be read.
+                        if textSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 2) {
+                                words(reminder)
+                                time(reminder)
+                            }
+                            Spacer(minLength: 0)
+                        } else {
+                            words(reminder)
+                            Spacer(minLength: 0)
+                            time(reminder)
                         }
                     }
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .sensoryFeedback(.selection, trigger: reminder.done)
+                .buttonStyle(PressStyle())
                 .accessibilityLabel(reminder.title)
                 .accessibilityValue(spoken(reminder))
                 .accessibilityAction(named: "Set a Time") { timing = reminder }
@@ -53,25 +57,50 @@ struct ReminderList: View {
                 }
             }
 
-            TextField("Add a reminder", text: $draft)
+            TextField("Reminder", text: $draft, prompt: Text("Add a reminder").foregroundStyle(.secondary))
                 .textFieldStyle(.plain)
                 .submitLabel(.done)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityLabel("Add a reminder")
                 .accessibilityIdentifier("new-reminder")
                 .onSubmit {
                     let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    draft = ""
-                    if !title.isEmpty {
-                        timeline.addReminder(title, on: day)
+                    guard !title.isEmpty else {
+                        draft = ""
+                        return
+                    }
+                    // The words stay in the field until the core has kept them.
+                    Task {
+                        if await timeline.addReminder(title, on: day) { draft = "" }
                     }
                 }
         }
+        // One tick for a tap, none when a day's reminders only arrive from storage.
+        .sensoryFeedback(.selection, trigger: doneTaps)
         .sheet(item: $timing) { reminder in
             ReminderTimeSheet(reminder: reminder) { minutes in
                 timeline.setReminder(reminder.id, time: minutes, on: day)
             }
+            .showsProblems()
+        }
+    }
+
+    private func words(_ reminder: DayReminder) -> some View {
+        Text(reminder.title)
+            .strikethrough(reminder.done)
+            .foregroundStyle(reminder.done ? Color.secondary : Color.primary)
+            .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder
+    private func time(_ reminder: DayReminder) -> some View {
+        if let minutes = reminder.remindMinutes {
+            Text(ReminderTime.label(minutes: minutes))
+                .font(.subheadline)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -99,6 +128,8 @@ private struct ReminderTimeSheet: View {
 
     var body: some View {
         NavigationStack {
+            // It scrolls, so at large text the sentence and Remove Time can still be reached.
+            ScrollView {
             VStack(spacing: 16) {
                 DatePicker("Time of day", selection: $time, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
@@ -112,10 +143,11 @@ private struct ReminderTimeSheet: View {
                         save(nil)
                         dismiss()
                     }
+                    .frame(minHeight: 44)
                 }
-                Spacer(minLength: 0)
             }
             .padding()
+            }
             .navigationTitle(reminder.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -130,6 +162,6 @@ private struct ReminderTimeSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }

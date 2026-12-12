@@ -18,6 +18,7 @@ struct DayPhoto: View {
             Text("Photo")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
 
             if let image {
                 Image(uiImage: image)
@@ -26,9 +27,20 @@ struct DayPhoto: View {
                     .frame(maxWidth: .infinity, maxHeight: 340)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .accessibilityLabel("Photo for this day")
-                HStack(spacing: 20) {
-                    PhotosPicker("Choose another", selection: $picked, matching: .images)
-                    Button("Remove", role: .destructive) { timeline.removePhoto(on: day) }
+                HStack(spacing: 24) {
+                    PhotosPicker(selection: $picked, matching: .images) {
+                        Text(saving ? "Saving…" : "Choose another")
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(saving)
+                    Button(role: .destructive) { timeline.removePhoto(on: day) } label: {
+                        Text("Remove")
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(saving)
+                    .accessibilityLabel("Remove photo")
                 }
                 .font(.subheadline)
             } else {
@@ -40,9 +52,6 @@ struct DayPhoto: View {
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .disabled(saving)
-                Text("Stays on this iPhone. Never synced.")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
             }
         }
         .task(id: path) {
@@ -50,7 +59,10 @@ struct DayPhoto: View {
                 image = nil
                 return
             }
-            image = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: path) }.value
+            let loaded = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: path) }.value
+            // The day or its photo changed while this one was being read: it is no longer the one to show.
+            guard !Task.isCancelled else { return }
+            image = loaded
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }

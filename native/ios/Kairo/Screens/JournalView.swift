@@ -46,6 +46,8 @@ private struct JournalMonth {
 private struct JournalRow: View {
     let entry: DayEntry
     let open: () -> Void
+    /// Grows with the text, so "A+" set very large still sits inside its badge.
+    @ScaledMetric(relativeTo: .subheadline) private var badge: CGFloat = 36
 
     var body: some View {
         Button(action: open) {
@@ -53,23 +55,23 @@ private struct JournalRow: View {
                 Text(entry.mood.letter)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(entry.mood.inkOnColor)
-                    .frame(width: 36, height: 36)
+                    .frame(minWidth: badge, minHeight: badge)
                     .background(entry.mood.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DayKey.weekdayAndDay(for: entry.day))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     if !entry.note.isEmpty {
+                        // The person's own words are the content here, so they are not grayed.
                         Text(entry.note)
                             .font(.body)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
                             .lineLimit(3)
                     }
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(DayKey.short(for: entry.day)), mood \(entry.mood.letter), \(entry.mood.meaning)\(entry.note.isEmpty ? "" : ". \(entry.note)")")
     }
 }

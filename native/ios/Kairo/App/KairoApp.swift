@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct KairoApp: App {
@@ -18,6 +19,10 @@ struct KairoApp: App {
                     if phase == .active {
                         Task { await timeline.refresh() }
                     }
+                }
+                // Midnight, or the clock or time zone being set, while Kairo is open: "Today" moves on.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    Task { await timeline.refresh() }
                 }
         }
     }

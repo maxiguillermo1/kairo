@@ -18,10 +18,15 @@ extension HabitKind {
 /// The day's habits: a tap checks one off or clears it. Context for the day's color, not a score.
 struct HabitStrip: View {
     @EnvironmentObject private var timeline: Timeline
+    @Environment(\.dynamicTypeSize) private var textSize
     let day: String
     @State private var choosing = false
+    @State private var taps = 0
 
-    private let columns = [GridItem(.adaptive(minimum: 136), spacing: 8)]
+    /// Two or more across, or one to a line when the names are set very large.
+    private var columns: [GridItem] {
+        textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 136), spacing: 8)]
+    }
 
     var body: some View {
         let shown = (timeline.habits[day] ?? []).filter { $0.tracked }
@@ -30,35 +35,42 @@ struct HabitStrip: View {
                 Text("Habits")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Choose") { choosing = true }
                     .font(.subheadline)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
                     .accessibilityLabel("Choose which habits show")
             }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                 ForEach(shown, id: \.habit) { state in
                     Button {
+                        taps += 1
                         timeline.setHabit(state.habit, checked: !state.checked, on: day)
                     } label: {
-                        Label(state.label, systemImage: state.habit.symbol)
-                            .font(.subheadline)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        // Done is a filled chip and a checkmark: told by shape as well as by tone.
+                        Label(state.label, systemImage: state.checked ? "checkmark" : state.habit.symbol)
+                            .font(.subheadline.weight(state.checked ? .semibold : .regular))
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, 12)
-                            .foregroundStyle(state.checked ? Color.white : Color.primary)
-                            .background(state.checked ? Color.accentColor : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .foregroundStyle(state.checked ? Color(.systemBackground) : Color.primary)
+                            .background(state.checked ? Color.primary : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    .sensoryFeedback(.selection, trigger: state.checked)
+                    .buttonStyle(PressStyle())
                     .accessibilityLabel(state.label)
                     .accessibilityValue(state.checked ? "Done" : "Not done")
                     .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                 }
             }
+            // One tick for a tap, none when a day's habits only arrive from storage.
+            .sensoryFeedback(.selection, trigger: taps)
         }
         .sheet(isPresented: $choosing) {
             HabitChooser(day: day)
                 .presentationDetents([.medium, .large])
+                .showsProblems()
         }
     }
 }

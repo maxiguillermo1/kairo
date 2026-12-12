@@ -65,8 +65,12 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .disabled(reading)
                 }
             }
+            // Open until the file is read and what it did is shown: closing sooner lost the answer.
+            .interactiveDismissDisabled(reading)
+            .showsProblems()
             .confirmationDialog("Clear all data?", isPresented: $confirming, titleVisibility: .visible) {
                 Button("Clear Everything", role: .destructive) {
                     timeline.clearAll()

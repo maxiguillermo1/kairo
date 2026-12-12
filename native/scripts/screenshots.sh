@@ -33,7 +33,8 @@ shoot() {
   xcrun simctl ui "$udid" content_size "$size" || echo "note: this Simulator did not take text size $size"
   for tab in "$@"; do
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null || true
-    xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo YES -KairoTab "$tab" > /dev/null
+    # shellcheck disable=SC2086
+    xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo YES -KairoTab "$tab" ${EXTRA:-} > /dev/null
     sleep 7
     xcrun simctl io "$udid" screenshot "$OUT/$label-$tab.png" > /dev/null
     sips -Z 1000 -s format jpeg -s formatOptions 45 "$OUT/$label-$tab.png" --out "$OUT/$label-$tab.jpg" > /dev/null
@@ -63,13 +64,15 @@ if [ -n "$PHONE" ]; then
   # Polish is judged where it is hardest: on black, and at the largest text a person can set.
   shoot "$PHONE" phone-dark dark large today year journal
   shoot "$PHONE" phone-xxl light accessibility-extra-extra-extra-large today year journal
+  # What a person who has turned on Differentiate Without Color sees: a letter in each cell.
+  EXTRA="-KairoLetters YES" shoot "$PHONE" phone-letters light large year
   finish "$PHONE"
 fi
 # An iPad is wide enough for the two-pane layout the iPhone Duo gets when opened.
 PAD=$(device "iPad" || true)
 if [ -n "$PAD" ]; then
   start "$PAD"
-  shoot "$PAD" pad light large today
+  shoot "$PAD" pad light large today journal
   shoot "$PAD" pad-dark dark large today
   finish "$PAD"
 else

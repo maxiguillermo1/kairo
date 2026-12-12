@@ -18,6 +18,14 @@ enum DayKey {
         String(format: "%04d-%02d-%02d", year, month, day)
     }
 
+    /// Dates are put into words on the same calendar the keys are on. The phone's own calendar may
+    /// be another one (Islamic, Hebrew, Buddhist), and its month names over these days would be wrong.
+    private static var words: Date.FormatStyle {
+        var style = Date.FormatStyle.dateTime
+        style.calendar = calendar
+        return style
+    }
+
     static func date(for key: String) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
@@ -35,31 +43,31 @@ enum DayKey {
     /// "Friday, December 11" for the editor's title.
     static func title(for key: String) -> String {
         guard let date = date(for: key) else { return key }
-        return date.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        return date.formatted(words.weekday(.wide).month(.wide).day())
     }
 
     /// "December", in the phone's language. (A calendar built by hand has no locale, and its own
     /// month names come out as "M12".)
     static func monthName(_ month: Int) -> String {
         guard let date = calendar.date(from: DateComponents(year: 2001, month: month, day: 15, hour: 12)) else { return "" }
-        return date.formatted(.dateTime.month(.wide))
+        return date.formatted(words.month(.wide))
     }
 
     /// "Saturday 12" for a journal row under its month.
     static func weekdayAndDay(for key: String) -> String {
         guard let date = date(for: key) else { return key }
-        return date.formatted(.dateTime.weekday(.wide).day())
+        return date.formatted(words.weekday(.wide).day())
     }
 
     /// "December 2026" for a journal section.
     static func monthTitle(for key: String) -> String {
         guard let date = date(for: key) else { return String(key.prefix(7)) }
-        return date.formatted(.dateTime.month(.wide).year())
+        return date.formatted(words.month(.wide).year())
     }
 
     /// "Dec 11, 2026" for a journal row.
     static func short(for key: String) -> String {
         guard let date = date(for: key) else { return key }
-        return date.formatted(.dateTime.month(.abbreviated).day().year())
+        return date.formatted(words.month(.abbreviated).day().year())
     }
 }

@@ -194,13 +194,76 @@ final class DayTests: XCTestCase {
         // there too, so the month is more than one picture.
         let today = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "mood B, Good, today")).firstMatch
         XCTAssertTrue(today.waitForExistence(timeout: 15), "VoiceOver cannot reach today on the year map")
-        let empty = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", ", no mood"))
-        XCTAssertGreaterThanOrEqual(empty.count, 27, "the other days of the month are not each reachable")
+        // Every day of this month up to today is its own button, and no day after today is one:
+        // a day still to come cannot be opened.
+        let gregorian = Calendar(identifier: .gregorian)
+        let month = Date().formatted(.dateTime.month(.wide))
+        let thisMonth = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", ", \(month) "))
+        XCTAssertEqual(thisMonth.count, gregorian.component(.day, from: Date()), "this month's days are not each reachable, or a day to come is")
 
         today.tap()
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), "opening today from the year map did not show the day")
         waitUntil("the opened day to show its mood") { app.buttons["Mood B, Good"].firstMatch.isSelected }
+    }
+
+    func testANoteStillBeingTypedIsKeptWhenTheAppIsClosed() {
+        let store = "uitest-\(UUID().uuidString).db"
+        var app = launch(store: store)
+        let good = app.buttons["Mood B, Good"]
+        XCTAssertTrue(good.waitForExistence(timeout: 30))
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        waitUntil("the note to open once the day has a mood") { note.isEnabled }
+        note.tap()
+        note.typeText("walked home")
+        // No Done and no tap elsewhere: the keyboard is still up when the app is left and closed.
+        XCUIDevice.shared.press(.home)
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        app.terminate()
+
+        app = launch(store: store)
+        let again = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 30))
+        waitUntil("the unfinished note to be there after the app was closed") { (again.value as? String) == "walked home" }
+    }
+
+    func testRemovingADaysMoodAsksFirst() {
+        let app = launch(store: "uitest-\(UUID().uuidString).db")
+        let good = app.buttons["Mood B, Good"]
+        XCTAssertTrue(good.waitForExistence(timeout: 30))
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        app.buttons["More for this day"].tap()
+        let remove = app.buttons["Remove Mood and Note"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        remove.tap()
+        // Nothing is removed until the person says so a second time.
+        let confirm = app.buttons["Remove"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "removing a day did not ask first")
+        XCTAssertTrue(good.isSelected, "the mood went before the person confirmed")
+        confirm.tap()
+        waitUntil("the day to have no mood") { good.exists && !good.isSelected }
+    }
+
+    func testMonthsKeepTheirNamesWhenThePhoneUsesAnotherCalendar() {
+        // The days are Gregorian whatever calendar the phone shows, so their months must be named
+        // on that calendar too. Here the phone is set to the Islamic calendar.
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-KairoStore", "uitest-\(UUID().uuidString).db", "-KairoTab", "year",
+            "-AppleLocale", "en_US@calendar=islamic-civil",
+        ]
+        app.launch()
+        var words = Date.FormatStyle.dateTime
+        words.calendar = Calendar(identifier: .gregorian)
+        words.locale = Locale(identifier: "en_US")
+        let monthAndYear = Date().formatted(words.month(.wide)) + " " + String(Calendar(identifier: .gregorian).component(.year, from: Date()))
+        let heading = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", monthAndYear)).firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 30), "no month is named \(monthAndYear) when the phone uses another calendar")
     }
 
     func testANoteWaitsForAMood() {

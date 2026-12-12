@@ -27,6 +27,8 @@ mkdir -p "$OUT"
 step "Tools"
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null
 command -v xcodegen >/dev/null || brew install xcodegen
+# Which Xcode and SDK built this, for the record: the iPhone Duo's behaviors need the iOS 27.1 SDK.
+echo "$(xcodebuild -version | tr '\n' ' '), iOS SDK $(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo unknown)"
 pass "Rust targets for iPhone and Simulator, xcodegen $(xcodegen --version 2>/dev/null | head -1)"
 
 step "The core's own tests"
