@@ -99,3 +99,46 @@ struct FlowLayout: Layout {
         }
     }
 }
+
+/// Light, dark, or whatever the iPhone is set to. Kept on this phone in UserDefaults.
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+
+    static let key = "appearance"
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .system: return "Match iPhone"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
+/// A sun or a moon: a tap turns the app to the other one.
+struct AppearanceToggle: View {
+    @AppStorage(Appearance.key) private var chosen = Appearance.system
+    @Environment(\.colorScheme) private var showing
+
+    var body: some View {
+        let dark = showing == .dark
+        Button {
+            chosen = dark ? .light : .dark
+        } label: {
+            Image(systemName: dark ? "sun.max" : "moon")
+                .font(.footnote.weight(.medium))
+                .frame(width: Page.control, height: Page.control)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(dark ? "Light mode" : "Dark mode")
+        .sensoryFeedback(.selection, trigger: chosen)
+    }
+}

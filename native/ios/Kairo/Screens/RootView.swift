@@ -75,7 +75,10 @@ struct RootView: View {
                 }
                 .navigationTitle("Today")
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { settingsButton }
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        AppearanceToggle()
+                        settingsButton
+                    }
                 }
             }
             .tabItem { TabLabel("Today", symbol: "sun.max") }
@@ -125,7 +128,10 @@ struct RootView: View {
                 .toolbar {
                     // Everything the tabs offer is here too: the journal is not lost when the Duo opens.
                     ToolbarItem(placement: .topBarLeading) {
-                        PaneSwitch(pane: $leftPane)
+                        HStack(spacing: 6) {
+                            PaneSwitch(pane: $leftPane)
+                            AppearanceToggle()
+                        }
                     }
                 }
             }
@@ -256,10 +262,13 @@ private struct PaneSwitch: View {
 
     private func segment(_ name: String, chosen: Bool) -> some View {
         Text(name)
-            .font(.footnote.weight(chosen ? .semibold : .regular))
+            .font(.caption.weight(chosen ? .semibold : .regular))
             .foregroundStyle(chosen ? Color.primary : Color.secondary)
+            .lineLimit(1)
+            // The word sets the segment's width, so "Journal" is never cut short.
+            .fixedSize()
             .padding(.horizontal, 12)
-            .frame(minWidth: 64, minHeight: 28)
+            .frame(minWidth: 56, minHeight: 28)
             .background {
                 if chosen {
                     Capsule()

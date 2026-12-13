@@ -5,6 +5,7 @@ import UIKit
 struct KairoApp: App {
     @State private var timeline: Timeline
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
@@ -14,6 +15,7 @@ struct KairoApp: App {
         WindowGroup {
             RootView()
                 .environment(timeline)
+                .preferredColorScheme(appearance.scheme)
                 .task { await timeline.refresh() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {

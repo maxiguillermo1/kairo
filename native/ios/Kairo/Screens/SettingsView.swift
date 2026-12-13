@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var picking = false
     @State private var reading = false
     @State private var outcome: Outcome?
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     private struct Outcome: Identifiable {
         let id = UUID()
@@ -52,6 +53,14 @@ struct SettingsView: View {
                     Button("Clear All Data", role: .destructive) { confirming = true }
                 } footer: {
                     Text("Removes every day, reminder, habit and photo from Kairo on this iPhone. Your photo library is not changed.")
+                }
+
+                Section {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(Appearance.allCases, id: \.self) { choice in
+                            Text(choice.name).tag(choice)
+                        }
+                    }
                 }
 
                 Section {
