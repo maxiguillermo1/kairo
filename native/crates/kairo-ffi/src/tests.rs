@@ -544,3 +544,26 @@ fn a_year_map_carries_each_month_s_average_and_the_year_s() {
     );
     assert_eq!(kairo.year_map(2025).unwrap().average, None);
 }
+
+#[test]
+fn steps_show_and_keep_their_goal_through_the_boundary() {
+    let (_dir, kairo) = open();
+    assert_eq!(
+        kairo.steps().unwrap(),
+        Steps {
+            shown: false,
+            goal: 10_000
+        }
+    );
+    let kept = kairo.set_steps(true, 8_250).unwrap();
+    assert_eq!(
+        kept,
+        Steps {
+            shown: true,
+            goal: 8_500
+        }
+    );
+    assert_eq!(kairo.steps().unwrap(), kept);
+    assert!(!steps_reached(kept, 8_499));
+    assert!(steps_reached(kept, 8_500));
+}

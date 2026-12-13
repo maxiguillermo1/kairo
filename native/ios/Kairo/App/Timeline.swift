@@ -27,6 +27,10 @@ final class Timeline {
     /// The day the calendar screen rests on. Its year, month or week is what shows, and the
     /// arrows move it by the span. The core does the stepping.
     private(set) var calendarDay: String
+    /// Whether the Steps habit shows, and its goal.
+    private(set) var steps = Steps(shown: false, goal: 10_000)
+    /// day → its step count from Health, as last read. Never stored.
+    private(set) var stepCounts: [String: UInt32] = [:]
     /// The week `calendarDay` is in, while the calendar shows a week.
     private(set) var week: [WeekDay] = []
     /// The day open in the editor beside Today's own: a day picked on the year map or in the journal.
@@ -102,6 +106,9 @@ final class Timeline {
             shownYear = DayKey.year(of: today)
         }
         await loadCalendar()
+        if let read = await ask({ try $0.steps() }) {
+            update(\.steps, to: read)
+        }
         await loadYear(DayKey.year(of: today))
         await loadJournal()
         await load(day: today)
@@ -344,5 +351,27 @@ final class Timeline {
                 await loadJournal()
             }
         }
+    }
+
+    /// Shows or hides Steps, or sets its goal. Turning Steps on asks to read from Health the
+    /// first time.
+    func setSteps(shown: Bool, goal: UInt32) {
+        Task {
+            if shown && !steps.shown {
+                await StepsReader.askToRead()
+            }
+            if let kept = await ask({ try $0.setSteps(shown: shown, goal: goal) }) {
+                update(\.steps, to: kept)
+                if kept.shown {
+                    await readSteps(on: today)
+                }
+            }
+        }
+    }
+
+    /// Reads the day's steps from Health again.
+    func readSteps(on day: String) async {
+        guard steps.shown, let count = await StepsReader.count(on: day) else { return }
+        update(\.stepCounts[day], to: count)
     }
 }

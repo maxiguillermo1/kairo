@@ -59,6 +59,9 @@ struct HabitStrip: View {
             }
             // The first Kairo's chips: an outline until done, then the habit's own pastel.
             FlowLayout(spacing: 6) {
+                if timeline.steps.shown {
+                    StepsChip(day: day)
+                }
                 ForEach(shown, id: \.habit) { state in
                     Button {
                         taps += 1
@@ -92,22 +95,46 @@ private struct HabitChooser: View {
     var body: some View {
         NavigationStack {
             // A list to pick from, with the same ring as everywhere else: filled means it shows.
-            List(timeline.habits[day] ?? [], id: \.habit) { state in
-                Button {
-                    timeline.setHabit(state.habit, tracked: !state.tracked)
-                } label: {
-                    HStack(spacing: 12) {
-                        DoneMark(done: state.tracked)
-                        Text(state.label)
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 0)
+            List {
+                if StepsReader.available {
+                    Button {
+                        timeline.setSteps(shown: !timeline.steps.shown, goal: timeline.steps.goal)
+                    } label: {
+                        HStack(spacing: 12) {
+                            DoneMark(done: timeline.steps.shown)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Steps")
+                                    .foregroundStyle(.primary)
+                                Text("From the Health app, against a goal you set")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .accessibilityLabel("Steps")
+                    .accessibilityValue(timeline.steps.shown ? "Shown" : "Hidden")
+                    .accessibilityAddTraits(timeline.steps.shown ? [.isSelected] : [])
                 }
-                .accessibilityLabel(state.label)
-                .accessibilityValue(state.tracked ? "Shown" : "Hidden")
-                .accessibilityAddTraits(state.tracked ? [.isSelected] : [])
+                ForEach(timeline.habits[day] ?? [], id: \.habit) { state in
+                    Button {
+                        timeline.setHabit(state.habit, tracked: !state.tracked)
+                    } label: {
+                        HStack(spacing: 12) {
+                            DoneMark(done: state.tracked)
+                            Text(state.label)
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(state.label)
+                    .accessibilityValue(state.tracked ? "Shown" : "Hidden")
+                    .accessibilityAddTraits(state.tracked ? [.isSelected] : [])
+                }
             }
             .listStyle(.plain)
             .navigationTitle("Habits")
@@ -146,5 +173,109 @@ private struct HabitChip: View {
             Capsule().strokeBorder(done ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)
         }
         .contentShape(Capsule())
+    }
+}
+
+/// The day's steps from Health against the goal: an outline until the goal is met, then filled.
+/// A tap opens the goal. Nothing to check off: the count decides.
+private struct StepsChip: View {
+    @Environment(Timeline.self) private var timeline
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
+    let day: String
+    @State private var editing = false
+
+    var body: some View {
+        let count = timeline.stepCounts[day]
+        let reached = count.map { stepsReached(steps: timeline.steps, count: $0) } ?? false
+        let dark = scheme == .dark
+        Button { editing = true } label: {
+            HStack(spacing: 5) {
+                Image(systemName: reached ? "figure.walk.motion" : "figure.walk")
+                    .font(.caption)
+                Text(count.map { "\($0.formatted()) / \(timeline.steps.goal.formatted())" } ?? "Steps")
+                    .font(.footnote.weight(.medium))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(reached ? Steps.ink(dark: dark) : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: Page.chip)
+            .background(reached ? Steps.fill(dark: dark) : Color.clear, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(reached ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)
+            }
+            .contentShape(Capsule())
+            .animation(.snappy(duration: 0.3), value: reached)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Steps")
+        .accessibilityValue(count.map { "\($0) of \(timeline.steps.goal)\(reached ? ", goal reached" : "")" } ?? "not read yet")
+        .accessibilityHint("Opens the daily goal")
+        .sensoryFeedback(.success, trigger: reached) { was, now in !was && now }
+        // Read when shown, when Kairo comes back to the front, and every two minutes while open.
+        .task(id: "\(day) \(phase == .active)") {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                await timeline.readSteps(on: day)
+                try? await Task.sleep(for: .seconds(120))
+            }
+        }
+        .sheet(isPresented: $editing) {
+            StepsGoalSheet()
+                .presentationDetents([.height(220)])
+        }
+    }
+}
+
+extension Steps {
+    /// The same mint as No Junk Food: steps are a habit, not a mood.
+    static func fill(dark: Bool) -> Color {
+        dark ? Color(hex: 0x78DCA0).opacity(0.22) : Color(hex: 0xD8F5E0)
+    }
+
+    static func ink(dark: Bool) -> Color {
+        dark ? Color.primary : Color(hex: 0x143D22)
+    }
+}
+
+/// The daily step goal, in steps of 500, and a way to hide Steps.
+private struct StepsGoalSheet: View {
+    @Environment(Timeline.self) private var timeline
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                Stepper(value: Binding(
+                    get: { Int(timeline.steps.goal) },
+                    set: { timeline.setSteps(shown: true, goal: UInt32(clamping: $0)) }
+                ), in: 1_000...50_000, step: 500) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Daily goal")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Text("\(timeline.steps.goal.formatted()) steps")
+                            .font(.title3.weight(.semibold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
+                }
+                Button("Hide Steps", role: .destructive) {
+                    timeline.setSteps(shown: false, goal: timeline.steps.goal)
+                    dismiss()
+                }
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, Page.margin)
+            .padding(.top, 8)
+            .navigationTitle("Steps")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
     }
 }

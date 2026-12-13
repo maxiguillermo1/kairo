@@ -12,6 +12,7 @@ mod habit;
 mod import;
 mod mood;
 mod photos;
+mod steps;
 mod store;
 
 pub use clock::{ChangeClock, LATEST_TIME_MS};
@@ -28,6 +29,7 @@ pub use import::{
 };
 pub use mood::Mood;
 pub use photos::PhotoStore;
+pub use steps::StepsGoal;
 pub use store::{
     Entry, MINUTES_IN_A_DAY, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note,
 };

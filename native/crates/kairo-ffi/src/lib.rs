@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kairo_core::{
     CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, ReactNativeExport, Reminder, Span as CoreSpan,
-    Store,
+    StepsGoal, Store,
 };
 
 uniffi::setup_scaffolding!();
@@ -303,6 +303,33 @@ pub fn note_max_chars() -> u32 {
     u32::try_from(kairo_core::NOTE_MAX_CHARS).unwrap_or(u32::MAX)
 }
 
+/// The Steps habit: whether it shows, and its daily goal. The step count itself is read from the
+/// Health app on the phone and never kept here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Steps {
+    pub shown: bool,
+    pub goal: u32,
+}
+
+impl From<StepsGoal> for Steps {
+    fn from(goal: StepsGoal) -> Self {
+        Self {
+            shown: goal.shown,
+            goal: goal.goal,
+        }
+    }
+}
+
+/// True when `count` steps meet `steps`' goal.
+#[uniffi::export]
+pub fn steps_reached(steps: Steps, count: u32) -> bool {
+    StepsGoal {
+        shown: steps.shown,
+        goal: steps.goal,
+    }
+    .reached(count)
+}
+
 /// A day as the day editor shows it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DayView {
@@ -429,6 +456,17 @@ impl Kairo {
             reminders: self.day_reminders(day.clone())?,
             photos: self.day_photos(day)?,
         })
+    }
+
+    /// Whether Steps shows, and its goal.
+    pub fn steps(&self) -> Result<Steps, KairoError> {
+        Ok(self.store()?.steps_goal()?.into())
+    }
+
+    /// Shows or hides Steps and sets its goal, held to 1,000 to 50,000 in steps of 500. Returns
+    /// what is kept.
+    pub fn set_steps(&self, shown: bool, goal: u32) -> Result<Steps, KairoError> {
+        Ok(self.store()?.set_steps_goal(StepsGoal { shown, goal })?.into())
     }
 
     /// The seven days of the week `day` is in, Sunday first, each with its entry if it has one.

@@ -15,6 +15,7 @@ targets:
       - path: Kairo
         excludes:
           - PrivacyInfo.xcprivacy
+          - Kairo.entitlements
       # The privacy manifest, copied into the app as it is (native/scripts/check_privacy_manifest.py
       # reads it back out of the built app).
       - path: Kairo/PrivacyInfo.xcprivacy
@@ -47,6 +48,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        # Shown by iOS when the Steps habit is turned on.
+        NSHealthShareUsageDescription: Kairo reads your step count to show your Steps habit. It stays on this iPhone and is never sent anywhere.
         # The commit this build was made from, for the launch log.
         KairoRevision: $(KAIRO_REVISION)
     settings:
@@ -67,6 +70,7 @@ targets:
         # The Rust core is built for Apple silicon Simulators only.
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Kairo/Kairo.entitlements
         ENABLE_PREVIEWS: NO
 
   # Drives the app as a person would, in the Simulator.
