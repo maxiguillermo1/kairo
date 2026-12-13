@@ -85,7 +85,13 @@ Maxi's calls on 2026-12-12: the layout stays; the colors and icons must feel lik
 - **The check.** `native/scripts/check_palette.py` reads the colors from `MoodStyle.swift`, averages each bloom over a circle, and fails when two grades are under 10 apart (CIEDE2000) for typical vision or under 5 as simulated for red-blind, green-blind or blue-blind vision, when a grade is under 10 from an empty day, or when the dark letter is under 4.5 to 1 anywhere across the middle half of a bloom. Measured now: closest pairs 13.3 typical, 6.5 red-blind (A and C), 5.9 green-blind (C and D), 8.7 blue-blind; the darkest letter spot 4.73 to 1 on A+. The 5 floor is set below what the first Kairo's colors give, so it stops them getting worse; it does not claim they are easy to tell apart for color-blind eyes. Letters in the days (Differentiate Without Color) and VoiceOver are how those days are read. 9 planted palettes and 7 planted breaks of the check's own rules, each caught.
 - **The app icon** is nine days as bloom circles, drawn by `native/scripts/make_icon.py` from the same file.
 
-## What carries over
+## Speed (2026-12-12)
+
+What changed: Observation in place of `ObservableObject`, so a screen redraws only for what it read; values written only when they differ; a touched mood drawn before the core answers; a day read in one call (`day_view`); journal rows that hold only their entry. Deleted: the FFI's unused `count` and `photo_days`, the app-facing single-part day reads, the `phone:native` npm script, `ui-soak.sh` and its flag.
+
+What the numbers say (measured, CI Simulator, Release, demo year, `measure-fluid.sh --against b2c7dc7`, A B A B, medians): opening 2.56 → 2.64 s, two mood picks 3.05 → 3.06 s, three tab switches 9.41 → 9.12 s, journal swipe 6.02 → 6.27 s, scroll deceleration 2.58 → 2.58 s. Every change is inside the run-to-run range, so the result is no measurable difference. The core is not the cost: its calls take 0.01 to 0.24 ms (measured on Linux). XCUITest times its own tap and wait-for-idle, about 1.5 s per tap, which buries a change of a few milliseconds. The next instrument is a signpost inside the app, from the touch to the frame that shows it, read with `XCTOSSignpostMetric`, and a run on the phone.
+
+
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.
 - The data contract: the core's `mood_entries` table has the React Native app's columns, so increment 5 reads that table as it is.
