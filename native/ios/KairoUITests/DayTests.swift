@@ -24,11 +24,15 @@ final class DayTests: XCTestCase {
     /// Taps a text field until it has the keyboard: a tap during a layout pass can land before the
     /// field takes focus, and typing then fails.
     private func focus(_ field: XCUIElement, line: UInt = #line) {
+        // A slow Simulator can take longer than one wait to hand over the keyboard, so a tap is
+        // repeated only when the field still has none.
         for _ in 0..<3 {
+            if field.hasKeyboardFocus { return }
             field.tap()
             let focused = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
-            if XCTWaiter().wait(for: [focused], timeout: 3) == .completed { return }
+            if XCTWaiter().wait(for: [focused], timeout: 8) == .completed { return }
         }
+        if field.hasKeyboardFocus { return }
         printScreen()
         XCTFail("the field never took the keyboard", line: line)
     }
