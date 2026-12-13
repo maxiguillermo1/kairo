@@ -15,7 +15,7 @@ mod photos;
 mod store;
 
 pub use clock::{ChangeClock, LATEST_TIME_MS};
-pub use day::{Day, MonthLayout, year_layout};
+pub use day::{Day, MonthLayout, Span, year_layout};
 pub use error::CoreError;
 pub use goal::{
     GOAL_LOG_NOTE_MAX_CHARS, GOAL_TITLE_MAX_CHARS, Goal, GoalCategory, GoalDetails, GoalFrequency, GoalKind,

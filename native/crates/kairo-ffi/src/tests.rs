@@ -441,3 +441,55 @@ fn a_file_that_is_not_an_export_changes_nothing() {
     ));
     assert_eq!(days(&kairo), 1);
 }
+
+#[test]
+fn a_week_view_is_the_days_week_with_their_entries() {
+    let (_dir, kairo) = open();
+    kairo.set_mood("2026-12-08".into(), MoodGrade::A).unwrap();
+    kairo.set_note("2026-12-08".into(), "Win streak".into()).unwrap();
+    kairo.set_mood("2026-12-13".into(), MoodGrade::F).unwrap();
+    let week = kairo.week_view("2026-12-12".into()).unwrap();
+    let days: Vec<&str> = week.iter().map(|each| each.day.as_str()).collect();
+    assert_eq!(
+        days,
+        [
+            "2026-12-06",
+            "2026-12-07",
+            "2026-12-08",
+            "2026-12-09",
+            "2026-12-10",
+            "2026-12-11",
+            "2026-12-12"
+        ]
+    );
+    assert_eq!(
+        week[2]
+            .entry
+            .as_ref()
+            .map(|entry| (entry.mood, entry.note.as_str())),
+        Some((MoodGrade::A, "Win streak"))
+    );
+    assert_eq!(
+        week.iter().filter(|each| each.entry.is_some()).count(),
+        1,
+        "the 13th is the next week"
+    );
+}
+
+#[test]
+fn step_day_moves_by_its_span_and_refuses_past_the_calendar() {
+    assert_eq!(
+        step_day("2026-01-31".into(), Span::Month, 1).unwrap(),
+        "2026-02-28"
+    );
+    assert_eq!(
+        step_day("2026-12-12".into(), Span::Year, -1).unwrap(),
+        "2025-12-12"
+    );
+    assert_eq!(
+        step_day("2026-12-12".into(), Span::Week, 1).unwrap(),
+        "2026-12-19"
+    );
+    assert!(step_day("9999-12-31".into(), Span::Week, 1).is_err());
+    assert!(step_day("not a day".into(), Span::Week, 1).is_err());
+}

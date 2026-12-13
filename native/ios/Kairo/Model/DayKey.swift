@@ -71,6 +71,13 @@ enum DayKey {
         return date.formatted(words.month(.wide).year())
     }
 
+    /// "Dec 6 – 12, 2026" for a week, from its first and last day.
+    static func weekTitle(from first: String, to last: String) -> String {
+        guard let start = date(for: first), let end = date(for: last) else { return first }
+        let style = Date.IntervalFormatStyle(date: .abbreviated, time: .omitted, calendar: calendar)
+        return (start..<end).formatted(style)
+    }
+
     /// "Dec 11, 2026" for a journal row.
     static func short(for key: String) -> String {
         guard let date = date(for: key) else { return key }

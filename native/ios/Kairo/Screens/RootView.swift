@@ -81,7 +81,6 @@ struct RootView: View {
 
             NavigationStack {
                 YearView()
-                    .navigationTitle(String(timeline.shownYear))
             }
             .tabItem { TabLabel("Year", symbol: "square.grid.3x3") }
             .tag(Tab.year)
@@ -119,7 +118,6 @@ struct RootView: View {
                             .navigationTitle("Journal")
                     } else {
                         YearView()
-                            .navigationTitle(String(timeline.shownYear))
                     }
                 }
                 .toolbar {

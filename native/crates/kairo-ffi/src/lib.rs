@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kairo_core::{
-    CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, ReactNativeExport, Reminder, Store,
+    CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, ReactNativeExport, Reminder, Span as CoreSpan,
+    Store,
 };
 
 uniffi::setup_scaffolding!();
@@ -193,6 +194,42 @@ impl From<Entry> for DayEntry {
     }
 }
 
+/// How much of the calendar shows, and how far its arrows move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum Span {
+    Year,
+    Month,
+    Week,
+}
+
+impl From<Span> for CoreSpan {
+    fn from(span: Span) -> Self {
+        match span {
+            Span::Year => CoreSpan::Year,
+            Span::Month => CoreSpan::Month,
+            Span::Week => CoreSpan::Week,
+        }
+    }
+}
+
+/// One day of a week as the Week view shows it: its mood and note, when it has them.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WeekDay {
+    pub day: String,
+    pub entry: Option<DayEntry>,
+}
+
+/// The day `by` spans from `day`: `step_day("2026-01-31", Month, 1)` is `2026-02-28`.
+#[uniffi::export]
+pub fn step_day(day: String, span: Span, by: i32) -> Result<String, KairoError> {
+    Day::parse(&day)?
+        .step(span.into(), by)
+        .map(Day::key)
+        .ok_or_else(|| KairoError::BadRequest {
+            message: format!("no day {by} steps from {day}"),
+        })
+}
+
 /// One colored cell of the year map.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DayMood {
@@ -362,6 +399,21 @@ impl Kairo {
             reminders: self.day_reminders(day.clone())?,
             photo: self.day_photo(day)?,
         })
+    }
+
+    /// The seven days of the week `day` is in, Sunday first, each with its entry if it has one.
+    pub fn week_view(&self, day: String) -> Result<Vec<WeekDay>, KairoError> {
+        let store = self.store()?;
+        Day::parse(&day)?
+            .week()
+            .into_iter()
+            .map(|each| {
+                Ok(WeekDay {
+                    day: each.key(),
+                    entry: store.entry(each)?.map(DayEntry::from),
+                })
+            })
+            .collect()
     }
 
     /// Sets the day's grade, making the day if it had none.

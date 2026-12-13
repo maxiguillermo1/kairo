@@ -20,7 +20,15 @@ final class Timeline {
     private(set) var reminders: [String: [DayReminder]] = [:]
     /// day → the path of its photo. A day without one has no key.
     private(set) var photos: [String: String] = [:]
-    var shownYear: Int
+    /// The calendar screen's year. Follows `calendarDay`.
+    private(set) var shownYear: Int
+    /// How much the calendar screen shows: the year, one month or one week.
+    private(set) var span: Span = .year
+    /// The day the calendar screen rests on. Its year, month or week is what shows, and the
+    /// arrows move it by the span. The core does the stepping.
+    private(set) var calendarDay: String
+    /// The week `calendarDay` is in, while the calendar shows a week.
+    private(set) var week: [WeekDay] = []
     /// The day open in the editor beside Today's own: a day picked on the year map or in the journal.
     var pickedDay: String?
     var problem: String?
@@ -37,6 +45,7 @@ final class Timeline {
         self.core = core
         self.today = now
         self.shownYear = DayKey.year(of: now)
+        self.calendarDay = now
         self.problem = problem
     }
 
@@ -79,11 +88,12 @@ final class Timeline {
     func refresh() async {
         let was = today
         today = DayKey.key(for: Date())
-        // A Year screen left on this year follows into the new one. One left on another year stays.
-        if shownYear == DayKey.year(of: was) {
+        // A calendar left on today follows it into the new day. One left elsewhere stays.
+        if calendarDay == was {
+            calendarDay = today
             shownYear = DayKey.year(of: today)
         }
-        await loadYear(shownYear)
+        await loadCalendar()
         await loadYear(DayKey.year(of: today))
         await loadJournal()
         await load(day: today)
@@ -111,6 +121,13 @@ final class Timeline {
         let year = DayKey.year(of: day)
         if year == shownYear || year == DayKey.year(of: today) {
             await loadYear(year)
+        }
+    }
+
+    /// Reads the week again when the calendar is showing one.
+    private func reloadWeek() async {
+        if span == .week {
+            await loadWeek()
         }
     }
 
@@ -235,9 +252,42 @@ final class Timeline {
         }
     }
 
-    func show(year: Int) {
-        shownYear = year
-        Task { await loadYear(year) }
+    /// Shows the year, a month or a week, around the same day.
+    func show(_ span: Span) {
+        guard span != self.span else { return }
+        self.span = span
+        Task { await loadCalendar() }
+    }
+
+    /// Moves the calendar `by` spans, back when negative.
+    func step(by: Int) {
+        guard let next = try? stepDay(day: calendarDay, span: span, by: Int32(by)) else { return }
+        calendarDay = next
+        shownYear = DayKey.year(of: next)
+        Task { await loadCalendar() }
+    }
+
+    /// True when the next step would only show days still to come.
+    var calendarAtToday: Bool {
+        switch span {
+        case .year: return calendarDay.prefix(4) >= today.prefix(4)
+        case .month: return calendarDay.prefix(7) >= today.prefix(7)
+        case .week: return (week.last?.day ?? calendarDay) >= today
+        }
+    }
+
+    private func loadCalendar() async {
+        await loadYear(shownYear)
+        if span == .week {
+            await loadWeek()
+        }
+    }
+
+    private func loadWeek() async {
+        let day = calendarDay
+        if let days = await ask({ try $0.weekView(day: day) }) {
+            update(\.week, to: days)
+        }
     }
 
     /// The grade the day shows: the one just touched, else the one the core holds.
@@ -258,6 +308,7 @@ final class Timeline {
             }
             if saved != nil {
                 await reloadYear(of: day)
+                await reloadWeek()
                 await loadJournal()
             }
         }
@@ -267,6 +318,7 @@ final class Timeline {
         Task {
             if let saved = await ask({ try $0.setNote(day: day, note: note) }) {
                 entries[day] = saved
+                await reloadWeek()
                 await loadJournal()
             }
         }
@@ -277,6 +329,7 @@ final class Timeline {
             if await ask({ try $0.deleteDay(day: day) }) != nil {
                 entries[day] = nil
                 await reloadYear(of: day)
+                await reloadWeek()
                 await loadJournal()
             }
         }

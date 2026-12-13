@@ -290,4 +290,51 @@ final class DayTests: XCTestCase {
         app.buttons["Mood A+, Best day"].tap()
         waitUntil("the note to open once the day has a mood") { note.isEnabled }
     }
+
+    /// The calendar's title is a menu: Year, Month or Week. Each shows its span, and the arrows
+    /// move by it.
+    func testTheCalendarTitleSwitchesBetweenYearMonthAndWeek() {
+        let app = launch(store: "span-\(UUID().uuidString).db")
+        let good = app.buttons["Mood B, Good"]
+        expect(good, within: 10)
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        app.tabBars.buttons["Year"].tap()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US")
+        let now = Date()
+        let year = String(calendar.component(.year, from: now))
+        let words = DateFormatter()
+        words.calendar = calendar
+        words.locale = calendar.locale
+        words.dateFormat = "LLLL yyyy"
+        let monthTitle = words.string(from: now)
+
+        func choose(_ span: String, from title: String) {
+            let bar = app.navigationBars.firstMatch
+            let menu = bar.buttons[title].exists ? bar.buttons[title] : bar.staticTexts[title]
+            expect(menu, within: 10, "the title \(title) is not there to tap")
+            menu.tap()
+            let item = app.buttons[span].firstMatch
+            expect(item, within: 5, "the title menu has no \(span)")
+            item.tap()
+        }
+
+        choose("Month", from: year)
+        expect(app.navigationBars[monthTitle], within: 10, "Month did not show this month")
+
+        choose("Week", from: monthTitle)
+        let todayRow = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', today' AND label CONTAINS 'mood B'")).firstMatch
+        expect(todayRow, within: 10, "Week does not show today with its mood")
+        XCTAssertFalse(app.buttons["Next week"].isEnabled, "a week of days still to come should not be a step away")
+
+        app.buttons["Previous week"].tap()
+        waitUntil("the week before, without today") { !todayRow.exists && app.buttons["Next week"].isEnabled }
+        app.buttons["Next week"].tap()
+        expect(todayRow, within: 10, "stepping forward did not come back to this week")
+
+        todayRow.tap()
+        waitUntil("the day to open from the week") { app.buttons["Mood B, Good"].firstMatch.isSelected && app.buttons["Done"].exists }
+    }
 }

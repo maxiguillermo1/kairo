@@ -1,10 +1,70 @@
 import SwiftUI
 
-/// The year in color: twelve months, one cell a day. This is the product.
+/// The calendar: the whole year in color, one month, or one week. The title is a menu that
+/// switches between them; the arrows move by the one showing. The year is the product.
 struct YearView: View {
     @Environment(Timeline.self) private var timeline
 
     var body: some View {
+        Group {
+            switch timeline.span {
+            case .year: year
+            case .month: month
+            case .week: WeekList()
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleMenu {
+            Picker("Show", selection: Binding(get: { timeline.span }, set: { timeline.show($0) })) {
+                Label("Year", systemImage: "square.grid.3x3").tag(Span.year)
+                Label("Month", systemImage: "calendar").tag(Span.month)
+                Label("Week", systemImage: "list.bullet").tag(Span.week)
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { timeline.step(by: -1) } label: {
+                    Label("Previous \(spanWord)", systemImage: "chevron.left")
+                }
+                .accessibilityValue(title)
+                Button { timeline.step(by: 1) } label: {
+                    Label("Next \(spanWord)", systemImage: "chevron.right")
+                }
+                .accessibilityValue(title)
+                .disabled(timeline.calendarAtToday)
+            }
+        }
+        // A switch of span or a step is a quick cross-fade, not a slide: the place is the same.
+        .animation(lessMotion ? nil : .easeInOut(duration: 0.2), value: timeline.span)
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
+
+    /// "2026", "December 2026" or "Dec 6 – 12, 2026".
+    private var title: String {
+        switch timeline.span {
+        case .year:
+            return String(timeline.shownYear)
+        case .month:
+            return DayKey.monthTitle(for: timeline.calendarDay)
+        case .week:
+            guard let first = timeline.week.first?.day, let last = timeline.week.last?.day else {
+                return DayKey.monthTitle(for: timeline.calendarDay)
+            }
+            return DayKey.weekTitle(from: first, to: last)
+        }
+    }
+
+    private var spanWord: String {
+        switch timeline.span {
+        case .year: return "year"
+        case .month: return "month"
+        case .week: return "week"
+        }
+    }
+
+    private var year: some View {
         GeometryReader { space in
             ScrollViewReader { scroll in
                 ScrollView {
@@ -37,17 +97,29 @@ struct YearView: View {
                 }
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { timeline.show(year: timeline.shownYear - 1) } label: {
-                    Label("Previous year", systemImage: "chevron.left")
+    }
+
+    /// One month, its days big enough to carry their numbers.
+    private var month: some View {
+        ScrollView {
+            let number = DayKey.month(of: timeline.calendarDay)
+            if let map = timeline.yearMaps[timeline.shownYear], let shape = map.months.first(where: { Int($0.month) == number }) {
+                MonthMap(
+                    year: timeline.shownYear,
+                    shape: shape,
+                    days: map.days.filter { Int($0.month) == number },
+                    today: timeline.today,
+                    picked: timeline.pickedDay,
+                    large: true
+                ) { key in
+                    timeline.pickedDay = key
                 }
-                .accessibilityValue(String(timeline.shownYear))
-                Button { timeline.show(year: timeline.shownYear + 1) } label: {
-                    Label("Next year", systemImage: "chevron.right")
-                }
-                .accessibilityValue(String(timeline.shownYear))
-                .disabled(timeline.shownYear >= DayKey.year(of: timeline.today))
+                .frame(maxWidth: 520)
+                .padding()
+                .frame(maxWidth: .infinity)
+                Legend().padding(.vertical, 24)
+            } else {
+                ProgressView().padding(.top, 80)
             }
         }
     }
@@ -77,13 +149,15 @@ struct MonthMap: View {
     let days: [DayMood]
     let today: String
     let picked: String?
+    /// The Month view: one month across the screen, more space between days, no small name.
+    var large = false
     let pick: (String) -> Void
 
     /// The system setting for people who cannot tell the colors apart: each cell then says its grade.
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private static let gap: CGFloat = 3
+    private var gap: CGFloat { large ? 8 : 3 }
     /// Sunday first, as the core lays the weeks out.
     private static let weekdays = ["S", "M", "T", "W", "T", "F", "S"]
 
@@ -105,14 +179,16 @@ struct MonthMap: View {
             Text(DayKey.monthShort(Int(shape.month)))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .opacity(large ? 0 : 1)
+                .frame(height: large ? 0 : nil)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityLabel("\(name) \(String(year))")
                 .accessibilityValue("\(days.count) of \(shape.days) days have a mood")
             if !textSize.isAccessibilitySize {
-                HStack(spacing: MonthMap.gap) {
+                HStack(spacing: gap) {
                     ForEach(Array(MonthMap.weekdays.enumerated()), id: \.offset) { _, letter in
                         Text(letter)
-                            .font(.system(size: 8, weight: .medium))
+                            .font(.system(size: large ? 12 : 8, weight: .medium))
                             .foregroundStyle(.tertiary)
                             .frame(maxWidth: .infinity)
                     }
@@ -121,7 +197,7 @@ struct MonthMap: View {
                 .accessibilityHidden(true)
             }
             GeometryReader { space in
-                let cell = (space.size.width - MonthMap.gap * 6) / 7
+                let cell = (space.size.width - gap * 6) / 7
                 Canvas { context, _ in
                     let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
                     for day in 1...Int(shape.days) {
@@ -211,12 +287,12 @@ struct MonthMap: View {
 
     private func frame(of day: Int, cell: CGFloat) -> CGRect {
         let slot = Int(shape.firstWeekday) + day - 1
-        let step = cell + MonthMap.gap
+        let step = cell + gap
         return CGRect(x: CGFloat(slot % 7) * step, y: CGFloat(slot / 7) * step, width: cell, height: cell)
     }
 
     private func day(at point: CGPoint, cell: CGFloat) -> Int? {
-        let step = cell + MonthMap.gap
+        let step = cell + gap
         guard step > 0, point.x >= 0, point.y >= 0 else { return nil }
         let slot = Int(point.y / step) * 7 + min(Int(point.x / step), 6)
         let day = slot - Int(shape.firstWeekday) + 1
@@ -274,5 +350,69 @@ struct ThisMonth: View {
             }
             .frame(maxWidth: 320)
         }
+    }
+}
+
+/// One week, Sunday first: each day's mood and the start of its note. A tap opens the day.
+struct WeekList: View {
+    @Environment(Timeline.self) private var timeline
+
+    var body: some View {
+        List(timeline.week, id: \.day) { day in
+            let toCome = day.day > timeline.today
+            Button { timeline.pickedDay = day.day } label: {
+                HStack(alignment: .center, spacing: 14) {
+                    WeekBadge(mood: day.entry?.mood)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(DayKey.weekdayAndDay(for: day.day))
+                            .font(.subheadline.weight(day.day == timeline.today ? .bold : .semibold))
+                            .foregroundStyle(.primary)
+                        if let note = day.entry?.note, !note.isEmpty {
+                            Text(note)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .disabled(toCome)
+            .opacity(toCome ? 0.4 : 1)
+            .accessibilityLabel(spoken(day))
+            .accessibilityAddTraits(day.day == timeline.pickedDay ? [.isSelected] : [])
+        }
+        .listStyle(.plain)
+    }
+
+    private func spoken(_ day: WeekDay) -> String {
+        let held = day.entry.map { "mood \($0.mood.letter), \($0.mood.meaning)" } ?? "no mood"
+        return "\(DayKey.title(for: day.day)), \(held)\(day.day == timeline.today ? ", today" : "")"
+    }
+}
+
+/// A day's mood as a bloom circle with its letter, or a faint empty circle.
+private struct WeekBadge: View {
+    let mood: MoodGrade?
+    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 36
+
+    var body: some View {
+        Group {
+            if let mood {
+                Text(mood.letter)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(mood.inkOnBloom)
+                    .frame(width: size, height: size)
+                    .background(mood.bloom, in: Circle())
+            } else {
+                Circle()
+                    .fill(Color.primary.opacity(DayPaint.emptyDayOpacity))
+                    .frame(width: size, height: size)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
