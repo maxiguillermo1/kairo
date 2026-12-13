@@ -462,6 +462,7 @@ private struct SpanTitleMenu: ViewModifier {
 struct AverageLine: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @ScaledMetric(relativeTo: .caption2) private var badge: CGFloat = 20
     let map: YearMap
 
     private var showing: (name: String, average: Average?) {
@@ -491,35 +492,55 @@ struct AverageLine: View {
                 withAnimation(.snappy(duration: 0.2)) { timeline.averageSpan = next }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text("\(name) average")
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.opacity)
-                if let average {
-                    Text("\(average.percent)%")
-                        .fontWeight(.semibold)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text(average.grade.letter)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(average.grade.inkOnBloom)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(average.grade.bloom, in: Circle())
-                } else {
-                    Text("No moods yet")
-                        .foregroundStyle(.tertiary)
-                }
+            // One line when it fits. When large text would wrap it, the name goes above the
+            // number, so neither is cut or overlapped.
+            ViewThatFits(in: .horizontal) {
+                capsule(name, average, stacked: false)
+                capsule(name, average, stacked: true)
             }
-            .font(.footnote)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Page.control)
-            .contentShape(Capsule())
-            .glass(in: Capsule())
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
         .sensoryFeedback(.selection, trigger: timeline.averageSpan)
         .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)" } ?? "\(name) average, no moods yet")
         .accessibilityHint("Shows the year's, the month's or the week's average")
+    }
+
+    private func capsule(_ name: String, _ average: Average?, stacked: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+        let shape = RoundedRectangle(cornerRadius: stacked ? 22 : Page.control / 2, style: .continuous)
+        return layout {
+            Text("\(name) average")
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: !stacked, vertical: false)
+                .foregroundStyle(.secondary)
+                .contentTransition(.opacity)
+            if let average {
+                HStack(spacing: 6) {
+                    Text("\(average.percent)%")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                        .fixedSize()
+                        .contentTransition(.numericText())
+                    Text(average.grade.letter)
+                        .font(.caption2.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .foregroundStyle(average.grade.inkOnBloom)
+                        .frame(width: badge, height: badge)
+                        .background(average.grade.bloom, in: Circle())
+                }
+            } else {
+                Text("No moods yet")
+                    .fixedSize(horizontal: !stacked, vertical: false)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .font(.footnote)
+        .padding(.horizontal, 14)
+        .padding(.vertical, stacked ? 10 : 0)
+        .frame(minHeight: Page.control)
+        .contentShape(shape)
+        .glass(in: shape)
     }
 }
