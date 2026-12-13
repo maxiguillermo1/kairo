@@ -21,6 +21,18 @@ final class DayTests: XCTestCase {
         }
     }
 
+    /// Taps a text field until it has the keyboard: a tap during a layout pass can land before the
+    /// field takes focus, and typing then fails.
+    private func focus(_ field: XCUIElement, line: UInt = #line) {
+        for _ in 0..<3 {
+            field.tap()
+            let focused = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
+            if XCTWaiter().wait(for: [focused], timeout: 3) == .completed { return }
+        }
+        printScreen()
+        XCTFail("the field never took the keyboard", line: line)
+    }
+
     /// Waits for `element`, and on failure says what was there instead.
     private func expect(_ element: XCUIElement, within timeout: TimeInterval, _ message: String = "", line: UInt = #line) {
         if element.waitForExistence(timeout: timeout) { return }
@@ -97,7 +109,7 @@ final class DayTests: XCTestCase {
         var app = launch(store: store)
         let field = app.descendants(matching: .any).matching(identifier: "new-reminder").firstMatch
         expect(field, within: 30, "Today never showed its reminders")
-        field.tap()
+        focus(field)
         field.typeText("Call the bank\n")
         let rows = app.buttons.matching(identifier: "Call the bank")
         expect(rows.firstMatch, within: 10, "the reminder never showed")
@@ -127,7 +139,7 @@ final class DayTests: XCTestCase {
         var app = launch(store: store)
         let field = app.descendants(matching: .any).matching(identifier: "new-reminder").firstMatch
         expect(field, within: 30, "Today never showed its reminders")
-        field.tap()
+        focus(field)
         field.typeText("Call the bank\n")
         let row = app.buttons.matching(identifier: "Call the bank").firstMatch
         expect(row, within: 10, "the reminder never showed")

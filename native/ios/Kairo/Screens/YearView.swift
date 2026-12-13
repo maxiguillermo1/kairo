@@ -351,7 +351,7 @@ struct ThisMonth: View {
             ) { key in
                 if key != timeline.today { timeline.pickedDay = key }
             }
-            .frame(maxWidth: 320)
+            .frame(maxWidth: 260)
         }
     }
 }
