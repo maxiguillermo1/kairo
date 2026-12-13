@@ -104,7 +104,11 @@ fn the_year_map_carries_the_calendar_and_the_colors() {
         MonthShape {
             month: 1,
             days: 31,
-            first_weekday: 4
+            first_weekday: 4,
+            average: Some(Average {
+                percent: 70,
+                grade: MoodGrade::C
+            }),
         }
     );
     assert_eq!(
@@ -492,4 +496,43 @@ fn step_day_moves_by_its_span_and_refuses_past_the_calendar() {
     );
     assert!(step_day("9999-12-31".into(), Span::Week, 1).is_err());
     assert!(step_day("not a day".into(), Span::Week, 1).is_err());
+}
+
+#[test]
+fn a_year_map_carries_each_month_s_average_and_the_year_s() {
+    let (_dir, kairo) = open();
+    kairo.set_mood("2026-12-01".into(), MoodGrade::APlus).unwrap();
+    kairo.set_mood("2026-12-02".into(), MoodGrade::B).unwrap();
+    kairo.set_mood("2026-12-03".into(), MoodGrade::B).unwrap();
+    kairo.set_mood("2026-11-30".into(), MoodGrade::F).unwrap();
+    let map = kairo.year_map(2026).unwrap();
+    let december = map.months.iter().find(|month| month.month == 12).unwrap();
+    assert_eq!(
+        december.average,
+        Some(Average {
+            percent: 87,
+            grade: MoodGrade::A
+        })
+    );
+    let november = map.months.iter().find(|month| month.month == 11).unwrap();
+    assert_eq!(
+        november.average,
+        Some(Average {
+            percent: 50,
+            grade: MoodGrade::F
+        })
+    );
+    assert_eq!(
+        map.months.iter().filter(|month| month.average.is_none()).count(),
+        10
+    );
+    // 100, 80, 80, 50: 77.5, which is 78, nearest B.
+    assert_eq!(
+        map.average,
+        Some(Average {
+            percent: 78,
+            grade: MoodGrade::B
+        })
+    );
+    assert_eq!(kairo.year_map(2025).unwrap().average, None);
 }

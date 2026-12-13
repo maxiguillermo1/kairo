@@ -248,6 +248,26 @@ pub struct MonthShape {
     pub days: u32,
     /// 0 for Sunday through 6 for Saturday.
     pub first_weekday: u32,
+    /// The month's average, when it has a mood.
+    pub average: Option<Average>,
+}
+
+/// An average of moods: A+ counts 100 %, each grade ten less, F 50 %.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Average {
+    /// Whole percent.
+    pub percent: u32,
+    /// The grade the percent is nearest.
+    pub grade: MoodGrade,
+}
+
+impl Average {
+    fn of(moods: impl IntoIterator<Item = Mood>) -> Option<Average> {
+        Mood::average(moods).map(|(percent, grade)| Average {
+            percent,
+            grade: grade.into(),
+        })
+    }
 }
 
 /// A whole year: the shape of its twelve months and the days that have a mood, in calendar order.
@@ -256,9 +276,10 @@ pub struct YearMap {
     pub year: i32,
     pub months: Vec<MonthShape>,
     pub days: Vec<DayMood>,
+    /// The year's average, when it has a mood.
+    pub average: Option<Average>,
 }
 
-/// The most characters a note keeps.
 /// What reading in an export from the React Native Kairo changed, and what it left in the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct ImportReport {
@@ -442,12 +463,18 @@ impl Kairo {
         let days = self.store()?.year(year)?;
         Ok(YearMap {
             year,
+            average: Average::of(days.iter().map(|(_, mood)| *mood)),
             months: kairo_core::year_layout(year)
                 .into_iter()
                 .map(|m| MonthShape {
                     month: m.month,
                     days: m.days,
                     first_weekday: m.first_weekday,
+                    average: Average::of(
+                        days.iter()
+                            .filter(|(day, _)| day.month() == m.month)
+                            .map(|(_, mood)| *mood),
+                    ),
                 })
                 .collect(),
             days: days

@@ -85,6 +85,8 @@ struct YearView: View {
                         .padding(.top, 12)
                         Legend()
                             .padding(.top, 28)
+                        AverageLine(of: String(timeline.shownYear), average: map.average)
+                            .padding(.top, 12)
                             .padding(.bottom, 32)
                     } else {
                         ProgressView().padding(.top, 80)
@@ -120,6 +122,8 @@ struct YearView: View {
                 .frame(maxWidth: .infinity)
                 Legend()
                     .padding(.top, 28)
+                AverageLine(of: DayKey.monthName(number), average: shape.average)
+                    .padding(.top, 12)
                     .padding(.bottom, 32)
             } else {
                 ProgressView().padding(.top, 80)
@@ -449,5 +453,36 @@ private struct SpanTitleMenu: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// "December average 87% A", under the color key: A+ counts 100 %, each grade ten less, F 50 %.
+/// The core works it out.
+struct AverageLine: View {
+    let of: String
+    let average: Average?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("\(of) average")
+                .foregroundStyle(.secondary)
+            if let average {
+                Text("\(average.percent)%")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                Text(average.grade.letter)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(average.grade.inkOnBloom)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(average.grade.bloom, in: Circle())
+            } else {
+                Text("No moods yet")
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .font(.footnote)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(average.map { "\(of) average, \($0.percent) percent, nearest \($0.grade.letter)" } ?? "\(of) average, no moods yet")
     }
 }
