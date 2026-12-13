@@ -349,4 +349,33 @@ final class DayTests: XCTestCase {
         todayRow.tap()
         waitUntil("the day to open from the week") { app.buttons["Mood B, Good"].firstMatch.isSelected && app.buttons["Done"].exists }
     }
+
+    /// Tapping the average under the color key moves it from the year's to the month's to the
+    /// week's and back, in place.
+    func testTheAverageMovesFromYearToMonthToWeekWithATap() {
+        let app = launch(store: "average-\(UUID().uuidString).db")
+        let good = app.buttons["Mood B, Good"]
+        expect(good, within: 10)
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+        app.tabBars.buttons["Year"].tap()
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US")
+        let now = Date()
+        let year = String(calendar.component(.year, from: now))
+        let month = calendar.monthSymbols[calendar.component(.month, from: now) - 1]
+        func line(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name) average, 80 percent")).firstMatch
+        }
+
+        let yearLine = line(year)
+        expect(yearLine, within: 10, "the year's average is not under the key")
+        yearLine.tap()
+        expect(line(month), within: 5, "a tap did not move to the month's average")
+        line(month).tap()
+        expect(line("This week"), within: 5, "a second tap did not move to the week's average")
+        line("This week").tap()
+        expect(line(year), within: 5, "a third tap did not come back to the year's average")
+    }
 }
