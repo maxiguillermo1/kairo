@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use crate::store::{one_line, stamp};
+use crate::store::{as_note, stamp};
 use crate::{CoreError, Day, Store};
 
 /// The goal tables, as schema 7 adds them. Column names follow the React Native app's `goals` and
@@ -185,7 +185,7 @@ impl GoalDetails {
 
     /// The details as stored: text on one line within its limit, a target above 0.
     fn normalized(&self) -> Result<GoalDetails, CoreError> {
-        let title = one_line(&self.title, GOAL_TITLE_MAX_CHARS);
+        let title = as_note(&self.title, GOAL_TITLE_MAX_CHARS);
         if title.is_empty() {
             return Err(CoreError::EmptyGoalTitle);
         }
@@ -197,8 +197,8 @@ impl GoalDetails {
         Ok(GoalDetails {
             title,
             target_value,
-            unit: one_line(&self.unit, GOAL_UNIT_MAX_CHARS),
-            notes: one_line(&self.notes, GOAL_NOTES_MAX_CHARS),
+            unit: as_note(&self.unit, GOAL_UNIT_MAX_CHARS),
+            notes: as_note(&self.notes, GOAL_NOTES_MAX_CHARS),
             ..self.clone()
         })
     }
@@ -405,7 +405,7 @@ impl Store {
         if !value.is_finite() || value < 0.0 {
             return Err(CoreError::BadGoalValue(value));
         }
-        let note = one_line(note, GOAL_LOG_NOTE_MAX_CHARS);
+        let note = as_note(note, GOAL_LOG_NOTE_MAX_CHARS);
         let tx = self.conn.transaction()?;
         let goal = read_goal(&tx, id)?.ok_or(CoreError::NoSuchGoal)?;
         if goal.status != GoalStatus::Active {

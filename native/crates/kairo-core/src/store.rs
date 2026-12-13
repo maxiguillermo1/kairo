@@ -52,10 +52,41 @@ pub struct Entry {
     pub note_at_ms: i64,
 }
 
-/// A note as it is stored: runs of whitespace become one space, the ends are trimmed, and it stops
-/// at `NOTE_MAX_CHARS` characters.
+/// A note as it is stored: tidied as the React Native app's `normalizeNote` does (`as_note`), and
+/// at most `NOTE_MAX_CHARS` characters.
 pub fn normalize_note(note: &str) -> String {
-    one_line(note, NOTE_MAX_CHARS)
+    as_note(note, NOTE_MAX_CHARS)
+}
+
+/// What JavaScript's `\s` matches, so text is split where the React Native app splits it. Rust's
+/// `char::is_whitespace` differs at U+FEFF (JavaScript's counts it, Rust's does not) and U+0085
+/// (the other way round).
+fn js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+    )
+}
+
+/// Text tidied as the React Native app's `normalizeNote` and a field's own cut tidy it, which mood
+/// notes and every goal text go through there: runs of `\s` become one space, the ends are
+/// trimmed, then it stops at `limit` characters. Two differences are by design. The cut never goes
+/// through a character a person sees as one, where JavaScript cuts UTF-16 units. And a space just
+/// before the cut is trimmed, where that app keeps it: that app trims it again the next time it
+/// tidies the same note, so keeping it would make tidying twice differ from tidying once
+/// (`tests/held_claims.rs`). `tests/goal_engine_corpus.rs` holds this to that app's own answers.
+pub(crate) fn as_note(text: &str, limit: usize) -> String {
+    let mut collapsed = String::with_capacity(text.len());
+    for word in text.split(js_space).filter(|word| !word.is_empty()) {
+        if !collapsed.is_empty() {
+            collapsed.push(' ');
+        }
+        collapsed.push_str(word);
+    }
+    whole_characters(&collapsed, limit)
+        .trim_end_matches(' ')
+        .to_owned()
 }
 
 /// Text as it is stored: runs of whitespace become one space, the ends are trimmed, and it stops at
@@ -805,6 +836,9 @@ mod tests {
             NOTE_MAX_CHARS - 1
         );
         assert_eq!(normalize_note(" \n\t "), "");
+        // Split where JavaScript's \s splits: U+FEFF is a space there, U+0085 is not.
+        assert_eq!(normalize_note("\u{feff}a\u{feff}\u{feff}b\u{feff}"), "a b");
+        assert_eq!(normalize_note("a\u{85}b"), "a\u{85}b");
     }
 
     #[test]

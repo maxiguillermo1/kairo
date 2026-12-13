@@ -104,3 +104,5 @@ The last part of gate 8 is Supabase's point-in-time recovery add-on, turned on i
 ## Decisions waiting on Maxi
 
 The product calls no experiment can settle are the ship bar's open questions and the audit's "Needs a product decision, not a fix" (`docs/engineering/AUDIT_2026-11.md`). None of them blocks the steps above.
+
+- Goals without a length (both apps, 2026-12-12): such a goal completes when its number of logged days reaches its target value, so a "30 minutes" target goal completes after 30 days of logging, not at 30 minutes. That is the React Native app's rule (`addGoalProgress`), and the native core copies it and holds it to that app's answers. Keep it, or complete when the logged amount reaches the target?

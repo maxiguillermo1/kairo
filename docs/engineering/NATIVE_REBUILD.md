@@ -92,6 +92,17 @@ What changed: Observation in place of `ObservableObject`, so a screen redraws on
 What the numbers say (measured, CI Simulator, Release, demo year, `measure-fluid.sh --against b2c7dc7`, A B A B, medians): opening 2.56 → 2.64 s, two mood picks 3.05 → 3.06 s, three tab switches 9.41 → 9.12 s, journal swipe 6.02 → 6.27 s, scroll deceleration 2.58 → 2.58 s. Every change is inside the run-to-run range, so the result is no measurable difference. The core is not the cost: its calls take 0.01 to 0.24 ms (measured on Linux). XCUITest times its own tap and wait-for-idle, about 1.5 s per tap, which buries a change of a few milliseconds. The next instrument is a signpost inside the app, from the touch to the frame that shows it, read with `XCTOSSignpostMetric`, and a run on the phone.
 
 
+## Held to the React Native engine's own answers (2026-12-12)
+
+The finish line asks for the same observable success as the React Native app, so for goals the core is now checked against that app's code, not against a reading of it (a differential test). `src/data/model/goalEngineCorpus.test.js` runs 400 seeded progress cases and 120 text cases through the app's own `normalizeGoal` and `goalMath` and keeps the answers in `native/crates/kairo-core/tests/fixtures/goal-engine-corpus.json`. `tests/goal_engine_corpus.rs` checks the core against every one. Each side fails when it drifts: the Jest test when the engine changes and the file does not, the Rust test when the core disagrees. Both failure messages say what to do. The cases cross a month end, a leap day, a year end and a daylight-saving change, and the Jest side gives the same answers in Los Angeles and Auckland (measured).
+
+What it found on its first run (measured): progress agreed on all 400 cases. Text disagreed on 76 of 120, for two reasons. U+FEFF is a space to JavaScript's `\s` and not to Rust's `split_whitespace`; fixed (`store::as_note`, used by goal text and mood notes), with a unit test. And the app keeps a space that falls just before the cut; the core trims it, on purpose, and the Rust test names that one exception (`as_the_core_keeps_it`). The reason: the app's `normalizeNote` is not stable on its own output, so a 200-character note that ends in a space comes back as 199 characters the second time (measured in Jest). Keeping that space would break the held claim that tidying twice is the same as once.
+
+Proof the check catches drift: a notes limit of 1,000, a streak that stops at 6, U+FEFF not counted as a space, and a changed percent in `goalMath.js` each fail it (planted, measured). Summing every value instead of the positive ones is not caught because it cannot change an answer: log values are 0 or more, so the two sums are the same.
+
+Open, found on the way: the app only trims a reminder's words (`tasksStorage.js`), while the core also joins their spaces (`normalize_reminder_title`); reminders are not in the corpus yet.
+
+## What carries over
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.
 - The data contract: the core's `mood_entries` table has the React Native app's columns, so increment 5 reads that table as it is.
