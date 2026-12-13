@@ -128,31 +128,20 @@ struct RootView: View {
                 .toolbar {
                     // Everything the tabs offer is here too: the journal is not lost when the Duo opens.
                     ToolbarItem(placement: .topBarLeading) {
-                        HStack(spacing: 6) {
-                            PaneSwitch(pane: $leftPane)
-                            AppearanceToggle()
-                        }
+                        PaneSwitch(pane: $leftPane)
                     }
                 }
             }
             .frame(maxWidth: .infinity)
             Divider()
-            // A navigation stack with its bar hidden: the note's keyboard bar needs one above it.
+            // The day's bar holds its buttons, so on the iPhone Duo the system sets them in the side
+            // column with the clock and Wi-Fi, as it does other apps' bar buttons.
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
-                                .font(.largeTitle.weight(.bold))
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            if shownDay != timeline.today {
-                                Button("Today") { timeline.pickedDay = nil }
-                                    .frame(minHeight: 44)
-                                    .accessibilityLabel("Back to today")
-                            }
-                            settingsButton
-                        }
+                        Text(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
+                            .font(.largeTitle.weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
                         DayEditor(day: shownDay)
                             // Another day is another editor: the one being left saves its note as it
                             // goes, and nothing typed for one day lands on the next.
@@ -162,7 +151,17 @@ struct RootView: View {
                     .padding(24)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if shownDay != timeline.today {
+                            Button("Today") { timeline.pickedDay = nil }
+                                .accessibilityLabel("Back to today")
+                        }
+                        AppearanceToggle()
+                        settingsButton
+                    }
+                }
             }
             .frame(maxWidth: .infinity)
         }
