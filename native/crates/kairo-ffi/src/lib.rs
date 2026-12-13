@@ -338,6 +338,9 @@ pub struct DayView {
     pub reminders: Vec<DayReminder>,
     /// The paths of its photos, oldest first. They stay on this phone.
     pub photos: Vec<String>,
+    /// The same day a year before, when it has a mood: what the day editor shows as "A year ago".
+    /// February 29 looks back to February 28.
+    pub year_ago: Option<DayEntry>,
 }
 
 /// The open store. Safe to call from any thread; calls take turns.
@@ -454,7 +457,11 @@ impl Kairo {
             entry: self.entry(day.clone())?,
             habits: self.day_habits(day.clone())?,
             reminders: self.day_reminders(day.clone())?,
-            photos: self.day_photos(day)?,
+            photos: self.day_photos(day.clone())?,
+            year_ago: match Day::parse(&day)?.step(CoreSpan::Year, -1) {
+                Some(before) => self.store()?.entry(before)?.map(DayEntry::from),
+                None => None,
+            },
         })
     }
 

@@ -5,7 +5,6 @@ struct ReminderList: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.dynamicTypeSize) private var textSize
     let day: String
-    @FocusState private var typing: Bool
     @State private var draft = ""
     @State private var doneTaps = 0
     /// The reminder whose time of day is being set.
@@ -58,15 +57,15 @@ struct ReminderList: View {
                 TextField("Reminder", text: $draft, prompt: Text("Add a reminder").foregroundStyle(.secondary))
                     .textFieldStyle(.plain)
                     .submitLabel(.done)
-                    .frame(minHeight: Page.row)
-                    .focused($typing)
+                    // The field is the whole row's width and height, so any tap on the row is a
+                    // tap on the field itself; no second gesture competes with it.
+                    .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
+                    .contentShape(Rectangle())
                     .accessibilityLabel("Add a reminder")
                     .accessibilityIdentifier("new-reminder")
                     .onSubmit { add() }
             }
-            // The whole row is the place to tap, the plus included, now that rows are short.
-            .contentShape(Rectangle())
-            .onTapGesture { typing = true }
+
         }
         // One tick for a tap, none when a day's reminders only arrive from storage.
         .sensoryFeedback(.selection, trigger: doneTaps)

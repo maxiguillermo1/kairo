@@ -18,6 +18,8 @@ final class Timeline {
     private(set) var entries: [String: DayEntry] = [:]
     private(set) var habits: [String: [HabitState]] = [:]
     private(set) var reminders: [String: [DayReminder]] = [:]
+    /// day → the same day a year before, when it had a mood.
+    private(set) var yearAgo: [String: DayEntry] = [:]
     /// day → the paths of its photos, oldest first.
     private(set) var photos: [String: [String]] = [:]
     /// The calendar screen's year. Follows `calendarDay`.
@@ -159,6 +161,7 @@ final class Timeline {
         update(\.habits[day], to: view.habits)
         update(\.reminders[day], to: view.reminders)
         update(\.photos[day], to: view.photos)
+        update(\.yearAgo[day], to: view.yearAgo)
     }
 
     /// Clear All Data: everything the person put in goes, here and in the core, and the screens start over.

@@ -27,7 +27,8 @@ fn a_day_view_holds_what_the_four_reads_hold() {
             entry: None,
             habits: kairo.day_habits(day.clone()).unwrap(),
             reminders: vec![],
-            photos: vec![]
+            photos: vec![],
+            year_ago: None
         }
     );
     kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
@@ -566,4 +567,27 @@ fn steps_show_and_keep_their_goal_through_the_boundary() {
     assert_eq!(kairo.steps().unwrap(), kept);
     assert!(!steps_reached(kept, 8_499));
     assert!(steps_reached(kept, 8_500));
+}
+
+#[test]
+fn a_day_view_shows_the_same_day_a_year_before() {
+    let (_dir, kairo) = open();
+    kairo.set_mood("2025-12-13".into(), MoodGrade::B).unwrap();
+    kairo.set_note("2025-12-13".into(), "Snow".into()).unwrap();
+    kairo.set_mood("2027-02-28".into(), MoodGrade::A).unwrap();
+    let ago = kairo.day_view("2026-12-13".into()).unwrap().year_ago.unwrap();
+    assert_eq!(
+        (ago.day.as_str(), ago.mood, ago.note.as_str()),
+        ("2025-12-13", MoodGrade::B, "Snow")
+    );
+    assert_eq!(kairo.day_view("2026-12-14".into()).unwrap().year_ago, None);
+    assert_eq!(
+        kairo
+            .day_view("2028-02-29".into())
+            .unwrap()
+            .year_ago
+            .map(|entry| entry.day),
+        Some("2027-02-28".into())
+    );
+    assert_eq!(kairo.day_view("0001-06-01".into()).unwrap().year_ago, None);
 }

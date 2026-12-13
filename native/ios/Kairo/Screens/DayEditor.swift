@@ -118,6 +118,9 @@ struct DayEditor: View {
                 if !Task.isCancelled { saveNote() }
             }
 
+            if let before = timeline.yearAgo[day] {
+                YearAgo(entry: before)
+            }
             ReminderList(day: day)
                 .padding(.top, 4)
             HabitStrip(day: day)
@@ -187,5 +190,43 @@ private struct GradeButton: View {
         .accessibilityLabel("Mood \(grade.letter), \(grade.meaning)")
         .accessibilityInputLabels([grade.letter, grade.meaning])
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
+    }
+}
+
+/// "A year ago": the same day last year, its mood and the start of its note. A tap opens it.
+private struct YearAgo: View {
+    @Environment(Timeline.self) private var timeline
+    let entry: DayEntry
+
+    var body: some View {
+        Button { timeline.pickedDay = entry.day } label: {
+            HStack(alignment: .center, spacing: 10) {
+                Text(entry.mood.letter)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(entry.mood.inkOnBloom)
+                    .frame(width: 22, height: 22)
+                    .background(entry.mood.bloom, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("A year ago")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    if !entry.note.isEmpty {
+                        Text(entry.note)
+                            .font(.footnote)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: Page.row)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("A year ago, \(DayKey.title(for: entry.day)), mood \(entry.mood.letter)\(entry.note.isEmpty ? "" : ", " + entry.note)")
+        .accessibilityHint("Opens that day")
     }
 }
