@@ -45,9 +45,11 @@ jobs:
 
   ios:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Build the core and the app, and run the UI tests in a Simulator
@@ -57,9 +59,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash native/scripts/screenshots.sh
       # A measurement: it does not fail the job. Compare FLUID lines between revisions.
-      - name: How quick Kairo feels (Release, demo year)
+      - name: How quick Kairo feels (Release, demo year), against the baseline revision
         if: ${{ !cancelled() }}
-        run: bash native/scripts/measure-fluid.sh
+        run: bash native/scripts/measure-fluid.sh --against "$(cat native/scripts/fluid-baseline)"
       - name: Why it failed
         if: failure()
         run: |
