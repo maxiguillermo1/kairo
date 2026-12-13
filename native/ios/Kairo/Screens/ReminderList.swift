@@ -11,7 +11,7 @@ struct ReminderList: View {
     @State private var timing: DayReminder?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             SectionLabel("Reminders")
 
             ForEach(timeline.reminders[day] ?? [], id: \.id) { reminder in
@@ -34,7 +34,7 @@ struct ReminderList: View {
                             time(reminder)
                         }
                     }
-                    .frame(minHeight: 44)
+                    .frame(minHeight: Page.row)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -57,7 +57,7 @@ struct ReminderList: View {
                 TextField("Reminder", text: $draft, prompt: Text("Add a reminder").foregroundStyle(.secondary))
                     .textFieldStyle(.plain)
                     .submitLabel(.done)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: Page.row)
                     .accessibilityLabel("Add a reminder")
                     .accessibilityIdentifier("new-reminder")
                     .onSubmit { add() }

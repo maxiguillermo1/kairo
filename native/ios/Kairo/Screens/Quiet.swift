@@ -7,6 +7,12 @@ import SwiftUI
 /// One set of page margins, so every screen's edges line up when you move between them.
 enum Page {
     static let margin: CGFloat = 20
+    /// The compact sizes (Maxi, 2026-12-12: smaller, simpler). A row is a line of text with air
+    /// around it; a control is just taller than its letters. Text sizes still follow the
+    /// person's own setting, and every size grows with it.
+    static let row: CGFloat = 36
+    static let control: CGFloat = 32
+    static let chip: CGFloat = 30
 }
 
 /// A section's name in small capitals, as the first Kairo's MOOD, NOTE and HABITS.
@@ -33,7 +39,7 @@ struct DoneMark: View {
 
     var body: some View {
         Image(systemName: done ? "checkmark.circle.fill" : "circle")
-            .font(.title3.weight(done ? .regular : .light))
+            .font(.body.weight(done ? .regular : .light))
             .foregroundStyle(done ? Color.primary : Color.secondary)
             .accessibilityHidden(true)
     }
@@ -43,10 +49,10 @@ struct DoneMark: View {
 struct AddMark: View {
     var body: some View {
         Image(systemName: "plus")
-            .font(.body.weight(.light))
+            .font(.subheadline.weight(.light))
             .foregroundStyle(.secondary)
             // As wide as `DoneMark`, so the words of every row start on one line.
-            .frame(width: 24)
+            .frame(width: 20)
             .accessibilityHidden(true)
     }
 }

@@ -14,7 +14,7 @@ struct DayPhoto: View {
     private var path: String? { timeline.photos[day] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             SectionLabel("Photo")
 
             if let image {
@@ -27,13 +27,13 @@ struct DayPhoto: View {
                 HStack(spacing: 24) {
                     PhotosPicker(selection: $picked, matching: .images) {
                         Text(saving ? "Saving…" : "Choose another")
-                            .frame(minHeight: 44)
+                            .frame(minHeight: Page.row)
                             .contentShape(Rectangle())
                     }
                     .disabled(saving)
                     Button(role: .destructive) { timeline.removePhoto(on: day) } label: {
                         Text("Remove")
-                            .frame(minHeight: 44)
+                            .frame(minHeight: Page.row)
                             .contentShape(Rectangle())
                     }
                     .disabled(saving)
@@ -47,7 +47,7 @@ struct DayPhoto: View {
                         Text(saving ? "Saving…" : "Add a photo")
                             .foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .disabled(saving)

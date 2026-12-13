@@ -63,7 +63,7 @@ struct RootView: View {
         TabView(selection: $tab) {
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
+                    VStack(alignment: .leading, spacing: 24) {
                         DayEditor(day: timeline.today)
                             // A new day is a new editor: the old one saves its note as it goes.
                             .id(timeline.today)
@@ -232,7 +232,7 @@ private struct PaneSwitch: View {
             .accessibilityAddTraits(pane == .journal ? [.isSelected] : [])
         }
         .buttonStyle(.plain)
-        .padding(3)
+        .padding(2)
         .background(Color(.tertiarySystemFill), in: Capsule())
         .sensoryFeedback(.selection, trigger: pane)
         .sensoryFeedback(.selection, trigger: timeline.span)
@@ -256,10 +256,10 @@ private struct PaneSwitch: View {
 
     private func segment(_ name: String, chosen: Bool) -> some View {
         Text(name)
-            .font(.subheadline.weight(chosen ? .semibold : .regular))
+            .font(.footnote.weight(chosen ? .semibold : .regular))
             .foregroundStyle(chosen ? Color.primary : Color.secondary)
-            .padding(.horizontal, 16)
-            .frame(minWidth: 84, minHeight: 36)
+            .padding(.horizontal, 12)
+            .frame(minWidth: 64, minHeight: 28)
             .background {
                 if chosen {
                     Capsule()

@@ -46,19 +46,19 @@ struct HabitStrip: View {
 
     var body: some View {
         let shown = (timeline.habits[day] ?? []).filter { $0.tracked }
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SectionLabel("Habits")
                 Spacer()
                 Button("Choose") { choosing = true }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .frame(minWidth: Page.control, minHeight: Page.control, alignment: .trailing)
                     .contentShape(Rectangle())
                     .accessibilityLabel("Choose which habits show")
             }
             // The first Kairo's chips: an outline until done, then the habit's own pastel.
-            FlowLayout(spacing: 8) {
+            FlowLayout(spacing: 6) {
                 ForEach(shown, id: \.habit) { state in
                     Button {
                         taps += 1
@@ -129,18 +129,18 @@ private struct HabitChip: View {
 
     var body: some View {
         let dark = scheme == .dark
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Image(systemName: habit.symbol)
-                .font(.subheadline.weight(.regular))
+                .font(.caption.weight(.regular))
                 .foregroundStyle(done ? habit.doneInk(dark: dark) : Color.secondary)
                 .accessibilityHidden(true)
             Text(label)
-                .font(.subheadline.weight(.medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(done ? habit.doneInk(dark: dark) : Color.primary)
                 .multilineTextAlignment(.leading)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
+        .padding(.horizontal, 12)
+        .frame(minHeight: Page.chip)
         .background(done ? habit.doneFill(dark: dark) : Color.clear, in: Capsule())
         .overlay {
             Capsule().strokeBorder(done ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)

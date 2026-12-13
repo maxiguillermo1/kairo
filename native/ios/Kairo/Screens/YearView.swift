@@ -364,7 +364,7 @@ struct WeekList: View {
         List(timeline.week, id: \.day) { day in
             let toCome = day.day > timeline.today
             Button { timeline.pickedDay = day.day } label: {
-                HStack(alignment: .center, spacing: 14) {
+                HStack(alignment: .center, spacing: 12) {
                     WeekBadge(mood: day.entry?.mood)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(DayKey.weekdayAndDay(for: day.day))
@@ -379,12 +379,12 @@ struct WeekList: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .frame(minHeight: 56)
+                .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
-            .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + 50 }
+            .listRowInsets(EdgeInsets(top: 6, leading: Page.margin, bottom: 6, trailing: Page.margin))
+            .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + 40 }
             // No line above the first day: the list starts under the bar, not under a rule.
             .listSectionSeparator(.hidden, edges: .top)
             .disabled(toCome)
@@ -405,13 +405,13 @@ struct WeekList: View {
 /// A day's mood as a bloom circle with its letter, or a faint empty circle.
 private struct WeekBadge: View {
     let mood: MoodGrade?
-    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 36
+    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 28
 
     var body: some View {
         Group {
             if let mood {
                 Text(mood.letter)
-                    .font(.subheadline.weight(.bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(mood.inkOnBloom)
                     .frame(width: size, height: size)
                     .background(mood.bloom, in: Circle())

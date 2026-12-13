@@ -22,10 +22,10 @@ struct DayEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center) {
                 Text(DayKey.title(for: day))
-                    .font(.title2.weight(.semibold))
+                    .font(.title3.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if entry != nil {
@@ -37,16 +37,16 @@ struct DayEditor: View {
                         Image(systemName: "ellipsis")
                             .font(.body.weight(.medium))
                             .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .frame(minWidth: Page.control, minHeight: Page.control, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("More for this day")
                 }
             }
             // As tall with the menu as without, so picking a mood does not push the page down.
-            .frame(minHeight: 44)
+            .frame(minHeight: Page.control)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Mood")
                 // The first Kairo's mood bar: six letters on one gray bar, the picked one lit with
                 // its bloom.
@@ -58,8 +58,8 @@ struct DayEditor: View {
                         }
                     }
                 }
-                .padding(3)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(2)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .animation(lessMotion ? nil : .snappy(duration: 0.2), value: timeline.shownMood(on: day))
                 // One tick for the tap. Not one for each button whose look changed, and none when a
                 // day's grade only arrives from storage.
@@ -67,20 +67,20 @@ struct DayEditor: View {
             }
 
             SectionLabel("Note")
-                .padding(.bottom, -12)
+                .padding(.bottom, -10)
             TextField(
                 "Note",
                 text: $note,
                 prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a short note").foregroundStyle(.secondary),
                 axis: .vertical
             )
-            .lineLimit(3...8)
+            .lineLimit(2...8)
             .textFieldStyle(.plain)
             .submitLabel(.done)
             // The first Kairo's note well: a soft field with a hairline edge. The whole of it is
             // the place to tap.
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -119,7 +119,7 @@ struct DayEditor: View {
             }
 
             ReminderList(day: day)
-                .padding(.top, 8)
+                .padding(.top, 4)
             HabitStrip(day: day)
             DayPhoto(day: day)
         }
@@ -171,12 +171,12 @@ private struct GradeButton: View {
     var body: some View {
         Button(action: action) {
             Text(grade.letter)
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(chosen ? grade.inkOnBloom : Color.primary.opacity(0.7))
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: Page.control)
                 .background {
                     if chosen {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(grade.bloom)
                             .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
                     }

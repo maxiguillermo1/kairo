@@ -14,7 +14,7 @@ struct JournalView: View {
                         Section(month.title) {
                             ForEach(month.entries, id: \.day) { entry in
                                 JournalRow(entry: entry)
-                                    .listRowInsets(EdgeInsets(top: 10, leading: Page.margin, bottom: 10, trailing: Page.margin))
+                                    .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
                             }
                         }
                     }
@@ -53,13 +53,13 @@ private struct JournalRow: View {
     @Environment(Timeline.self) private var timeline
     let entry: DayEntry
     /// Grows with the text, so "A+" set very large still sits inside its badge.
-    @ScaledMetric(relativeTo: .subheadline) private var badge: CGFloat = 36
+    @ScaledMetric(relativeTo: .subheadline) private var badge: CGFloat = 30
 
     var body: some View {
         Button { timeline.pickedDay = entry.day } label: {
             HStack(alignment: .top, spacing: 12) {
                 Text(entry.mood.letter)
-                    .font(.subheadline.weight(.bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(entry.mood.inkOnBloom)
                     .frame(minWidth: badge, minHeight: badge)
                     .background(entry.mood.bloom, in: Circle())
@@ -70,7 +70,7 @@ private struct JournalRow: View {
                     if !entry.note.isEmpty {
                         // The person's own words are the content here, so they are not grayed.
                         Text(entry.note)
-                            .font(.body)
+                            .font(.subheadline)
                             .foregroundStyle(.primary)
                             .multilineTextAlignment(.leading)
                             .lineLimit(3)
