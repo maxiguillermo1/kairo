@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One day: its grade and its note. Each change saves as it is made; there is no Save button.
 struct DayEditor: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var lessMotion
@@ -52,7 +52,7 @@ struct DayEditor: View {
                 // its bloom.
                 LazyVGrid(columns: gradeColumns, spacing: 2) {
                     ForEach(MoodGrade.all, id: \.self) { grade in
-                        GradeButton(grade: grade, chosen: entry?.mood == grade) {
+                        GradeButton(grade: grade, chosen: timeline.shownMood(on: day) == grade) {
                             gradeTaps += 1
                             timeline.setMood(grade, on: day)
                         }
@@ -60,7 +60,7 @@ struct DayEditor: View {
                 }
                 .padding(3)
                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .animation(lessMotion ? nil : .snappy(duration: 0.2), value: entry?.mood)
+                .animation(lessMotion ? nil : .snappy(duration: 0.2), value: timeline.shownMood(on: day))
                 // One tick for the tap. Not one for each button whose look changed, and none when a
                 // day's grade only arrives from storage.
                 .sensoryFeedback(.selection, trigger: gradeTaps)

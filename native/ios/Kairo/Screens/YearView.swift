@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The year in color: twelve months, one cell a day. This is the product.
 struct YearView: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
 
     var body: some View {
         GeometryReader { space in
@@ -52,8 +52,6 @@ struct YearView: View {
         }
     }
 
-    /// An even number of month columns, so the year divides cleanly down the middle of a wide
-    /// screen and where the iPhone Duo folds: two, or four when each month would still be wide.
     /// Three months across, as in the first Kairo, so the whole year reads at a glance; four on a
     /// wide screen. With letters in the days (Differentiate Without Color) two, so a letter is big
     /// enough to read.
@@ -259,7 +257,7 @@ private struct Legend: View {
 
 /// This month's map under Today's editor: the day just graded takes its place in the month.
 struct ThisMonth: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
 
     var body: some View {
         let year = DayKey.year(of: timeline.today)

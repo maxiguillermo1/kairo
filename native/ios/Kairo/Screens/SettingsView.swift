@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// What Kairo holds and the two things to do with all of it: bring in the old app's days, and Clear All Data.
 struct SettingsView: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
     @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
     @State private var picking = false

@@ -242,6 +242,16 @@ pub fn note_max_chars() -> u32 {
     u32::try_from(kairo_core::NOTE_MAX_CHARS).unwrap_or(u32::MAX)
 }
 
+/// A day as the day editor shows it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DayView {
+    pub entry: Option<DayEntry>,
+    pub habits: Vec<HabitState>,
+    pub reminders: Vec<DayReminder>,
+    /// The path of its photo, which stays on this phone.
+    pub photo: Option<String>,
+}
+
 /// The open store. Safe to call from any thread; calls take turns.
 #[derive(uniffi::Object)]
 pub struct Kairo {
@@ -262,6 +272,42 @@ impl Kairo {
         self.photos.lock().map_err(|_| KairoError::Storage {
             message: "an earlier photo change failed partway; open Kairo again".to_owned(),
         })
+    }
+
+    // The four parts of a day, read one at a time. The app reads them together through
+    // `day_view`; the tests read them apart.
+
+    /// The path of the day's photo, or nothing. Photos stay on this phone (decision 24).
+    pub fn day_photo(&self, day: String) -> Result<Option<String>, KairoError> {
+        Ok(self
+            .photos()?
+            .photo(Day::parse(&day)?)
+            .map(|path| path.to_string_lossy().into_owned()))
+    }
+
+    /// The day's entry, or nothing when the day has no mood.
+    pub fn entry(&self, day: String) -> Result<Option<DayEntry>, KairoError> {
+        Ok(self.store()?.entry(Day::parse(&day)?)?.map(DayEntry::from))
+    }
+
+    /// Every habit for the day, in a fixed order.
+    pub fn day_habits(&self, day: String) -> Result<Vec<HabitState>, KairoError> {
+        Ok(self
+            .store()?
+            .habits_for(Day::parse(&day)?)?
+            .into_iter()
+            .map(HabitState::from)
+            .collect())
+    }
+
+    /// The day's reminders in the order they were made.
+    pub fn day_reminders(&self, day: String) -> Result<Vec<DayReminder>, KairoError> {
+        Ok(self
+            .store()?
+            .reminders_for(Day::parse(&day)?)?
+            .into_iter()
+            .map(DayReminder::from)
+            .collect())
     }
 
     fn store(&self) -> Result<MutexGuard<'_, Store>, KairoError> {
@@ -291,14 +337,6 @@ impl Kairo {
         }))
     }
 
-    /// The path of the day's photo, or nothing. Photos stay on this phone (decision 24).
-    pub fn day_photo(&self, day: String) -> Result<Option<String>, KairoError> {
-        Ok(self
-            .photos()?
-            .photo(Day::parse(&day)?)
-            .map(|path| path.to_string_lossy().into_owned()))
-    }
-
     /// Copies the file at `source_path` in as the day's photo and returns where it is kept.
     pub fn set_day_photo(&self, day: String, source_path: String) -> Result<String, KairoError> {
         let kept = self
@@ -312,14 +350,15 @@ impl Kairo {
         Ok(self.photos()?.remove_photo(Day::parse(&day)?)?)
     }
 
-    /// Every day that has a photo, oldest first.
-    pub fn photo_days(&self) -> Result<Vec<String>, KairoError> {
-        Ok(self.photos()?.days().into_iter().map(Day::key).collect())
-    }
-
-    /// The day's entry, or nothing when the day has no mood.
-    pub fn entry(&self, day: String) -> Result<Option<DayEntry>, KairoError> {
-        Ok(self.store()?.entry(Day::parse(&day)?)?.map(DayEntry::from))
+    /// Everything the day editor shows for a day, in one call: one trip to the core's queue for
+    /// the app instead of four.
+    pub fn day_view(&self, day: String) -> Result<DayView, KairoError> {
+        Ok(DayView {
+            entry: self.entry(day.clone())?,
+            habits: self.day_habits(day.clone())?,
+            reminders: self.day_reminders(day.clone())?,
+            photo: self.day_photo(day)?,
+        })
     }
 
     /// Sets the day's grade, making the day if it had none.
@@ -379,16 +418,6 @@ impl Kairo {
             .collect())
     }
 
-    /// Every habit for the day, in a fixed order.
-    pub fn day_habits(&self, day: String) -> Result<Vec<HabitState>, KairoError> {
-        Ok(self
-            .store()?
-            .habits_for(Day::parse(&day)?)?
-            .into_iter()
-            .map(HabitState::from)
-            .collect())
-    }
-
     /// Checks a habit off for the day, or clears it, and returns the day's habits as they now are.
     pub fn set_habit_checked(
         &self,
@@ -407,16 +436,6 @@ impl Kairo {
         self.store()?
             .set_habit_tracked(habit.into(), tracked, wall_ms())?;
         Ok(())
-    }
-
-    /// The day's reminders in the order they were made.
-    pub fn day_reminders(&self, day: String) -> Result<Vec<DayReminder>, KairoError> {
-        Ok(self
-            .store()?
-            .reminders_for(Day::parse(&day)?)?
-            .into_iter()
-            .map(DayReminder::from)
-            .collect())
     }
 
     /// Adds a reminder to the day and returns the day's reminders as they now are.
@@ -485,11 +504,6 @@ impl Kairo {
         self.photos()?.clear()?;
         self.store()?.clear_all()?;
         Ok(())
-    }
-
-    /// How many days have a mood.
-    pub fn count(&self) -> Result<u64, KairoError> {
-        Ok(self.store()?.count()?)
     }
 
     /// Fills every day of `year` up to `through_day` that has no mood with a made-up one, so the

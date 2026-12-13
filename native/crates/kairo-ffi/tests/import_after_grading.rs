@@ -139,7 +139,7 @@ fn bad_text_from_swift_is_an_error_and_the_next_call_still_works() {
         assert!(kairo.import_export(path.into()).is_err());
     }
     // The lock is not poisoned: everything still answers.
-    assert_eq!(kairo.count().unwrap(), 1);
+    assert_eq!(kairo.journal(None, u32::MAX).unwrap().len(), 1);
     assert_eq!(kairo.day_reminders(day).unwrap().len(), 1);
 }
 

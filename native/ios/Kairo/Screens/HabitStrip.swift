@@ -39,7 +39,7 @@ extension HabitKind {
 
 /// The day's habits: a tap checks one off or clears it. Context for the day's color, not a score.
 struct HabitStrip: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
     let day: String
     @State private var choosing = false
     @State private var taps = 0
@@ -85,7 +85,7 @@ struct HabitStrip: View {
 
 /// Which habits show. Hiding one keeps the days it was checked off.
 private struct HabitChooser: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
     @Environment(\.dismiss) private var dismiss
     let day: String
 

@@ -8,7 +8,7 @@ import SwiftUI
 /// of an app on the Duo, and not a width in points: a width would have to guess each screen.
 /// What is open lives in `Timeline`, so it is the same on either side of a fold.
 struct RootView: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
     @Environment(\.horizontalSizeClass) private var widthClass
     @State private var tab = RootView.firstTab
     @State private var leftPane = RootView.firstTab == .journal ? LeftPane.journal : LeftPane.year

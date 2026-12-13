@@ -18,7 +18,7 @@ struct PressStyle: ButtonStyle {
 /// Shows what went wrong, on whatever is in front. An alert hung on the root alone cannot come up
 /// while a sheet covers it, so each sheet carries this too.
 private struct ShowsProblems: ViewModifier {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
 
     func body(content: Content) -> some View {
         content.alert(

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The day's reminders: things to remember, in the order they were written. A tap marks one done.
 struct ReminderList: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
     @Environment(\.dynamicTypeSize) private var textSize
     let day: String
     @State private var draft = ""

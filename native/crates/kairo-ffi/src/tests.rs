@@ -10,6 +10,46 @@ fn open() -> (tempfile::TempDir, Arc<Kairo>) {
     (dir, kairo)
 }
 
+/// How many days have a mood.
+fn days(kairo: &Kairo) -> usize {
+    kairo.journal(None, u32::MAX).unwrap().len()
+}
+
+#[test]
+fn a_day_view_holds_what_the_four_reads_hold() {
+    let (dir, kairo) = open();
+    let day = "2026-03-01".to_owned();
+    let picked = dir.path().join("picked.jpg");
+    std::fs::write(&picked, b"JPEG").unwrap();
+    assert_eq!(
+        kairo.day_view(day.clone()).unwrap(),
+        DayView {
+            entry: None,
+            habits: kairo.day_habits(day.clone()).unwrap(),
+            reminders: vec![],
+            photo: None
+        }
+    );
+    kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
+    kairo.set_note(day.clone(), "Rain".into()).unwrap();
+    kairo.add_reminder(day.clone(), "Call the bank".into()).unwrap();
+    kairo
+        .set_habit_checked(day.clone(), HabitKind::Workout, true)
+        .unwrap();
+    kairo
+        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
+        .unwrap();
+    let view = kairo.day_view(day.clone()).unwrap();
+    assert_eq!(view.entry, kairo.entry(day.clone()).unwrap());
+    assert_eq!(view.entry.as_ref().map(|entry| entry.note.as_str()), Some("Rain"));
+    assert_eq!(view.habits, kairo.day_habits(day.clone()).unwrap());
+    assert!(view.habits.iter().any(|habit| habit.checked));
+    assert_eq!(view.reminders, kairo.day_reminders(day.clone()).unwrap());
+    assert_eq!(view.reminders.len(), 1);
+    assert_eq!(view.photo, kairo.day_photo(day).unwrap());
+    assert!(view.photo.is_some());
+}
+
 #[test]
 fn a_day_goes_in_and_comes_back_as_the_app_sees_it() {
     let (_dir, kairo) = open();
@@ -23,9 +63,9 @@ fn a_day_goes_in_and_comes_back_as_the_app_sees_it() {
     assert_eq!(noted.note, "a walk");
     assert!(noted.updated_at_ms > made.updated_at_ms);
     assert_eq!(kairo.entry("2026-03-01".into()).unwrap(), Some(noted));
-    assert_eq!(kairo.count().unwrap(), 1);
+    assert_eq!(days(&kairo), 1);
     assert!(kairo.delete_day("2026-03-01".into()).unwrap());
-    assert_eq!(kairo.count().unwrap(), 0);
+    assert_eq!(days(&kairo), 0);
 }
 
 #[test]
@@ -157,7 +197,7 @@ fn calls_from_many_threads_take_turns() {
     for thread in threads {
         thread.join().unwrap();
     }
-    assert_eq!(kairo.count().unwrap(), 8);
+    assert_eq!(days(&kairo), 8);
     let notes: Vec<String> = kairo
         .journal(None, 10)
         .unwrap()
@@ -225,7 +265,6 @@ fn a_photo_is_kept_for_its_day_and_can_be_replaced_and_removed() {
     assert!(kept.contains("day-photos/2026-03-01."), "{kept}");
     assert_eq!(std::fs::read(&kept).unwrap(), b"JPEG");
     assert_eq!(kairo.day_photo(day.clone()).unwrap(), Some(kept.clone()));
-    assert_eq!(kairo.photo_days().unwrap(), std::slice::from_ref(&day));
     let again = kairo
         .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
         .unwrap();
@@ -238,7 +277,7 @@ fn a_photo_is_kept_for_its_day_and_can_be_replaced_and_removed() {
         Err(KairoError::Storage { .. })
     ));
     // A photo needs no mood.
-    assert_eq!(kairo.count().unwrap(), 0);
+    assert_eq!(days(&kairo), 0);
 }
 
 #[test]
@@ -300,12 +339,11 @@ fn clear_all_removes_days_reminders_habits_and_photos() {
         .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
         .unwrap();
     kairo.clear_all().unwrap();
-    assert_eq!(kairo.count().unwrap(), 0);
+    assert_eq!(days(&kairo), 0);
     assert!(kairo.day_reminders(day.clone()).unwrap().is_empty());
     assert!(kairo.day_habits(day.clone()).unwrap().iter().all(|h| !h.checked));
     assert_eq!(kairo.day_photo(day).unwrap(), None);
     assert!(!std::path::Path::new(&kept).exists());
-    assert!(kairo.photo_days().unwrap().is_empty());
 }
 
 const REACT_NATIVE_EXPORT: &str = concat!(
@@ -330,7 +368,7 @@ fn the_old_apps_export_file_is_read_in_from_where_the_person_picked_it() {
             unreadable: 0,
         }
     );
-    assert_eq!(kairo.count().unwrap(), 3);
+    assert_eq!(days(&kairo), 3);
     let first = kairo.entry("2026-05-01".into()).unwrap().unwrap();
     assert_eq!(
         (first.mood, first.note.as_str()),
@@ -401,5 +439,5 @@ fn a_file_that_is_not_an_export_changes_nothing() {
         kairo.import_export(missing),
         Err(KairoError::Storage { .. })
     ));
-    assert_eq!(kairo.count().unwrap(), 1);
+    assert_eq!(days(&kairo), 1);
 }

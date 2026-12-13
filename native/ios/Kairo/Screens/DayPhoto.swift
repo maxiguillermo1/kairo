@@ -4,7 +4,7 @@ import SwiftUI
 /// One photo for the day, picked with the system picker, which needs no permission and hands over
 /// only the photo chosen. The copy stays on this iPhone and is never synced.
 struct DayPhoto: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
     let day: String
 
     @State private var picked: PhotosPickerItem?

@@ -3,17 +3,17 @@ import UIKit
 
 @main
 struct KairoApp: App {
-    @StateObject private var timeline: Timeline
+    @State private var timeline: Timeline
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        _timeline = StateObject(wrappedValue: KairoApp.openTimeline())
+        _timeline = State(initialValue: KairoApp.openTimeline())
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(timeline)
+                .environment(timeline)
                 .task { await timeline.refresh() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {

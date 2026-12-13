@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every day that has a mood, newest first, a month to a section. A tap opens the day.
 struct JournalView: View {
-    @EnvironmentObject private var timeline: Timeline
+    @Environment(Timeline.self) private var timeline
 
     var body: some View {
         Group {
@@ -13,7 +13,7 @@ struct JournalView: View {
                     ForEach(months, id: \.title) { month in
                         Section(month.title) {
                             ForEach(month.entries, id: \.day) { entry in
-                                JournalRow(entry: entry) { timeline.pickedDay = entry.day }
+                                JournalRow(entry: entry)
                             }
                         }
                     }
@@ -23,15 +23,18 @@ struct JournalView: View {
         }
     }
 
-    /// The journal cut into months, newest first, as the entries already are.
+    /// The journal cut into months, newest first, as the entries already are. A day key starts
+    /// with its month (`2026-12`), so the month's name is formatted once a month, not once a day.
     private var months: [JournalMonth] {
         var out: [JournalMonth] = []
+        var lastMonth: Substring = ""
         for entry in timeline.journal {
-            let title = DayKey.monthTitle(for: entry.day)
-            if out.last?.title == title {
+            let month = entry.day.prefix(7)
+            if month == lastMonth {
                 out[out.count - 1].entries.append(entry)
             } else {
-                out.append(JournalMonth(title: title, entries: [entry]))
+                lastMonth = month
+                out.append(JournalMonth(title: DayKey.monthTitle(for: entry.day), entries: [entry]))
             }
         }
         return out
@@ -43,14 +46,16 @@ private struct JournalMonth {
     var entries: [DayEntry]
 }
 
+/// A row holds only its entry, which is equal from one read of the journal to the next when the
+/// day did not change, so SwiftUI leaves the row as drawn. A closure here would make every row new.
 private struct JournalRow: View {
+    @Environment(Timeline.self) private var timeline
     let entry: DayEntry
-    let open: () -> Void
     /// Grows with the text, so "A+" set very large still sits inside its badge.
     @ScaledMetric(relativeTo: .subheadline) private var badge: CGFloat = 36
 
     var body: some View {
-        Button(action: open) {
+        Button { timeline.pickedDay = entry.day } label: {
             HStack(alignment: .top, spacing: 12) {
                 Text(entry.mood.letter)
                     .font(.subheadline.weight(.bold))

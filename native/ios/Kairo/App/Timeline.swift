@@ -1,24 +1,32 @@
 import Foundation
+import Observation
 import SwiftUI
 
 /// The app's one model. It owns the Rust core and what the screens show. Screens ask it to change
 /// a day; it asks the core, then publishes what the core says the day now holds.
+///
+/// Observed per property (Observation): a screen redraws only when something it read changes, so
+/// a saved note does not redraw the year, and a picked mood does not redraw the journal's rows.
 @MainActor
-final class Timeline: ObservableObject {
-    @Published private(set) var today: String
+@Observable
+final class Timeline {
+    private(set) var today: String
     /// year → its map. The Year screen shows one year and Today shows this month, which can be
     /// in different years, so each is kept under its own year.
-    @Published private(set) var yearMaps: [Int: YearMap] = [:]
-    @Published private(set) var journal: [DayEntry] = []
-    @Published private(set) var entries: [String: DayEntry] = [:]
-    @Published private(set) var habits: [String: [HabitState]] = [:]
-    @Published private(set) var reminders: [String: [DayReminder]] = [:]
+    private(set) var yearMaps: [Int: YearMap] = [:]
+    private(set) var journal: [DayEntry] = []
+    private(set) var entries: [String: DayEntry] = [:]
+    private(set) var habits: [String: [HabitState]] = [:]
+    private(set) var reminders: [String: [DayReminder]] = [:]
     /// day → the path of its photo. A day without one has no key.
-    @Published private(set) var photos: [String: String] = [:]
-    @Published var shownYear: Int
+    private(set) var photos: [String: String] = [:]
+    var shownYear: Int
     /// The day open in the editor beside Today's own: a day picked on the year map or in the journal.
-    @Published var pickedDay: String?
-    @Published var problem: String?
+    var pickedDay: String?
+    var problem: String?
+    /// day → the grade just touched, drawn at once while the core keeps it, so a tap answers the
+    /// finger in the same frame. The core's answer replaces it; a refusal takes it away again.
+    private(set) var touchedMood: [String: MoodGrade] = [:]
 
     private let core: Kairo?
     /// The core's calls take turns on this queue, off the main thread, in the order they were asked.
@@ -84,9 +92,17 @@ final class Timeline: ObservableObject {
         }
     }
 
+    /// Sets a value only when it changed. A write is what tells the screens reading it to draw
+    /// again, so reading back an unchanged year or journal draws nothing.
+    private func update<Value: Equatable>(_ path: ReferenceWritableKeyPath<Timeline, Value>, to value: Value) {
+        if self[keyPath: path] != value {
+            self[keyPath: path] = value
+        }
+    }
+
     func loadYear(_ year: Int) async {
         if let map = await ask({ try $0.yearMap(year: Int32(year)) }) {
-            yearMaps[year] = map
+            update(\.yearMaps[year], to: map)
         }
     }
 
@@ -100,27 +116,17 @@ final class Timeline: ObservableObject {
 
     func loadJournal() async {
         if let page = await ask({ try $0.journal(before: nil, limit: 400) }) {
-            journal = page
+            update(\.journal, to: page)
         }
     }
 
+    /// Reads the day in one call to the core and keeps what changed.
     func load(day: String) async {
-        if let found = await ask({ try $0.entry(day: day) }) {
-            entries[day] = found
-        }
-        if let states = await ask({ try $0.dayHabits(day: day) }) {
-            habits[day] = states
-        }
-        if let path = await ask({ try $0.dayPhoto(day: day) }) {
-            photos[day] = path
-        }
-        await loadReminders(day: day)
-    }
-
-    private func loadReminders(day: String) async {
-        if let list = await ask({ try $0.dayReminders(day: day) }) {
-            reminders[day] = list
-        }
+        guard let view = await ask({ try $0.dayView(day: day) }) else { return }
+        update(\.entries[day], to: view.entry)
+        update(\.habits[day], to: view.habits)
+        update(\.reminders[day], to: view.reminders)
+        update(\.photos[day], to: view.photo)
     }
 
     /// Clear All Data: everything the person put in goes, here and in the core, and the screens start over.
@@ -170,7 +176,7 @@ final class Timeline: ObservableObject {
     func setReminder(_ id: String, done: Bool, on day: String) {
         Task {
             _ = await ask({ try $0.setReminderDone(id: id, done: done) })
-            await loadReminders(day: day)
+            await load(day: day)
         }
     }
 
@@ -178,14 +184,14 @@ final class Timeline: ObservableObject {
     func setReminder(_ id: String, time minutes: UInt16?, on day: String) {
         Task {
             _ = await ask({ try $0.setReminderTime(id: id, minutes: minutes) })
-            await loadReminders(day: day)
+            await load(day: day)
         }
     }
 
     func deleteReminder(_ id: String, on day: String) {
         Task {
             _ = await ask({ try $0.deleteReminder(id: id) })
-            await loadReminders(day: day)
+            await load(day: day)
         }
     }
 
@@ -223,9 +229,7 @@ final class Timeline: ObservableObject {
         Task {
             if await ask({ try $0.setHabitTracked(habit: habit, tracked: tracked) }) != nil {
                 for day in habits.keys {
-                    if let states = await ask({ try $0.dayHabits(day: day) }) {
-                        habits[day] = states
-                    }
+                    await load(day: day)
                 }
             }
         }
@@ -236,10 +240,23 @@ final class Timeline: ObservableObject {
         Task { await loadYear(year) }
     }
 
+    /// The grade the day shows: the one just touched, else the one the core holds.
+    func shownMood(on day: String) -> MoodGrade? {
+        touchedMood[day] ?? entries[day]?.mood
+    }
+
     func setMood(_ mood: MoodGrade, on day: String) {
+        touchedMood[day] = mood
         Task {
-            if let saved = await ask({ try $0.setMood(day: day, mood: mood) }) {
-                entries[day] = saved
+            let saved = await ask({ try $0.setMood(day: day, mood: mood) })
+            if let saved {
+                update(\.entries[day], to: saved)
+            }
+            // A later touch on the same day stays drawn until its own answer comes.
+            if touchedMood[day] == mood {
+                touchedMood[day] = nil
+            }
+            if saved != nil {
                 await reloadYear(of: day)
                 await loadJournal()
             }
