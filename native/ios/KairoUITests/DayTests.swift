@@ -412,4 +412,22 @@ final class DayTests: XCTestCase {
         expect(again, within: 30, "the goal was gone after a relaunch")
         waitUntil("the day to be done after a relaunch") { (again.value as? String)?.hasPrefix("Done today") == true }
     }
+
+    /// The demo year's workouts fall more on good days, so the year names them under its average,
+    /// and the line goes when the average moves to the month.
+    func testTheYearNamesTheHabitOfItsBetterDays() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "pattern-\(UUID().uuidString).db"]
+        app.launch()
+        let year = app.tabBars.buttons["Year"]
+        expect(year, within: 30)
+        year.tap()
+        let pattern = app.descendants(matching: .any).matching(identifier: "habit-pattern").firstMatch
+        expect(pattern, within: 15, "the year never named a habit")
+        XCTAssertTrue(pattern.label.hasPrefix("Workout days averaged"), pattern.label)
+        let average = app.buttons.matching(NSPredicate(format: "label CONTAINS ' average, '")).firstMatch
+        expect(average, within: 5)
+        average.tap()
+        waitUntil("the habit line to go with the year's average") { !pattern.exists }
+    }
 }

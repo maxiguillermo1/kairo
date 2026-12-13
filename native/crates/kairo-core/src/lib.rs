@@ -11,6 +11,7 @@ mod goal;
 mod habit;
 mod import;
 mod mood;
+mod pattern;
 mod photos;
 mod steps;
 mod store;
@@ -28,6 +29,7 @@ pub use import::{
     ReactNativeExport,
 };
 pub use mood::Mood;
+pub use pattern::{PATTERN_MIN_DAYS, PATTERN_MIN_GAP, Pattern, strongest_pattern};
 pub use photos::PhotoStore;
 pub use steps::StepsGoal;
 pub use store::{

@@ -278,6 +278,17 @@ pub struct YearMap {
     pub days: Vec<DayMood>,
     /// The year's average, when it has a mood.
     pub average: Option<Average>,
+    /// The habit the year's better days had in common, when one clearly stands out.
+    pub pattern: Option<HabitPattern>,
+}
+
+/// Days with this habit averaged `with` percent and the other graded days `without`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HabitPattern {
+    pub habit: HabitKind,
+    pub label: String,
+    pub with: u32,
+    pub without: u32,
 }
 
 /// What reading in an export from the React Native Kairo changed, and what it left in the file.
@@ -606,9 +617,24 @@ impl Kairo {
 
     /// The year map for `year`.
     pub fn year_map(&self, year: i32) -> Result<YearMap, KairoError> {
-        let days = self.store()?.year(year)?;
+        let store = self.store()?;
+        let days = store.year(year)?;
+        let pattern = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
+            (Some(first), Some(last)) if !days.is_empty() => {
+                kairo_core::strongest_pattern(&days, &store.checked_between(first, last)?).map(|p| {
+                    HabitPattern {
+                        habit: p.habit.into(),
+                        label: p.habit.label().to_owned(),
+                        with: p.with,
+                        without: p.without,
+                    }
+                })
+            }
+            _ => None,
+        };
         Ok(YearMap {
             year,
+            pattern,
             average: Average::of(days.iter().map(|(_, mood)| *mood)),
             months: kairo_core::year_layout(year)
                 .into_iter()
@@ -778,6 +804,11 @@ impl Kairo {
                         "Rain all day. Read a lot.",
                     ];
                     store.set_note(day, notes[(state >> 20) as usize % notes.len()], wall_ms())?;
+                }
+                // Workouts land more often on the good days, so the year shows a pattern.
+                let good = matches!(mood, Mood::APlus | Mood::A);
+                if (state >> 4) % 4 < if good { 3 } else { 1 } {
+                    store.set_habit_checked(day, Habit::Workout, true, wall_ms())?;
                 }
                 filled += 1;
             }

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -565,6 +566,28 @@ impl Store {
             .collect())
     }
 
+    /// Every habit checked off on a day from `first` to `last`, both included.
+    pub fn checked_between(&self, first: Day, last: Day) -> Result<BTreeSet<(Day, Habit)>, CoreError> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT date, habit_id FROM habit_checks WHERE date BETWEEN ?1 AND ?2 AND checked = 1",
+        )?;
+        let rows = statement.query_map(params![first.key(), last.key()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut checked = BTreeSet::new();
+        for row in rows {
+            let (date, id) = row?;
+            // An id from a newer build is left in the file and not counted.
+            if let Ok(habit) = Habit::parse(&id) {
+                checked.insert((
+                    Day::parse(&date).map_err(|_| CoreError::Corrupt(date.clone()))?,
+                    habit,
+                ));
+            }
+        }
+        Ok(checked)
+    }
+
     /// Checks the habit off for the day, or clears it. Asking for what the day already holds changes
     /// nothing. True when it changed.
     pub fn set_habit_checked(
@@ -1043,6 +1066,37 @@ mod tests {
         assert_eq!(checked(&store, d1), [Habit::Workout]);
         // A day needs no mood to have a habit checked off.
         assert_eq!(store.entry(d1).unwrap(), None);
+    }
+
+    #[test]
+    fn checked_between_holds_only_check_offs_inside_the_range() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (before, first, last, after) = (
+            day("2026-02-28"),
+            day("2026-03-01"),
+            day("2026-03-31"),
+            day("2026-04-01"),
+        );
+        for d in [before, first, last, after] {
+            store.set_habit_checked(d, Habit::Workout, true, 1_000).unwrap();
+        }
+        store
+            .set_habit_checked(last, Habit::Meditate, true, 2_000)
+            .unwrap();
+        store
+            .set_habit_checked(last, Habit::Meditate, false, 3_000)
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO habit_checks VALUES ('2026-03-10', 'from_a_newer_build', 1, 4000)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            store.checked_between(first, last).unwrap(),
+            BTreeSet::from([(first, Habit::Workout), (last, Habit::Workout)])
+        );
     }
 
     #[test]

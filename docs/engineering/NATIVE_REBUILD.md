@@ -135,6 +135,12 @@ Proof the check catches drift: a notes limit of 1,000, a streak that stops at 6,
 
 Open, found on the way: the app only trims a reminder's words (`tasksStorage.js`), while the core also joins their spaces (`normalize_reminder_title`); reminders are not in the corpus yet.
 
+## A habit the better days share (2026-12-13)
+
+Under the year's average, one quiet line names the habit whose days were graded highest above the rest, as two averages: "Workout days 84% · other days 75%". It says the two went together, never that one caused the other. The core decides it (`kairo-core/src/pattern.rs`): each side needs 5 graded days, the gap needs 5 points, the widest gap wins and a tie goes to the habit listed first. Nothing shows otherwise. It reads only what is already on the phone. Tests: five unit tests, a store test for the check-offs in a range, and two FFI tests, one on the demo year (which now checks Workout off more often on its good days). Four planted breaks in the rule each fail the tests (measured). It shows only while the average shows the year.
+
+On the same day: an empty reminders, goals or photo section on Today shows only its add row, with no heading, and the average stacks onto two lines only when large text would wrap it.
+
 ## What carries over
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.

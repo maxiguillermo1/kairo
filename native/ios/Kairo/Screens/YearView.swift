@@ -87,7 +87,12 @@ struct YearView: View {
                             .padding(.top, 28)
                         AverageLine(map: map)
                             .padding(.top, 12)
-                            .padding(.bottom, 32)
+                        if let pattern = map.pattern, timeline.averageSpan == .year {
+                            PatternLine(pattern: pattern)
+                                .padding(.top, 10)
+                                .transition(.opacity)
+                        }
+                        Spacer().frame(height: 32)
                     } else {
                         ProgressView().padding(.top, 80)
                     }
@@ -542,5 +547,26 @@ struct AverageLine: View {
         .frame(minHeight: Page.control)
         .contentShape(shape)
         .glass(in: shape)
+    }
+}
+
+/// The habit the year's better days had in common, said as two averages and nothing more: it
+/// went together with better days, which is not the same as causing them.
+struct PatternLine: View {
+    let pattern: HabitPattern
+
+    var body: some View {
+        // One Text, so large sizes wrap it like a sentence instead of squeezing its parts.
+        let icon = Text(Image(systemName: pattern.habit.symbol)).foregroundStyle(Color(hex: pattern.habit.vivid))
+        let with = Text("\(pattern.label) days \(pattern.with)%").fontWeight(.medium)
+        let without = Text("other days \(pattern.without)%").foregroundStyle(.secondary)
+        Text("\(icon) \(with)  ·  \(without)")
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Page.margin)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(pattern.label) days averaged \(pattern.with) percent, other days \(pattern.without) percent")
+            .accessibilityIdentifier("habit-pattern")
     }
 }
