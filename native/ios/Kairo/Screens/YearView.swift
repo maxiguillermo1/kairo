@@ -385,6 +385,8 @@ struct WeekList: View {
             .buttonStyle(PressStyle())
             .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
             .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + 50 }
+            // No line above the first day: the list starts under the bar, not under a rule.
+            .listSectionSeparator(.hidden, edges: .top)
             .disabled(toCome)
             .opacity(toCome ? 0.4 : 1)
             .accessibilityLabel(spoken(day))
