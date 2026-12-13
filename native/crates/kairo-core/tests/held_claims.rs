@@ -64,11 +64,17 @@ const V5: &str = "ALTER TABLE reminders ADD COLUMN remind_minutes INTEGER
      ALTER TABLE reminders ADD COLUMN remind_at_ms INTEGER NOT NULL DEFAULT 0;
      UPDATE reminders SET remind_at_ms = created_at_ms;
      INSERT INTO reminders VALUES ('phoneA-196', '2026-03-01', 'Made after, with a time', 0, 196, 196, 196, NULL, 570, 197);";
+const V6: &str = "ALTER TABLE reminders ADD COLUMN sort_index INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE reminders ADD COLUMN order_at_ms INTEGER NOT NULL DEFAULT 0;
+     UPDATE reminders SET order_at_ms = created_at_ms;
+     UPDATE reminders SET sort_index = 0 WHERE id = 'phoneA-170';
+     UPDATE reminders SET sort_index = 1 WHERE id = 'phoneA-190';
+     UPDATE reminders SET sort_index = 2, order_at_ms = 198 WHERE id = 'phoneA-196';";
 
 /// A file as the build at `version` left it, with a row in every table that build had.
 fn file_at(path: &Path, version: i64) {
     let conn = Connection::open(path).unwrap();
-    for (step, sql) in [(1, V1), (2, V2), (3, V3), (4, V4), (5, V5)] {
+    for (step, sql) in [(1, V1), (2, V2), (3, V3), (4, V4), (5, V5), (6, V6)] {
         if version >= step {
             conn.execute_batch(sql).unwrap();
         }
@@ -78,7 +84,7 @@ fn file_at(path: &Path, version: i64) {
 
 #[test]
 fn a_file_from_every_older_build_opens_and_keeps_what_it_held() {
-    for version in 1..=5 {
+    for version in 1..=6 {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kairo.db");
         file_at(&path, version);
@@ -120,7 +126,8 @@ fn a_file_from_every_older_build_opens_and_keeps_what_it_held() {
                 let timed = reminders.iter().find(|r| r.id == "phoneA-196").unwrap();
                 assert_eq!(
                     (timed.remind_minutes, timed.remind_at_ms, timed.order_at_ms),
-                    (Some(570), 197, 196)
+                    // A schema 6 file keeps the place time it held; an older one gets its made time.
+                    (Some(570), 197, if version >= 6 { 198 } else { 196 })
                 );
             }
             if version >= 3 {
@@ -146,7 +153,7 @@ fn a_file_from_every_older_build_opens_and_keeps_what_it_held() {
         let found: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(found, 6);
+        assert_eq!(found, 7);
         if version >= 4 {
             let removed: i64 = conn
                 .query_row(
@@ -158,6 +165,75 @@ fn a_file_from_every_older_build_opens_and_keeps_what_it_held() {
             assert_eq!(removed, 199);
         }
     }
+}
+
+/// Every row of every table, as text, in a fixed order.
+fn every_row(conn: &Connection) -> Vec<(String, Vec<String>)> {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    tables
+        .into_iter()
+        .map(|table| {
+            let mut rows: Vec<String> = conn
+                .prepare(&format!("SELECT * FROM {table}"))
+                .unwrap()
+                .query_map([], |row| {
+                    let n = row.as_ref().column_count();
+                    Ok((0..n)
+                        .map(|i| format!("{:?}", row.get_ref(i).unwrap()))
+                        .collect::<Vec<_>>()
+                        .join("|"))
+                })
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            rows.sort();
+            (table, rows)
+        })
+        .collect()
+}
+
+#[test]
+fn a_file_from_schema_6_gains_goals_and_keeps_every_row_it_held() {
+    use kairo_core::{GoalDetails, GoalKind, GoalStatus};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kairo.db");
+    file_at(&path, 6);
+    let before = every_row(&Connection::open(&path).unwrap());
+    assert!(
+        before.iter().map(|(_, rows)| rows.len()).sum::<usize>() >= 9,
+        "{before:?}"
+    );
+    drop(Store::open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    let found: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(found, 7);
+    let after: Vec<_> = every_row(&conn)
+        .into_iter()
+        .filter(|(table, rows)| !(table.starts_with("goal") && rows.is_empty()))
+        .collect();
+    assert_eq!(after, before);
+    drop(conn);
+    // Goals work in the upgraded file, after its clock, and stay when it is opened again.
+    let mut store = Store::open(&path).unwrap();
+    let goal = store
+        .create_goal(&GoalDetails::new(GoalKind::Habit, "Walk"), None, "phoneA", 5)
+        .unwrap();
+    assert_eq!(goal.created_at_ms, 201);
+    assert!(store.log_goal(&goal.id, day("2026-03-01"), 1.0, "", 5).unwrap());
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    let held = store.goal(&goal.id).unwrap().unwrap();
+    assert_eq!(held.status, GoalStatus::Completed { at_ms: 202 });
+    assert_eq!(store.goal_logs(&goal.id).unwrap().len(), 1);
+    assert_eq!(store.entry(day("2026-03-01")).unwrap().unwrap().note, "kept");
 }
 
 #[test]

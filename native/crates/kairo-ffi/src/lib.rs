@@ -39,6 +39,9 @@ impl From<CoreError> for KairoError {
             | CoreError::EmptyReminder
             | CoreError::BadReminderTime(_)
             | CoreError::NoSuchReminder
+            | CoreError::EmptyGoalTitle
+            | CoreError::BadGoalValue(_)
+            | CoreError::NoSuchGoal
             | CoreError::NeedsMood(_)
             | CoreError::BadImport(_) => Self::BadRequest { message },
             CoreError::NewerSchema { .. }
