@@ -74,3 +74,4 @@ coverage/
 /native/ios/Kairo.xcodeproj/
 /native/ios/Local.xcconfig
 /native/ios/Info.plist
+/native/ios/KairoWidgets-Info.plist

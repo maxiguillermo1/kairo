@@ -1,0 +1,57 @@
+import Foundation
+
+/// What Kairo's widgets draw, written by the app into the App Group's folder whenever a day
+/// changes. The widgets know nothing about grades: the app hands them each day's colors.
+struct WidgetSnapshot: Codable, Equatable {
+    /// A bloom: the grade's color, the lighter color it passes through, and its letter.
+    struct Paint: Codable, Equatable {
+        var color: UInt32
+        var mid: UInt32
+        var letter: String
+    }
+
+    /// The day this was written, `YYYY-MM-DD`. A widget drawn on a later day marks no day as today.
+    var made: String
+    var monthName: String
+    var daysInMonth: Int
+    /// 0 for Sunday.
+    var firstWeekday: Int
+    /// Day of the month → its paint, for days with a mood.
+    var days: [Int: Paint]
+    /// Today's day of the month, as of `made`.
+    var today: Int
+    /// "81%", the month's average, when it has a mood.
+    var average: String?
+    var averageLetter: String?
+
+    static let appGroup = "group.com.maxiguillermo.kairo.native"
+    static let bloomEnd: UInt32 = 0xFFB7E5
+    static let bloomMidLocation = 0.78
+    static let ink: UInt32 = 0x1C1C1E
+
+    private static var file: URL? {
+        FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appendingPathComponent("widget.json")
+    }
+
+    static func read() -> WidgetSnapshot? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    }
+
+    /// Writes the snapshot. False when there is no App Group folder, as in a build without one.
+    @discardableResult
+    func write() -> Bool {
+        guard let file = WidgetSnapshot.file, let data = try? JSONEncoder().encode(self) else { return false }
+        return (try? data.write(to: file, options: .atomic)) != nil
+    }
+
+    /// Today's key on the phone's own clock, Gregorian, as the app names days.
+    static func todayKey(now: Date = Date()) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let parts = calendar.dateComponents([.year, .month, .day], from: now)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 1, parts.month ?? 1, parts.day ?? 1)
+    }
+}

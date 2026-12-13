@@ -41,6 +41,11 @@ extension MoodGrade {
         }
     }
 
+    /// The grade's bloom for the widgets, which draw from hex.
+    var widgetPaint: WidgetSnapshot.Paint {
+        WidgetSnapshot.Paint(color: paint.color, mid: paint.mid, letter: letter)
+    }
+
     /// The grade's own color, where one flat color is wanted.
     var color: Color { Color(hex: paint.color) }
 
@@ -79,7 +84,7 @@ enum DayPaint {
     /// Where every bloom ends, where it turns from the grade's color to its lighter one, and the
     /// color of a letter on it. `check_palette.py` reads these three.
     static let bloomEnd: UInt32 = 0xFFB7E5
-    static let bloomMidLocation = 0.7
+    static let bloomMidLocation = 0.78
     static let bloomInk: UInt32 = 0x1C1C1E
     /// How strongly the text color is laid over the background for a day with no mood, and for a
     /// day still to come. The check reads the first.

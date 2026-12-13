@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Each habit's outline symbol and its pastel, from the first Kairo's catalog
-/// (`src/lib/constants/habitsCatalog.js`: `activeBg`, `activeFg`, `catalogSurfaceDark`).
+/// Each habit's outline symbol and its own vivid color.
 extension HabitKind {
     var symbol: String {
         switch self {
@@ -15,27 +14,34 @@ extension HabitKind {
         }
     }
 
-    /// (fill when done in light, its text in light, fill when done in dark as RGB and opacity)
-    private var pastel: (light: UInt32, ink: UInt32, dark: UInt32, darkOpacity: Double) {
+    /// The habit's own vivid color once done (Maxi, 2026-12-13: more vibrant). The dark letters
+    /// on it are at least 5.3 to 1 (measured with check_palette's contrast).
+    var vivid: UInt32 {
         switch self {
-        case .workout: return (0xFFD6E5, 0x4A1530, 0xFFAAC8, 0.2)
-        case .readBook: return (0xD6E8FF, 0x162C4A, 0x78B4FF, 0.2)
-        case .meditate: return (0xE8E0FF, 0x2D214A, 0xBEAAFF, 0.22)
-        case .drinkWater: return (0xD6F7FF, 0x143E4A, 0x64D2F0, 0.18)
-        case .journaling: return (0xFFF2D6, 0x4A3814, 0xFFD296, 0.18)
-        case .earlyWake: return (0xFFE9CC, 0x4A3010, 0xFFBE82, 0.2)
-        case .noJunkFood: return (0xD8F5E0, 0x143D22, 0x78DCA0, 0.18)
+        case .workout: return 0xFF4D73
+        case .readBook: return 0x5EA8FF
+        case .meditate: return 0xB98CFF
+        case .drinkWater: return 0x3CCCE6
+        case .journaling: return 0xFFCC33
+        case .earlyWake: return 0xFF9A3D
+        case .noJunkFood: return 0x3DDC84
         }
     }
-
-    func doneFill(dark: Bool) -> Color {
-        dark ? Color(hex: pastel.dark).opacity(pastel.darkOpacity) : Color(hex: pastel.light)
-    }
-
-    func doneInk(dark: Bool) -> Color {
-        dark ? Color.primary : Color(hex: pastel.ink)
-    }
 }
+
+/// A done chip's fill: the color at the top left, a little lighter at the bottom right, the same
+/// light-catching gradient the moods have. The same in light and dark.
+func doneFill(_ hex: UInt32) -> LinearGradient {
+    // Each channel a third of the way to white.
+    let lighter = [16, 8, 0].reduce(UInt32(0)) { sum, shift in
+        let channel = (hex >> UInt32(shift)) & 0xFF
+        return sum | ((channel + (0xFF - channel) * 3 / 10) << UInt32(shift))
+    }
+    return LinearGradient(colors: [Color(hex: hex), Color(hex: lighter)], startPoint: .topLeading, endPoint: .bottomTrailing)
+}
+
+/// Letters on a done chip.
+let doneInk = Color(hex: 0x1C1C1E)
 
 /// The day's habits: a tap checks one off or clears it. Context for the day's color, not a score.
 struct HabitStrip: View {
@@ -57,7 +63,7 @@ struct HabitStrip: View {
                     .contentShape(Rectangle())
                     .accessibilityLabel("Choose which habits show")
             }
-            // The first Kairo's chips: an outline until done, then the habit's own pastel.
+            // An outline until done, then the habit's own color.
             FlowLayout(spacing: 6) {
                 if timeline.steps.shown {
                     StepsChip(day: day)
@@ -158,17 +164,21 @@ private struct HabitChip: View {
         let dark = scheme == .dark
         HStack(spacing: 5) {
             Image(systemName: habit.symbol)
-                .font(.caption.weight(.regular))
-                .foregroundStyle(done ? habit.doneInk(dark: dark) : Color.secondary)
+                .font(.caption.weight(done ? .semibold : .regular))
+                .foregroundStyle(done ? doneInk : Color.secondary)
                 .accessibilityHidden(true)
             Text(label)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(done ? habit.doneInk(dark: dark) : Color.primary)
+                .font(.footnote.weight(done ? .semibold : .medium))
+                .foregroundStyle(done ? doneInk : Color.primary)
                 .multilineTextAlignment(.leading)
         }
         .padding(.horizontal, 12)
         .frame(minHeight: Page.chip)
-        .background(done ? habit.doneFill(dark: dark) : Color.clear, in: Capsule())
+        .background {
+            if done {
+                Capsule().fill(doneFill(habit.vivid))
+            }
+        }
         .overlay {
             Capsule().strokeBorder(done ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)
         }
@@ -197,10 +207,14 @@ private struct StepsChip: View {
                     .font(.footnote.weight(.medium))
                     .monospacedDigit()
             }
-            .foregroundStyle(reached ? Steps.ink(dark: dark) : Color.primary)
+            .foregroundStyle(reached ? doneInk : Color.primary)
             .padding(.horizontal, 12)
             .frame(minHeight: Page.chip)
-            .background(reached ? Steps.fill(dark: dark) : Color.clear, in: Capsule())
+            .background {
+                if reached {
+                    Capsule().fill(doneFill(Steps.vivid))
+                }
+            }
             .overlay {
                 Capsule().strokeBorder(reached ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)
             }
@@ -222,20 +236,14 @@ private struct StepsChip: View {
         }
         .sheet(isPresented: $editing) {
             StepsGoalSheet()
-                .presentationDetents([.height(220)])
+                .presentationDetents([.height(280)])
         }
     }
 }
 
 extension Steps {
-    /// The same mint as No Junk Food: steps are a habit, not a mood.
-    static func fill(dark: Bool) -> Color {
-        dark ? Color(hex: 0x78DCA0).opacity(0.22) : Color(hex: 0xD8F5E0)
-    }
-
-    static func ink(dark: Bool) -> Color {
-        dark ? Color.primary : Color(hex: 0x143D22)
-    }
+    /// Mint: steps are a habit, not a mood.
+    static let vivid: UInt32 = 0x4EE0B5
 }
 
 /// The daily step goal, in steps of 500, and a way to hide Steps.
@@ -260,6 +268,11 @@ private struct StepsGoalSheet: View {
                             .contentTransition(.numericText())
                     }
                 }
+                // iOS never tells an app whether it may read Health, so the way to check is shown.
+                Text("Steps come from the Health app. If they stay at 0, open Settings, then Health, then Data Access & Devices, then Kairo Native, and turn on Steps.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Hide Steps", role: .destructive) {
                     timeline.setSteps(shown: false, goal: timeline.steps.goal)
                     dismiss()

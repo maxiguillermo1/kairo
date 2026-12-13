@@ -25,10 +25,14 @@ targets:
       - path: Generated
         excludes:
           - "*.modulemap"
+      # The snapshot the widgets draw, shared with them.
+      - path: Shared
     dependencies:
       # The Rust core for iPhone and Simulator, built by native/scripts/build.sh.
       - framework: Frameworks/KairoFFI.xcframework
         embed: false
+      - target: KairoWidgets
+        embed: true
     # The signing team, written by build.sh from the Apple Development certificate in the keychain.
     configFiles:
       Debug: Local.xcconfig
@@ -72,6 +76,37 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Kairo/Kairo.entitlements
         ENABLE_PREVIEWS: NO
+
+  # The Home Screen, Lock Screen and side widgets: this month in color, and today's grade.
+  KairoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: KairoWidgets
+        excludes:
+          - KairoWidgets.entitlements
+      - path: Shared
+    configFiles:
+      Debug: Local.xcconfig
+      Release: Local.xcconfig
+    info:
+      path: KairoWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: Kairo
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maxiguillermo.kairo.native.widgets
+        PRODUCT_NAME: KairoWidgets
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: KairoWidgets/KairoWidgets.entitlements
+        SKIP_INSTALL: YES
 
   # Drives the app as a person would, in the Simulator.
   KairoUITests:

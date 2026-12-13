@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Kairo's look in one place, taken from the first Kairo (`src/theme`, `src/components/mood`,
-/// `src/components/habits`): color is the moods' bloom and the habits' pastels, everything else is
+/// `src/components/habits`): color is the moods' bloom and the habits' own colors, everything else is
 /// the system's own text and fills.
 
 /// One set of page margins, so every screen's edges line up when you move between them.

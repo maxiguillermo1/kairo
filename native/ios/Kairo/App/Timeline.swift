@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import WidgetKit
 
 /// The app's one model. It owns the Rust core and what the screens show. Screens ask it to change
 /// a day; it asks the core, then publishes what the core says the day now holds.
@@ -37,6 +38,8 @@ final class Timeline {
     var averageSpan: Span = .year
     /// The average of the week `calendarDay` is in.
     private(set) var weekAverage: Average?
+    /// What the widgets were last handed, so an unchanged month does not redraw them.
+    @ObservationIgnored private var lastFed: WidgetSnapshot?
     /// The week `calendarDay` is in, while the calendar shows a week.
     private(set) var week: [WeekDay] = []
     /// The day open in the editor beside Today's own: a day picked on the year map or in the journal.
@@ -134,6 +137,9 @@ final class Timeline {
     func loadYear(_ year: Int) async {
         if let map = await ask({ try $0.yearMap(year: Int32(year)) }) {
             update(\.yearMaps[year], to: map)
+            if year == DayKey.year(of: today) {
+                feedWidgets()
+            }
         }
     }
 
@@ -388,5 +394,31 @@ final class Timeline {
     func readSteps(on day: String) async {
         guard steps.shown, let count = await StepsReader.count(on: day) else { return }
         update(\.stepCounts[day], to: count)
+    }
+
+    /// Hands the widgets this month as it now is, and asks them to draw again when it changed.
+    private func feedWidgets() {
+        let year = DayKey.year(of: today)
+        let month = DayKey.month(of: today)
+        guard let map = yearMaps[year], let shape = map.months.first(where: { Int($0.month) == month }) else { return }
+        var days: [Int: WidgetSnapshot.Paint] = [:]
+        for day in map.days where Int(day.month) == month {
+            days[Int(day.dayOfMonth)] = day.mood.widgetPaint
+        }
+        let snapshot = WidgetSnapshot(
+            made: today,
+            monthName: DayKey.monthName(month),
+            daysInMonth: Int(shape.days),
+            firstWeekday: Int(shape.firstWeekday),
+            days: days,
+            today: Int(today.suffix(2)) ?? 1,
+            average: shape.average.map { "\($0.percent)%" },
+            averageLetter: shape.average.map { $0.grade.letter }
+        )
+        guard snapshot != lastFed else { return }
+        lastFed = snapshot
+        if snapshot.write() {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 }

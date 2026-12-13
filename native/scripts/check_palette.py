@@ -2,7 +2,7 @@
 """Gates 5 and 2: the six mood blooms can be told apart, and a letter on each can be read.
 
 The year map is the product and it is made of these colors, so they are checked as numbers. Each
-grade is drawn as a bloom: its color at the top left, a lighter color at 70 %, the one pink all
+grade is drawn as a bloom: its color at the top left, a lighter color at `bloomMidLocation` (78 %), the one pink all
 grades share at the bottom right (the first Kairo's `src/theme/moodGradeBloom.js`). A day is a
 circle, so what the eye takes in is the bloom averaged over that circle. This reads the colors out
 of the Swift file the app is built from and fails when
