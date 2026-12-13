@@ -14,6 +14,12 @@ pub enum CoreError {
     BadReminderTime(u16),
     #[error("that reminder is no longer there")]
     NoSuchReminder,
+    #[error("a goal needs a title")]
+    EmptyGoalTitle,
+    #[error("{0} is not an amount a goal can log: it must be a number, 0 or more")]
+    BadGoalValue(f64),
+    #[error("that goal is no longer there")]
+    NoSuchGoal,
     #[error("{0} has no mood yet, and a note needs one")]
     NeedsMood(String),
     #[error("this file was written by a newer Kairo (schema {found}, this build knows {known})")]

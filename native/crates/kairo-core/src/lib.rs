@@ -7,6 +7,7 @@
 mod clock;
 mod day;
 mod error;
+mod goal;
 mod habit;
 mod import;
 mod mood;
@@ -16,6 +17,10 @@ mod store;
 pub use clock::{ChangeClock, LATEST_TIME_MS};
 pub use day::{Day, MonthLayout, year_layout};
 pub use error::CoreError;
+pub use goal::{
+    GOAL_LOG_NOTE_MAX_CHARS, GOAL_TITLE_MAX_CHARS, Goal, GoalCategory, GoalDetails, GoalFrequency, GoalKind,
+    GoalLength, GoalLog, GoalProgress, GoalStatus,
+};
 pub use habit::{Habit, HabitDay};
 pub use import::{
     ImportSummary, ImportedCheckOff, ImportedDay, ImportedReminder, ImportedTracking, LeftOut,

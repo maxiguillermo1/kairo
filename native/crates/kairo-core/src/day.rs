@@ -53,6 +53,12 @@ impl Day {
     pub fn day_of_month(self) -> u32 {
         self.0.day()
     }
+
+    /// The day before, or none before the year 1.
+    pub fn previous(self) -> Option<Day> {
+        let before = self.0.pred_opt()?;
+        Day::from_ymd(before.year(), before.month(), before.day())
+    }
 }
 
 /// What a calendar needs to draw one month: how many days, and the weekday the 1st falls on.

@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc c76cb4e34f7b3955d34a7876b200dbae8d10f19c484c9f38db13d57a0624157d # shrinks to ops = [(Create(Habit, None, false, 2), 0), (Create(Habit, None, false, 1), 0), (Log(2, 1, 1, true), 0), (Log(2, 1, 1, true), 0)]
+cc 8ae82bae37c129cebef434d3ed6d7d08458ba474f64361988fa10d1aa6a660d4 # shrinks to ops = [(Create(Habit, None, false, 1), 0), (Log(0, 1, 1, false), 0)]
+cc d787e5ab5c471960fc94e2af80ee6e322fc2059587023345144dc0cbc9d391f1 # shrinks to ops = [(Create(Habit, None, false, 1), 0), (Create(Habit, None, false, 1), 0), (Create(Habit, None, true, 1), 0), (Log(2, 1, 1, false), 0)]

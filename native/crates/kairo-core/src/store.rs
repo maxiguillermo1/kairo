@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 
 /// The schema this build writes. `PRAGMA user_version` holds the file's.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 const CLOCK_KEY: &str = "change_clock_ms";
 
 /// A reminder is one line. The React Native app's limit, so its reminders come in whole.
@@ -55,8 +55,14 @@ pub struct Entry {
 /// A note as it is stored: runs of whitespace become one space, the ends are trimmed, and it stops
 /// at `NOTE_MAX_CHARS` characters.
 pub fn normalize_note(note: &str) -> String {
-    let collapsed = note.split_whitespace().collect::<Vec<_>>().join(" ");
-    whole_characters(&collapsed, NOTE_MAX_CHARS).trim_end().to_owned()
+    one_line(note, NOTE_MAX_CHARS)
+}
+
+/// Text as it is stored: runs of whitespace become one space, the ends are trimmed, and it stops at
+/// `limit` characters without cutting through one.
+pub(crate) fn one_line(text: &str, limit: usize) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    whole_characters(&collapsed, limit).trim_end().to_owned()
 }
 
 /// The start of `text` that fits in `limit` Unicode scalars without cutting through a character
@@ -78,10 +84,7 @@ fn whole_characters(text: &str, limit: usize) -> &str {
 
 /// A reminder's words as stored: one line, trimmed, at most `REMINDER_TITLE_MAX_CHARS`. None when empty.
 pub(crate) fn normalize_reminder_title(title: &str) -> Option<String> {
-    let collapsed = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cut = whole_characters(&collapsed, REMINDER_TITLE_MAX_CHARS)
-        .trim_end()
-        .to_owned();
+    let cut = one_line(title, REMINDER_TITLE_MAX_CHARS);
     if cut.is_empty() { None } else { Some(cut) }
 }
 
@@ -210,6 +213,11 @@ impl Store {
                             OR (earlier.created_at_ms = reminders.created_at_ms AND earlier.id < reminders.id)));
                  PRAGMA user_version = 6;",
             )?;
+            tx.commit()?;
+        }
+        if found < 7 {
+            let tx = conn.transaction()?;
+            tx.execute_batch(crate::goal::SCHEMA_7)?;
             tx.commit()?;
         }
         Ok(Store { conn })
@@ -591,13 +599,14 @@ impl Store {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
-    /// Removes every day, habit check-off, habit choice and reminder: what Clear All Data promises.
+    /// Removes every day, habit check-off, habit choice, reminder and goal: what Clear All Data promises.
     /// The phone's own id and the change clock stay, so what is made next still orders after
     /// everything made before.
     pub fn clear_all(&mut self) -> Result<(), CoreError> {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
-            "DELETE FROM mood_entries; DELETE FROM removed_days; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;",
+            "DELETE FROM mood_entries; DELETE FROM removed_days; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;
+             DELETE FROM goals; DELETE FROM goal_progress;",
         )?;
         tx.commit()?;
         Ok(())
@@ -685,7 +694,7 @@ pub(crate) fn load_clock(conn: &Connection) -> Result<ChangeClock, CoreError> {
 
 /// The time for a change in this transaction. The clock is saved with the change, so a change that
 /// commits has always moved it.
-fn stamp(tx: &Transaction<'_>, wall_ms: i64) -> Result<i64, CoreError> {
+pub(crate) fn stamp(tx: &Transaction<'_>, wall_ms: i64) -> Result<i64, CoreError> {
     let mut clock = load_clock(tx)?;
     let at = clock.next(wall_ms);
     tx.execute(
@@ -1238,6 +1247,8 @@ mod tests {
                 .execute_batch(
                     "ALTER TABLE reminders DROP COLUMN sort_index;
                  ALTER TABLE reminders DROP COLUMN order_at_ms;
+                 DROP TABLE goals;
+                 DROP TABLE goal_progress;
                  PRAGMA user_version = 5;",
                 )
                 .unwrap();
@@ -1296,6 +1307,8 @@ mod tests {
                  ALTER TABLE reminders DROP COLUMN remind_at_ms;
                  ALTER TABLE reminders DROP COLUMN sort_index;
                  ALTER TABLE reminders DROP COLUMN order_at_ms;
+                 DROP TABLE goals;
+                 DROP TABLE goal_progress;
                  PRAGMA user_version = 4;",
                 )
                 .unwrap();
@@ -1370,6 +1383,11 @@ mod tests {
         store.add_reminder(d, "Water the plants", &device, 7_000).unwrap();
         store.set_mood(day("2026-03-05"), Mood::C, 8_000).unwrap();
         store.delete_day(day("2026-03-05"), 8_500).unwrap();
+        let goal = crate::GoalDetails::new(crate::GoalKind::Habit, "Walk");
+        let kept = store.create_goal(&goal, None, &device, 8_600).unwrap();
+        store.log_goal(&kept.id, d, 0.0, "", 8_700).unwrap();
+        let gone = store.create_goal(&goal, None, &device, 8_800).unwrap();
+        store.delete_goal(&gone.id, 8_900).unwrap();
 
         store.clear_all().unwrap();
 
@@ -1390,6 +1408,8 @@ mod tests {
             "habit_checks",
             "habit_tracking",
             "reminders",
+            "goals",
+            "goal_progress",
         ] {
             let rows: i64 = store
                 .conn
@@ -1398,7 +1418,7 @@ mod tests {
             assert_eq!(rows, 0, "{table} still holds rows");
         }
         assert_eq!(store.device_id("other").unwrap(), "phoneA");
-        assert_eq!(store.set_mood(d, Mood::A, 5).unwrap().created_at_ms, 8_501);
+        assert_eq!(store.set_mood(d, Mood::A, 5).unwrap().created_at_ms, 8_901);
     }
 
     #[test]
