@@ -6,13 +6,9 @@ final class DayTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Flags the run adds to every launch. `TEST_RUNNER_KAIRO_FLAGS="-KairoPlainPress YES" xcodebuild …`
-    /// reaches here as `KAIRO_FLAGS`, so one build can be driven two ways (`native/scripts/ui-soak.sh`).
-    private static let extraFlags = (ProcessInfo.processInfo.environment["KAIRO_FLAGS"] ?? "").split(separator: " ").map(String.init)
-
     private func launch(store: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoStore", store] + DayTests.extraFlags
+        app.launchArguments = ["-KairoStore", store]
         app.launch()
         return app
     }

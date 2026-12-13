@@ -135,7 +135,8 @@ for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=
 LOG="$OUT/xcodebuild-uitests.log"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \
-  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test > "$LOG" 2>&1 || true
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+  -skip-testing:KairoUITests/FluidityTests test > "$LOG" 2>&1 || true
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
 grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests, see native/$LOG"
 pass "UI tests"

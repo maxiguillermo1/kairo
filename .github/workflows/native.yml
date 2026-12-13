@@ -56,13 +56,10 @@ jobs:
       - name: Screenshots into the log
         if: ${{ !cancelled() }}
         run: bash native/scripts/screenshots.sh
-      # Two UI tests each failed once on 2026-12-12 for a cause not yet found. This says how often,
-      # and whether drawing the press has a part in it. A measurement: it does not fail the job.
-      - name: How often the two unsteady UI tests pass
+      # A measurement: it does not fail the job. Compare FLUID lines between revisions.
+      - name: How quick Kairo feels (Release, demo year)
         if: ${{ !cancelled() }}
-        run: |
-          bash native/scripts/ui-soak.sh 6 testAReminderIsGivenATimeOfDayAndKeepsIt testClearAllDataRemovesTheDayAfterAsking
-          KAIRO_FLAGS="-KairoPlainPress YES" bash native/scripts/ui-soak.sh 6 testAReminderIsGivenATimeOfDayAndKeepsIt testClearAllDataRemovesTheDayAfterAsking
+        run: bash native/scripts/measure-fluid.sh
       - name: Why it failed
         if: failure()
         run: |
