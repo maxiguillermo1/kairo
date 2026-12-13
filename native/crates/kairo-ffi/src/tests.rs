@@ -27,7 +27,7 @@ fn a_day_view_holds_what_the_four_reads_hold() {
             entry: None,
             habits: kairo.day_habits(day.clone()).unwrap(),
             reminders: vec![],
-            photo: None
+            photos: vec![]
         }
     );
     kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
@@ -37,7 +37,7 @@ fn a_day_view_holds_what_the_four_reads_hold() {
         .set_habit_checked(day.clone(), HabitKind::Workout, true)
         .unwrap();
     kairo
-        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
+        .add_day_photo(day.clone(), picked.to_string_lossy().into_owned())
         .unwrap();
     let view = kairo.day_view(day.clone()).unwrap();
     assert_eq!(view.entry, kairo.entry(day.clone()).unwrap());
@@ -46,8 +46,8 @@ fn a_day_view_holds_what_the_four_reads_hold() {
     assert!(view.habits.iter().any(|habit| habit.checked));
     assert_eq!(view.reminders, kairo.day_reminders(day.clone()).unwrap());
     assert_eq!(view.reminders.len(), 1);
-    assert_eq!(view.photo, kairo.day_photo(day).unwrap());
-    assert!(view.photo.is_some());
+    assert_eq!(view.photos, kairo.day_photos(day).unwrap());
+    assert_eq!(view.photos.len(), 1);
 }
 
 #[test]
@@ -257,27 +257,34 @@ fn habits_cross_the_boundary_with_their_names_and_states() {
 }
 
 #[test]
-fn a_photo_is_kept_for_its_day_and_can_be_replaced_and_removed() {
+fn a_day_keeps_several_photos_and_each_can_be_removed() {
     let (dir, kairo) = open();
     let picked = dir.path().join("picked.jpg");
     std::fs::write(&picked, b"JPEG").unwrap();
     let day = "2026-03-01".to_owned();
-    assert_eq!(kairo.day_photo(day.clone()).unwrap(), None);
-    let kept = kairo
-        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
-        .unwrap();
-    assert!(kept.contains("day-photos/2026-03-01."), "{kept}");
-    assert_eq!(std::fs::read(&kept).unwrap(), b"JPEG");
-    assert_eq!(kairo.day_photo(day.clone()).unwrap(), Some(kept.clone()));
-    let again = kairo
-        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
-        .unwrap();
-    assert_ne!(again, kept);
-    assert!(!std::path::Path::new(&kept).exists());
-    assert!(kairo.remove_day_photo(day.clone()).unwrap());
-    assert_eq!(kairo.day_photo(day.clone()).unwrap(), None);
+    let from = || picked.to_string_lossy().into_owned();
+    assert!(kairo.day_photos(day.clone()).unwrap().is_empty());
+    let one = kairo.add_day_photo(day.clone(), from()).unwrap();
+    assert_eq!(one.len(), 1);
+    assert!(one[0].contains("day-photos/2026-03-01."), "{}", one[0]);
+    assert_eq!(std::fs::read(&one[0]).unwrap(), b"JPEG");
+    let two = kairo.add_day_photo(day.clone(), from()).unwrap();
+    assert_eq!(two.len(), 2);
+    assert_eq!(two[0], one[0], "a new photo goes after the ones the day has");
+    assert_eq!(kairo.day_photos(day.clone()).unwrap(), two);
+    let left = kairo.remove_day_photo(day.clone(), two[0].clone()).unwrap();
+    assert_eq!(left, [two[1].clone()]);
+    assert!(!std::path::Path::new(&two[0]).exists());
+    // Another day's photo, or a path that is no photo, removes nothing.
+    assert_eq!(
+        kairo
+            .remove_day_photo("2026-03-02".into(), two[1].clone())
+            .unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(kairo.remove_day_photo(day.clone(), from()).unwrap(), left);
     assert!(matches!(
-        kairo.set_day_photo(day, "/no/such/file.jpg".into()),
+        kairo.add_day_photo(day, "/no/such/file.jpg".into()),
         Err(KairoError::Storage { .. })
     ));
     // A photo needs no mood.
@@ -340,13 +347,14 @@ fn clear_all_removes_days_reminders_habits_and_photos() {
         .set_habit_checked(day.clone(), HabitKind::Workout, true)
         .unwrap();
     let kept = kairo
-        .set_day_photo(day.clone(), picked.to_string_lossy().into_owned())
-        .unwrap();
+        .add_day_photo(day.clone(), picked.to_string_lossy().into_owned())
+        .unwrap()
+        .remove(0);
     kairo.clear_all().unwrap();
     assert_eq!(days(&kairo), 0);
     assert!(kairo.day_reminders(day.clone()).unwrap().is_empty());
     assert!(kairo.day_habits(day.clone()).unwrap().iter().all(|h| !h.checked));
-    assert_eq!(kairo.day_photo(day).unwrap(), None);
+    assert!(kairo.day_photos(day).unwrap().is_empty());
     assert!(!std::path::Path::new(&kept).exists());
 }
 

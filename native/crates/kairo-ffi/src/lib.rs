@@ -309,8 +309,8 @@ pub struct DayView {
     pub entry: Option<DayEntry>,
     pub habits: Vec<HabitState>,
     pub reminders: Vec<DayReminder>,
-    /// The path of its photo, which stays on this phone.
-    pub photo: Option<String>,
+    /// The paths of its photos, oldest first. They stay on this phone.
+    pub photos: Vec<String>,
 }
 
 /// The open store. Safe to call from any thread; calls take turns.
@@ -320,6 +320,13 @@ pub struct Kairo {
     photos: Mutex<PhotoStore>,
     /// This phone's own id, kept in the file since its first open.
     device: String,
+}
+
+fn paths(files: Vec<PathBuf>) -> Vec<String> {
+    files
+        .into_iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn wall_ms() -> i64 {
@@ -338,12 +345,9 @@ impl Kairo {
     // The four parts of a day, read one at a time. The app reads them together through
     // `day_view`; the tests read them apart.
 
-    /// The path of the day's photo, or nothing. Photos stay on this phone (decision 24).
-    pub fn day_photo(&self, day: String) -> Result<Option<String>, KairoError> {
-        Ok(self
-            .photos()?
-            .photo(Day::parse(&day)?)
-            .map(|path| path.to_string_lossy().into_owned()))
+    /// The paths of the day's photos, oldest first. Photos stay on this phone (decision 24).
+    pub fn day_photos(&self, day: String) -> Result<Vec<String>, KairoError> {
+        Ok(paths(self.photos()?.photos(Day::parse(&day)?)))
     }
 
     /// The day's entry, or nothing when the day has no mood.
@@ -398,17 +402,22 @@ impl Kairo {
         }))
     }
 
-    /// Copies the file at `source_path` in as the day's photo and returns where it is kept.
-    pub fn set_day_photo(&self, day: String, source_path: String) -> Result<String, KairoError> {
-        let kept = self
-            .photos()?
-            .set_photo(Day::parse(&day)?, &PathBuf::from(source_path), wall_ms())?;
-        Ok(kept.to_string_lossy().into_owned())
+    /// Copies the file at `source_path` in as one more photo for the day, and returns the day's
+    /// photos as they now are.
+    pub fn add_day_photo(&self, day: String, source_path: String) -> Result<Vec<String>, KairoError> {
+        let day = Day::parse(&day)?;
+        let mut photos = self.photos()?;
+        photos.add_photo(day, &PathBuf::from(source_path), wall_ms())?;
+        Ok(paths(photos.photos(day)))
     }
 
-    /// Removes the day's photo. True when there was one.
-    pub fn remove_day_photo(&self, day: String) -> Result<bool, KairoError> {
-        Ok(self.photos()?.remove_photo(Day::parse(&day)?)?)
+    /// Removes the day's photo kept at `path`, and returns the day's photos as they now are. A
+    /// path that is not one of the day's photos removes nothing.
+    pub fn remove_day_photo(&self, day: String, path: String) -> Result<Vec<String>, KairoError> {
+        let day = Day::parse(&day)?;
+        let mut photos = self.photos()?;
+        photos.remove_one(day, &PathBuf::from(path))?;
+        Ok(paths(photos.photos(day)))
     }
 
     /// Everything the day editor shows for a day, in one call: one trip to the core's queue for
@@ -418,7 +427,7 @@ impl Kairo {
             entry: self.entry(day.clone())?,
             habits: self.day_habits(day.clone())?,
             reminders: self.day_reminders(day.clone())?,
-            photo: self.day_photo(day)?,
+            photos: self.day_photos(day)?,
         })
     }
 

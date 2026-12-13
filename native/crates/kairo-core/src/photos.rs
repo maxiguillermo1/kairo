@@ -1,9 +1,10 @@
-//! One photo per calendar day, kept on this phone only (`docs/DECISIONS.md` § 24).
+//! Photos on calendar days, kept on this phone only (`docs/DECISIONS.md` § 24). A day can have
+//! several.
 //!
-//! The files are the store: `<folder>/<YYYY-MM-DD>.<stamp>.jpg`. A day's photo is its file with the
-//! highest stamp. A new photo is copied to a `.part` name, checked, renamed, and only then is the
-//! day's older file removed, so a kill at any point leaves the old photo or the new one. The next
-//! open sweeps what was left over. Nothing here is synced, exported or sent anywhere.
+//! The files are the store: `<folder>/<YYYY-MM-DD>.<stamp>.jpg`, a day's photos in stamp order. A
+//! new photo is copied to a `.part` name, checked, and renamed, so a kill at any point leaves the
+//! day's photos as they were or with the new one added. The next open sweeps half-written files.
+//! Nothing here is synced, exported or sent anywhere.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,11 +13,11 @@ use std::path::{Path, PathBuf};
 
 use crate::{CoreError, Day};
 
-/// The folder of day photos, with the newest file for each day known.
+/// The folder of day photos, with each day's files known.
 pub struct PhotoStore {
     folder: PathBuf,
-    /// day → the stamp of the file shown for it.
-    shown: BTreeMap<Day, u64>,
+    /// day → the stamps of its files, oldest first.
+    shown: BTreeMap<Day, Vec<u64>>,
 }
 
 /// `(day, stamp)` for a day photo's file name, or none for any other file.
@@ -42,10 +43,10 @@ fn storage(err: io::Error) -> CoreError {
 }
 
 impl PhotoStore {
-    /// Opens the folder, making it when it is not there, and sweeps half-written and replaced files.
+    /// Opens the folder, making it when it is not there, and sweeps half-written files.
     pub fn open(folder: &Path) -> Result<PhotoStore, CoreError> {
         fs::create_dir_all(folder).map_err(storage)?;
-        let mut shown: BTreeMap<Day, u64> = BTreeMap::new();
+        let mut shown: BTreeMap<Day, Vec<u64>> = BTreeMap::new();
         let mut leftovers = Vec::new();
         for entry in fs::read_dir(folder).map_err(storage)? {
             let name = entry.map_err(storage)?.file_name();
@@ -53,17 +54,11 @@ impl PhotoStore {
             if is_part(name) {
                 leftovers.push(name.to_owned());
             } else if let Some((day, stamp)) = parse_name(name) {
-                match shown.get(&day).copied() {
-                    Some(held) if held >= stamp => leftovers.push(name.to_owned()),
-                    Some(held) => {
-                        leftovers.push(file_name(day, held));
-                        shown.insert(day, stamp);
-                    }
-                    None => {
-                        shown.insert(day, stamp);
-                    }
-                }
+                shown.entry(day).or_default().push(stamp);
             }
+        }
+        for stamps in shown.values_mut() {
+            stamps.sort_unstable();
         }
         for name in leftovers {
             // Left for the next open if it cannot go now.
@@ -75,11 +70,19 @@ impl PhotoStore {
         })
     }
 
-    /// The day's photo file, or none.
+    /// The day's photo files, oldest first.
+    pub fn photos(&self, day: Day) -> Vec<PathBuf> {
+        self.shown.get(&day).map_or_else(Vec::new, |stamps| {
+            stamps
+                .iter()
+                .map(|stamp| self.folder.join(file_name(day, *stamp)))
+                .collect()
+        })
+    }
+
+    /// The day's newest photo file, or none.
     pub fn photo(&self, day: Day) -> Option<PathBuf> {
-        self.shown
-            .get(&day)
-            .map(|stamp| self.folder.join(file_name(day, *stamp)))
+        self.photos(day).pop()
     }
 
     /// Every day that has a photo, oldest first.
@@ -87,13 +90,13 @@ impl PhotoStore {
         self.shown.keys().copied().collect()
     }
 
-    /// Copies the file at `source` in as the day's photo, replacing the one it had.
-    pub fn set_photo(&mut self, day: Day, source: &Path, wall_ms: i64) -> Result<PathBuf, CoreError> {
-        let before = self.shown.get(&day).copied();
-        // Later than the file it replaces even when the clock went back, so the newest file is the day's.
+    /// Copies the file at `source` in as one more photo for the day, after the ones it has.
+    pub fn add_photo(&mut self, day: Day, source: &Path, wall_ms: i64) -> Result<PathBuf, CoreError> {
+        let last = self.shown.get(&day).and_then(|stamps| stamps.last().copied());
+        // Later than the day's newest file even when the clock went back, so the order holds.
         let stamp = u64::try_from(wall_ms)
             .unwrap_or(0)
-            .max(before.map_or(0, |held| held + 1));
+            .max(last.map_or(0, |held| held + 1));
         let name = file_name(day, stamp);
         let part = self.folder.join(format!("{name}.part"));
         let copied = fs::copy(source, &part).map_err(storage).and_then(|bytes| {
@@ -108,25 +111,60 @@ impl PhotoStore {
             let _ = fs::remove_file(&part);
             return Err(err);
         }
-        self.shown.insert(day, stamp);
-        if let Some(held) = before {
-            let _ = fs::remove_file(self.folder.join(file_name(day, held)));
-        }
+        self.shown.entry(day).or_default().push(stamp);
         Ok(self.folder.join(name))
     }
 
-    /// Removes the day's photo. True when there was one.
-    pub fn remove_photo(&mut self, day: Day) -> Result<bool, CoreError> {
-        let Some(stamp) = self.shown.get(&day).copied() else {
+    /// Copies the file at `source` in as the day's only photo: the new one is in place before
+    /// the others go.
+    pub fn set_photo(&mut self, day: Day, source: &Path, wall_ms: i64) -> Result<PathBuf, CoreError> {
+        let before = self.shown.get(&day).cloned().unwrap_or_default();
+        let kept = self.add_photo(day, source, wall_ms)?;
+        for stamp in before {
+            self.forget(day, stamp)?;
+        }
+        Ok(kept)
+    }
+
+    /// Removes the one photo of the day kept at `path`. False when the day has no such photo.
+    pub fn remove_one(&mut self, day: Day, path: &Path) -> Result<bool, CoreError> {
+        let named = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(parse_name);
+        let Some((named_day, stamp)) = named else {
             return Ok(false);
         };
+        let held = self.shown.get(&day).is_some_and(|stamps| stamps.contains(&stamp));
+        if named_day != day || !held || path.parent() != Some(self.folder.as_path()) {
+            return Ok(false);
+        }
+        self.forget(day, stamp)?;
+        Ok(true)
+    }
+
+    /// Removes every photo of the day. True when there was one.
+    pub fn remove_photo(&mut self, day: Day) -> Result<bool, CoreError> {
+        let stamps = self.shown.get(&day).cloned().unwrap_or_default();
+        for stamp in &stamps {
+            self.forget(day, *stamp)?;
+        }
+        Ok(!stamps.is_empty())
+    }
+
+    fn forget(&mut self, day: Day, stamp: u64) -> Result<(), CoreError> {
         match fs::remove_file(self.folder.join(file_name(day, stamp))) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => return Err(storage(err)),
         }
-        self.shown.remove(&day);
-        Ok(true)
+        if let Some(stamps) = self.shown.get_mut(&day) {
+            stamps.retain(|held| *held != stamp);
+            if stamps.is_empty() {
+                self.shown.remove(&day);
+            }
+        }
+        Ok(())
     }
 
     /// Removes every day's photo. Other files in the folder stay.
@@ -251,10 +289,74 @@ mod tests {
         fs::write(f.folder().join("2026-03-01.2000.jpg.part"), b"BBB").unwrap();
         assert_eq!(f.open().photo(d), Some(f.folder().join("2026-03-01.1000.jpg")));
         assert_eq!(f.names(), ["2026-03-01.1000.jpg"]);
-        // Killed after the rename, before the old file was removed.
+        // Killed after the rename of a replacing photo, before the old file was removed: both
+        // are the person's photos, so both stay.
         fs::write(f.folder().join("2026-03-01.3000.jpg"), b"CCC").unwrap();
-        assert_eq!(f.open().photo(d), Some(f.folder().join("2026-03-01.3000.jpg")));
-        assert_eq!(f.names(), ["2026-03-01.3000.jpg"]);
+        assert_eq!(
+            f.open().photos(d),
+            [
+                f.folder().join("2026-03-01.1000.jpg"),
+                f.folder().join("2026-03-01.3000.jpg")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_day_keeps_several_photos_in_the_order_they_came_even_when_the_clock_went_back() {
+        let f = Fixture::new();
+        let mut store = f.open();
+        let d = day("2026-03-01");
+        let first = store.add_photo(d, &f.picked("a.jpg"), 5_000).unwrap();
+        let second = store.add_photo(d, &f.picked("b.jpg"), 10).unwrap();
+        let third = store.add_photo(d, &f.picked("a.jpg"), 9_000).unwrap();
+        assert_eq!(second, f.folder().join("2026-03-01.5001.jpg"));
+        assert_eq!(store.photos(d), [first.clone(), second.clone(), third.clone()]);
+        assert_eq!(f.open().photos(d), [first.clone(), second.clone(), third.clone()]);
+        assert_eq!(store.photo(d), Some(third.clone()));
+        assert!(store.photos(day("2026-03-02")).is_empty());
+
+        assert!(store.remove_one(d, &second).unwrap());
+        assert!(!store.remove_one(d, &second).unwrap());
+        assert_eq!(store.photos(d), [first.clone(), third.clone()]);
+        assert_eq!(f.open().photos(d), [first.clone(), third.clone()]);
+    }
+
+    #[test]
+    fn only_a_photo_of_that_day_in_this_folder_is_removed_one_at_a_time() {
+        let f = Fixture::new();
+        let mut store = f.open();
+        let d = day("2026-03-01");
+        let kept = store.add_photo(d, &f.picked("a.jpg"), 1_000).unwrap();
+        let other = store
+            .add_photo(day("2026-03-02"), &f.picked("a.jpg"), 1_000)
+            .unwrap();
+        // Another day's photo, a file elsewhere with a photo's name, and a path that is no photo.
+        assert!(!store.remove_one(d, &other).unwrap());
+        assert!(
+            !store
+                .remove_one(d, &f.dir.path().join("2026-03-01.1000.jpg"))
+                .unwrap()
+        );
+        assert!(!store.remove_one(d, &f.picked("a.jpg")).unwrap());
+        assert_eq!(store.photos(d), std::slice::from_ref(&kept));
+        assert!(other.exists());
+        assert!(store.remove_one(d, &kept).unwrap());
+        assert!(store.days() == [day("2026-03-02")]);
+    }
+
+    #[test]
+    fn replacing_leaves_one_photo_and_removing_the_day_takes_them_all() {
+        let f = Fixture::new();
+        let mut store = f.open();
+        let d = day("2026-03-01");
+        store.add_photo(d, &f.picked("a.jpg"), 1_000).unwrap();
+        store.add_photo(d, &f.picked("a.jpg"), 2_000).unwrap();
+        let only = store.set_photo(d, &f.picked("b.jpg"), 3_000).unwrap();
+        assert_eq!(store.photos(d), [only]);
+        store.add_photo(d, &f.picked("a.jpg"), 4_000).unwrap();
+        assert!(store.remove_photo(d).unwrap());
+        assert!(store.photos(d).is_empty());
+        assert!(f.names().is_empty());
     }
 
     #[test]

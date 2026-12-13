@@ -79,15 +79,15 @@ fn bad_text_from_swift_is_an_error_and_the_next_call_still_works() {
             Err(KairoError::BadRequest { .. })
         ));
         assert!(matches!(
-            kairo.day_photo(day.clone()),
+            kairo.day_photos(day.clone()),
             Err(KairoError::BadRequest { .. })
         ));
         assert!(matches!(
-            kairo.set_day_photo(day.clone(), "/x".into()),
+            kairo.add_day_photo(day.clone(), "/x".into()),
             Err(KairoError::BadRequest { .. })
         ));
         assert!(matches!(
-            kairo.remove_day_photo(day.clone()),
+            kairo.remove_day_photo(day.clone(), "/x".into()),
             Err(KairoError::BadRequest { .. })
         ));
         assert!(matches!(

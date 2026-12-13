@@ -18,8 +18,8 @@ final class Timeline {
     private(set) var entries: [String: DayEntry] = [:]
     private(set) var habits: [String: [HabitState]] = [:]
     private(set) var reminders: [String: [DayReminder]] = [:]
-    /// day → the path of its photo. A day without one has no key.
-    private(set) var photos: [String: String] = [:]
+    /// day → the paths of its photos, oldest first.
+    private(set) var photos: [String: [String]] = [:]
     /// The calendar screen's year. Follows `calendarDay`.
     private(set) var shownYear: Int
     /// How much the calendar screen shows: the year, one month or one week.
@@ -151,7 +151,7 @@ final class Timeline {
         update(\.entries[day], to: view.entry)
         update(\.habits[day], to: view.habits)
         update(\.reminders[day], to: view.reminders)
-        update(\.photos[day], to: view.photo)
+        update(\.photos[day], to: view.photos)
     }
 
     /// Clear All Data: everything the person put in goes, here and in the core, and the screens start over.
@@ -220,23 +220,26 @@ final class Timeline {
         }
     }
 
-    /// Keeps a smaller JPEG copy of the picked photo as the day's photo. The picked data is not kept.
-    func setPhoto(from data: Data, on day: String) async {
-        let prepared = await Task.detached(priority: .userInitiated) { PhotoPrep.jpegCopy(of: data) }.value
-        guard let prepared else {
-            problem = "Kairo could not read that photo."
-            return
-        }
-        defer { try? FileManager.default.removeItem(at: prepared) }
-        if let kept = await ask({ try $0.setDayPhoto(day: day, sourcePath: prepared.path) }) {
-            photos[day] = kept
+    /// Keeps a smaller JPEG copy of each picked photo, in the order picked, after the day's own.
+    /// The picked data is not kept.
+    func addPhotos(from pictures: [Data], on day: String) async {
+        for data in pictures {
+            let prepared = await Task.detached(priority: .userInitiated) { PhotoPrep.jpegCopy(of: data) }.value
+            guard let prepared else {
+                problem = "Kairo could not read one of those photos."
+                continue
+            }
+            defer { try? FileManager.default.removeItem(at: prepared) }
+            if let kept = await ask({ try $0.addDayPhoto(day: day, sourcePath: prepared.path) }) {
+                update(\.photos[day], to: kept)
+            }
         }
     }
 
-    func removePhoto(on day: String) {
+    func removePhoto(_ path: String, on day: String) {
         Task {
-            if await ask({ try $0.removeDayPhoto(day: day) }) != nil {
-                photos[day] = nil
+            if let left = await ask({ try $0.removeDayPhoto(day: day, path: path) }) {
+                update(\.photos[day], to: left)
             }
         }
     }
