@@ -476,6 +476,18 @@ impl Kairo {
         Ok(self.store()?.set_steps_goal(StepsGoal { shown, goal })?.into())
     }
 
+    /// The average of the week `day` is in, Sunday first, when it has a mood.
+    pub fn week_average(&self, day: String) -> Result<Option<Average>, KairoError> {
+        let store = self.store()?;
+        let mut moods = Vec::new();
+        for each in Day::parse(&day)?.week() {
+            if let Some(entry) = store.entry(each)? {
+                moods.push(entry.mood);
+            }
+        }
+        Ok(Average::of(moods))
+    }
+
     /// The seven days of the week `day` is in, Sunday first, each with its entry if it has one.
     pub fn week_view(&self, day: String) -> Result<Vec<WeekDay>, KairoError> {
         let store = self.store()?;

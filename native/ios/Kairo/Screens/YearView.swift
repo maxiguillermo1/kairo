@@ -85,7 +85,7 @@ struct YearView: View {
                         .padding(.top, 12)
                         Legend()
                             .padding(.top, 28)
-                        AverageLine(of: String(timeline.shownYear), average: map.average)
+                        AverageLine(map: map)
                             .padding(.top, 12)
                             .padding(.bottom, 32)
                     } else {
@@ -122,7 +122,7 @@ struct YearView: View {
                 .frame(maxWidth: .infinity)
                 Legend()
                     .padding(.top, 28)
-                AverageLine(of: DayKey.monthName(number), average: shape.average)
+                AverageLine(map: map)
                     .padding(.top, 12)
                     .padding(.bottom, 32)
             } else {
@@ -456,33 +456,67 @@ private struct SpanTitleMenu: ViewModifier {
     }
 }
 
-/// "December average 87% A", under the color key: A+ counts 100 %, each grade ten less, F 50 %.
-/// The core works it out.
+/// "2026 average 80% B", under the color key: A+ counts 100 %, each grade ten less, F 50 %. A tap
+/// moves it to the month's average, then the week's, then back to the year's, in place. The core
+/// works each one out.
 struct AverageLine: View {
-    let of: String
-    let average: Average?
+    @Environment(Timeline.self) private var timeline
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
+    let map: YearMap
+
+    private var showing: (name: String, average: Average?) {
+        switch timeline.averageSpan {
+        case .year:
+            return (String(map.year), map.average)
+        case .month:
+            let number = DayKey.month(of: timeline.calendarDay)
+            return (DayKey.monthName(number), map.months.first { Int($0.month) == number }?.average)
+        case .week:
+            let name = timeline.calendarDay == timeline.today ? "This week" : "Week of \(DayKey.short(for: timeline.calendarDay))"
+            return (name, timeline.weekAverage)
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text("\(of) average")
-                .foregroundStyle(.secondary)
-            if let average {
-                Text("\(average.percent)%")
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                Text(average.grade.letter)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(average.grade.inkOnBloom)
-                    .frame(minWidth: 20, minHeight: 20)
-                    .background(average.grade.bloom, in: Circle())
-            } else {
-                Text("No moods yet")
-                    .foregroundStyle(.tertiary)
+        let (name, average) = showing
+        Button {
+            let next: Span = switch timeline.averageSpan {
+            case .year: .month
+            case .month: .week
+            case .week: .year
             }
+            if lessMotion {
+                timeline.averageSpan = next
+            } else {
+                withAnimation(.snappy(duration: 0.2)) { timeline.averageSpan = next }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text("\(name) average")
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                if let average {
+                    Text("\(average.percent)%")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text(average.grade.letter)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(average.grade.inkOnBloom)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(average.grade.bloom, in: Circle())
+                } else {
+                    Text("No moods yet")
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, minHeight: Page.control)
+            .contentShape(Rectangle())
         }
-        .font(.footnote)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(average.map { "\(of) average, \($0.percent) percent, nearest \($0.grade.letter)" } ?? "\(of) average, no moods yet")
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: timeline.averageSpan)
+        .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)" } ?? "\(name) average, no moods yet")
+        .accessibilityHint("Shows the year's, the month's or the week's average")
     }
 }

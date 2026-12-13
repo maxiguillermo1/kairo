@@ -591,3 +591,26 @@ fn a_day_view_shows_the_same_day_a_year_before() {
     );
     assert_eq!(kairo.day_view("0001-06-01".into()).unwrap().year_ago, None);
 }
+
+#[test]
+fn a_week_average_is_of_that_week_only() {
+    let (_dir, kairo) = open();
+    kairo.set_mood("2026-12-06".into(), MoodGrade::APlus).unwrap();
+    kairo.set_mood("2026-12-12".into(), MoodGrade::C).unwrap();
+    kairo.set_mood("2026-12-13".into(), MoodGrade::F).unwrap();
+    assert_eq!(
+        kairo.week_average("2026-12-09".into()).unwrap(),
+        Some(Average {
+            percent: 85,
+            grade: MoodGrade::A
+        })
+    );
+    assert_eq!(
+        kairo.week_average("2026-12-13".into()).unwrap(),
+        Some(Average {
+            percent: 50,
+            grade: MoodGrade::F
+        })
+    );
+    assert_eq!(kairo.week_average("2026-11-29".into()).unwrap(), None);
+}

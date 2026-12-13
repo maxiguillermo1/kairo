@@ -33,6 +33,10 @@ final class Timeline {
     private(set) var steps = Steps(shown: false, goal: 10_000)
     /// day → its step count from Health, as last read. Never stored.
     private(set) var stepCounts: [String: UInt32] = [:]
+    /// Which average the line under the color key shows: a tap moves it year, month, week.
+    var averageSpan: Span = .year
+    /// The average of the week `calendarDay` is in.
+    private(set) var weekAverage: Average?
     /// The week `calendarDay` is in, while the calendar shows a week.
     private(set) var week: [WeekDay] = []
     /// The day open in the editor beside Today's own: a day picked on the year map or in the journal.
@@ -145,6 +149,10 @@ final class Timeline {
     private func reloadWeek() async {
         if span == .week {
             await loadWeek()
+        }
+        let day = calendarDay
+        if let average = await ask({ try $0.weekAverage(day: day) }) {
+            update(\.weekAverage, to: average)
         }
     }
 
@@ -299,6 +307,10 @@ final class Timeline {
 
     private func loadCalendar() async {
         await loadYear(shownYear)
+        let day = calendarDay
+        if let average = await ask({ try $0.weekAverage(day: day) }) {
+            update(\.weekAverage, to: average)
+        }
         if span == .week {
             await loadWeek()
         }
