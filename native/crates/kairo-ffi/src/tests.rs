@@ -28,6 +28,7 @@ fn a_day_view_holds_what_the_four_reads_hold() {
             habits: kairo.day_habits(day.clone()).unwrap(),
             reminders: vec![],
             photos: vec![],
+            goals: vec![],
             year_ago: None
         }
     );
@@ -613,4 +614,52 @@ fn a_week_average_is_of_that_week_only() {
         })
     );
     assert_eq!(kairo.week_average("2026-11-29".into()).unwrap(), None);
+}
+
+#[test]
+fn a_goal_is_made_shown_up_for_and_removed_through_the_boundary() {
+    let (_dir, kairo) = open();
+    let goals = kairo.add_goal("2026-12-12".into(), "Run".into(), 3).unwrap();
+    assert_eq!(goals.len(), 1);
+    let id = goals[0].id.clone();
+    assert_eq!(
+        (goals[0].title.as_str(), goals[0].done, goals[0].length_days),
+        ("Run", false, 3)
+    );
+    kairo
+        .set_goal_done(id.clone(), "2026-12-11".into(), true)
+        .unwrap();
+    let after = kairo
+        .set_goal_done(id.clone(), "2026-12-12".into(), true)
+        .unwrap();
+    assert_eq!(
+        (after[0].done, after[0].streak, after[0].logged_days),
+        (true, 2, 2)
+    );
+    assert!((after[0].percent - 200.0 / 3.0).abs() < 1e-9);
+    let undone = kairo
+        .set_goal_done(id.clone(), "2026-12-12".into(), false)
+        .unwrap();
+    assert_eq!(
+        (undone[0].done, undone[0].streak, undone[0].logged_days),
+        (false, 0, 1)
+    );
+    assert!(kairo.day_view("2026-12-11".into()).unwrap().goals[0].done);
+    // The third day completes it, and it still shows, done.
+    kairo
+        .set_goal_done(id.clone(), "2026-12-12".into(), true)
+        .unwrap();
+    let done = kairo
+        .set_goal_done(id.clone(), "2026-12-13".into(), true)
+        .unwrap();
+    assert!(done[0].completed);
+    assert!(kairo.remove_goal(id, "2026-12-13".into()).unwrap().is_empty());
+    assert!(matches!(
+        kairo.add_goal("2026-12-13".into(), "  ".into(), 0),
+        Err(KairoError::BadRequest { .. })
+    ));
+    assert_eq!(
+        kairo.add_goal("2026-12-13".into(), "Read".into(), 0).unwrap()[0].length_days,
+        30
+    );
 }

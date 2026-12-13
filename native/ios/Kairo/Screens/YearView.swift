@@ -511,10 +511,13 @@ struct AverageLine: View {
                 }
             }
             .font(.footnote)
-            .frame(maxWidth: .infinity, minHeight: Page.control)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 14)
+            .frame(minHeight: Page.control)
+            .contentShape(Capsule())
+            .glass(in: Capsule())
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
         .sensoryFeedback(.selection, trigger: timeline.averageSpan)
         .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)" } ?? "\(name) average, no moods yet")
         .accessibilityHint("Shows the year's, the month's or the week's average")

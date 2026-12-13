@@ -19,6 +19,8 @@ final class Timeline {
     private(set) var entries: [String: DayEntry] = [:]
     private(set) var habits: [String: [HabitState]] = [:]
     private(set) var reminders: [String: [DayReminder]] = [:]
+    /// day → its goals and where each stands on that day.
+    private(set) var goals: [String: [DayGoal]] = [:]
     /// day → the same day a year before, when it had a mood.
     private(set) var yearAgo: [String: DayEntry] = [:]
     /// day → the paths of its photos, oldest first.
@@ -199,6 +201,7 @@ final class Timeline {
         update(\.reminders[day], to: view.reminders)
         update(\.photos[day], to: view.photos)
         update(\.yearAgo[day], to: view.yearAgo)
+        update(\.goals[day], to: view.goals)
     }
 
     /// Clear All Data: everything the person put in goes, here and in the core, and the screens start over.
@@ -442,6 +445,36 @@ final class Timeline {
         lastFed = snapshot
         if snapshot.write() {
             WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    /// True when the core kept the goal, so the field that held its words can be emptied.
+    func addGoal(_ title: String, on day: String) async -> Bool {
+        guard let list = await ask({ try $0.addGoal(day: day, title: title, days: 0) }) else { return false }
+        update(\.goals[day], to: list)
+        return true
+    }
+
+    func setGoal(_ id: String, done: Bool, on day: String) {
+        Task {
+            if let list = await ask({ try $0.setGoalDone(id: id, day: day, done: done) }) {
+                update(\.goals[day], to: list)
+            }
+            // A goal's days show on every loaded day.
+            for other in goals.keys where other != day {
+                await load(day: other)
+            }
+        }
+    }
+
+    func removeGoal(_ id: String, on day: String) {
+        Task {
+            if let list = await ask({ try $0.removeGoal(id: id, day: day) }) {
+                update(\.goals[day], to: list)
+            }
+            for other in goals.keys where other != day {
+                await load(day: other)
+            }
         }
     }
 }

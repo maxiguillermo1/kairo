@@ -244,7 +244,7 @@ private struct PaneSwitch: View {
         }
         .buttonStyle(.plain)
         .padding(2)
-        .background(Color(.tertiarySystemFill), in: Capsule())
+        .glass(in: Capsule(), interactive: false)
         .sensoryFeedback(.selection, trigger: pane)
         .sensoryFeedback(.selection, trigger: timeline.span)
     }

@@ -64,6 +64,7 @@ struct HabitStrip: View {
                     .accessibilityLabel("Choose which habits show")
             }
             // An outline until done, then the habit's own color.
+            GlassGroup(spacing: 6) {
             FlowLayout(spacing: 6) {
                 if timeline.steps.shown {
                     StepsChip(day: day)
@@ -80,6 +81,7 @@ struct HabitStrip: View {
                     .accessibilityValue(state.checked ? "Done" : "Not done")
                     .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                 }
+            }
             }
             // One tick for a tap, none when a day's habits only arrive from storage.
             .sensoryFeedback(.selection, trigger: taps)
@@ -155,13 +157,11 @@ private struct HabitChooser: View {
 }
 
 private struct HabitChip: View {
-    @Environment(\.colorScheme) private var scheme
     let habit: HabitKind
     let label: String
     let done: Bool
 
     var body: some View {
-        let dark = scheme == .dark
         HStack(spacing: 5) {
             Image(systemName: habit.symbol)
                 .font(.caption.weight(done ? .semibold : .regular))
@@ -179,9 +179,7 @@ private struct HabitChip: View {
                 Capsule().fill(doneFill(habit.vivid))
             }
         }
-        .overlay {
-            Capsule().strokeBorder(done ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)
-        }
+        .glass(!done, in: Capsule())
         .contentShape(Capsule())
     }
 }
@@ -190,7 +188,6 @@ private struct HabitChip: View {
 /// A tap opens the goal. Nothing to check off: the count decides.
 private struct StepsChip: View {
     @Environment(Timeline.self) private var timeline
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
     let day: String
     @State private var editing = false
@@ -198,7 +195,6 @@ private struct StepsChip: View {
     var body: some View {
         let count = timeline.stepCounts[day]
         let reached = count.map { stepsReached(steps: timeline.steps, count: $0) } ?? false
-        let dark = scheme == .dark
         Button { editing = true } label: {
             HStack(spacing: 5) {
                 Image(systemName: reached ? "figure.walk.motion" : "figure.walk")
@@ -215,9 +211,7 @@ private struct StepsChip: View {
                     Capsule().fill(doneFill(Steps.vivid))
                 }
             }
-            .overlay {
-                Capsule().strokeBorder(reached ? Color.clear : Color.primary.opacity(dark ? 0.2 : 0.14), lineWidth: 1)
-            }
+            .glass(!reached, in: Capsule())
             .contentShape(Capsule())
             .animation(.snappy(duration: 0.3), value: reached)
         }

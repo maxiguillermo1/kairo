@@ -138,7 +138,13 @@ xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
   -skip-testing:KairoUITests/FluidityTests test > "$LOG" 2>&1 || true
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
-grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests, see native/$LOG"
+if ! grep -q "TEST SUCCEEDED" "$LOG"; then
+  # Each failed test, step by step, with what was on the screen when it gave up.
+  awk '/^Test Case .* started\.$/ { block = "" }
+       { block = block $0 "\n" }
+       /^Test Case .* failed \(/ { printf "%s", block }' "$LOG" | grep -E "^Test Case|^ *t = |SCREEN: |error:" | cut -c1-240 | head -300
+  fail "UI tests, see native/$LOG"
+fi
 pass "UI tests"
 
 step "A launch writes the launch log"

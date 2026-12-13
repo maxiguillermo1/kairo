@@ -142,3 +142,44 @@ struct AppearanceToggle: View {
         .sensoryFeedback(.selection, trigger: chosen)
     }
 }
+
+/// Liquid Glass for Kairo's controls (iOS 26 and later): the switch, the mood bar, chips, the
+/// add rows and the average. Content (the year, the month, the note's words, photos) stays plain,
+/// as Apple's guidance asks: glass is the layer you touch, not what you read. Before iOS 26 the
+/// same shapes take a quiet system fill.
+extension View {
+    @ViewBuilder
+    func glass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            background(tint?.opacity(0.35) ?? Color(.tertiarySystemFill), in: shape)
+        }
+    }
+}
+
+extension View {
+    /// Glass only when `on`: a done chip is its own color, an open one is glass.
+    @ViewBuilder
+    func glass<S: Shape>(_ on: Bool, in shape: S) -> some View {
+        if on {
+            glass(in: shape)
+        } else {
+            self
+        }
+    }
+}
+
+/// Glass shapes near each other blend and morph as one, the way the system's own controls do.
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}

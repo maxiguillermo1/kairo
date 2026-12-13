@@ -48,8 +48,7 @@ struct DayEditor: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Mood")
-                // The first Kairo's mood bar: six letters on one gray bar, the picked one lit with
-                // its bloom.
+                // Six letters on one glass bar, the picked one lit with its bloom.
                 LazyVGrid(columns: gradeColumns, spacing: 2) {
                     ForEach(MoodGrade.all, id: \.self) { grade in
                         GradeButton(grade: grade, chosen: timeline.shownMood(on: day) == grade) {
@@ -58,8 +57,8 @@ struct DayEditor: View {
                         }
                     }
                 }
-                .padding(2)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(3)
+                .glass(in: RoundedRectangle(cornerRadius: textSize.isAccessibilitySize ? 18 : 19, style: .continuous), interactive: false)
                 .animation(lessMotion ? nil : .snappy(duration: 0.2), value: timeline.shownMood(on: day))
                 // One tick for the tap. Not one for each button whose look changed, and none when a
                 // day's grade only arrives from storage.
@@ -124,6 +123,7 @@ struct DayEditor: View {
             ReminderList(day: day)
                 .padding(.top, 4)
             HabitStrip(day: day)
+            GoalList(day: day)
             DayPhoto(day: day)
         }
         .task(id: day) {
@@ -179,7 +179,7 @@ private struct GradeButton: View {
                 .frame(maxWidth: .infinity, minHeight: Page.control)
                 .background {
                     if chosen {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        Capsule()
                             .fill(grade.bloom)
                             .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
                     }

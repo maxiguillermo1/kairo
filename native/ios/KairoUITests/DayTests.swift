@@ -378,4 +378,25 @@ final class DayTests: XCTestCase {
         line("This week").tap()
         expect(line(year), within: 5, "a third tap did not come back to the year's average")
     }
+
+    /// A goal is added on Today, marked for today with a tap, and still there after the app closes.
+    func testAGoalIsAddedShownUpForAndKept() {
+        let store = "goal-\(UUID().uuidString).db"
+        var app = launch(store: store)
+        let field = app.descendants(matching: .any).matching(identifier: "new-goal").firstMatch
+        expect(field, within: 30, "Today never showed its goals")
+        focus(field)
+        field.typeText("Stretch\n")
+        let goal = app.buttons["Stretch"].firstMatch
+        expect(goal, within: 10, "the goal never showed")
+        XCTAssertTrue((goal.value as? String)?.hasPrefix("Not done today") == true, "\(String(describing: goal.value))")
+        goal.tap()
+        waitUntil("the goal to be done today") { (goal.value as? String)?.hasPrefix("Done today, 1 of 30 days") == true }
+
+        app.terminate()
+        app = launch(store: store)
+        let again = app.buttons["Stretch"].firstMatch
+        expect(again, within: 30, "the goal was gone after a relaunch")
+        waitUntil("the day to be done after a relaunch") { (again.value as? String)?.hasPrefix("Done today") == true }
+    }
 }

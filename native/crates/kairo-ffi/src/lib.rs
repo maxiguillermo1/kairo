@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kairo_core::{
-    CoreError, Day, Entry, Habit, HabitDay, Mood, PhotoStore, ReactNativeExport, Reminder, Span as CoreSpan,
-    StepsGoal, Store,
+    CoreError, Day, Entry, GoalDetails, GoalKind, GoalLength, GoalProgress, GoalStatus, Habit, HabitDay,
+    Mood, PhotoStore, ReactNativeExport, Reminder, Span as CoreSpan, StepsGoal, Store,
 };
 
 uniffi::setup_scaffolding!();
@@ -330,6 +330,27 @@ pub fn steps_reached(steps: Steps, count: u32) -> bool {
     .reached(count)
 }
 
+/// A goal as a day shows it: show up on enough days. The core works out the rest.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DayGoal {
+    pub id: String,
+    pub title: String,
+    /// The day was shown up for.
+    pub done: bool,
+    /// Days in a row ending on the day.
+    pub streak: u32,
+    /// Days shown up for, of `length_days`.
+    pub logged_days: u32,
+    pub length_days: u32,
+    /// 0 to 100.
+    pub percent: f64,
+    /// Every day of it is done.
+    pub completed: bool,
+}
+
+/// How many days a goal made here runs when none is given.
+const GOAL_DAYS: u32 = 30;
+
 /// A day as the day editor shows it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DayView {
@@ -338,6 +359,8 @@ pub struct DayView {
     pub reminders: Vec<DayReminder>,
     /// The paths of its photos, oldest first. They stay on this phone.
     pub photos: Vec<String>,
+    /// The goals still going, and those done, with where each stands on the day.
+    pub goals: Vec<DayGoal>,
     /// The same day a year before, when it has a mood: what the day editor shows as "A year ago".
     /// February 29 looks back to February 28.
     pub year_ago: Option<DayEntry>,
@@ -374,6 +397,35 @@ impl Kairo {
 
     // The four parts of a day, read one at a time. The app reads them together through
     // `day_view`; the tests read them apart.
+
+    /// The goals that show on the day, oldest first: going or done, not paused.
+    pub fn day_goals(&self, day: String) -> Result<Vec<DayGoal>, KairoError> {
+        let day = Day::parse(&day)?;
+        let store = self.store()?;
+        let mut shown = Vec::new();
+        for goal in store.goals()? {
+            if matches!(goal.status, GoalStatus::Paused { .. }) {
+                continue;
+            }
+            let logs = store.goal_logs(&goal.id)?;
+            let progress = GoalProgress::of(&goal, &logs, day);
+            let length_days = match goal.length {
+                Some(GoalLength::Days(days)) => days.get(),
+                _ => 0,
+            };
+            shown.push(DayGoal {
+                id: goal.id.clone(),
+                title: goal.details.title.clone(),
+                done: progress.done_on_day,
+                streak: progress.streak,
+                logged_days: progress.logged_days,
+                length_days,
+                percent: progress.percent,
+                completed: matches!(goal.status, GoalStatus::Completed { .. }),
+            });
+        }
+        Ok(shown)
+    }
 
     /// The paths of the day's photos, oldest first. Photos stay on this phone (decision 24).
     pub fn day_photos(&self, day: String) -> Result<Vec<String>, KairoError> {
@@ -458,6 +510,7 @@ impl Kairo {
             habits: self.day_habits(day.clone())?,
             reminders: self.day_reminders(day.clone())?,
             photos: self.day_photos(day.clone())?,
+            goals: self.day_goals(day.clone())?,
             year_ago: match Day::parse(&day)?.step(CoreSpan::Year, -1) {
                 Some(before) => self.store()?.entry(before)?.map(DayEntry::from),
                 None => None,
@@ -486,6 +539,33 @@ impl Kairo {
             }
         }
         Ok(Average::of(moods))
+    }
+
+    /// Makes a goal of showing up on `days` days (30 when 0), and returns the day's goals.
+    pub fn add_goal(&self, day: String, title: String, days: u32) -> Result<Vec<DayGoal>, KairoError> {
+        let length =
+            std::num::NonZeroU32::new(if days == 0 { GOAL_DAYS } else { days }).map(GoalLength::Days);
+        self.store()?.create_goal(
+            &GoalDetails::new(GoalKind::Habit, &title),
+            length,
+            &self.device,
+            wall_ms(),
+        )?;
+        self.day_goals(day)
+    }
+
+    /// Marks the day shown up for, or not, and returns the day's goals.
+    pub fn set_goal_done(&self, id: String, day: String, done: bool) -> Result<Vec<DayGoal>, KairoError> {
+        let parsed = Day::parse(&day)?;
+        self.store()?
+            .log_goal(&id, parsed, if done { 1.0 } else { 0.0 }, "", wall_ms())?;
+        self.day_goals(day)
+    }
+
+    /// Removes the goal and its days, and returns the day's goals.
+    pub fn remove_goal(&self, id: String, day: String) -> Result<Vec<DayGoal>, KairoError> {
+        self.store()?.delete_goal(&id, wall_ms())?;
+        self.day_goals(day)
     }
 
     /// The seven days of the week `day` is in, Sunday first, each with its entry if it has one.

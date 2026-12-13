@@ -25,7 +25,9 @@ struct DayPhoto: View {
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 12)
+                    .contentShape(Capsule())
+                    .glass(in: Capsule())
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -45,7 +47,7 @@ struct DayPhoto: View {
                                 .font(.title3.weight(.light))
                                 .foregroundStyle(.secondary)
                                 .frame(width: PhotoTile.side, height: PhotoTile.side)
-                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .accessibilityLabel(saving ? "Saving" : "Add photos")
                     }

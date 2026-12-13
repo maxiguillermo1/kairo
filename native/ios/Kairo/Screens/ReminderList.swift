@@ -65,6 +65,9 @@ struct ReminderList: View {
                     .accessibilityIdentifier("new-reminder")
                     .onSubmit { add() }
             }
+            .padding(.horizontal, 12)
+            .glass(in: Capsule(), interactive: false)
+            .padding(.top, 2)
 
         }
         // One tick for a tap, none when a day's reminders only arrive from storage.

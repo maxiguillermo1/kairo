@@ -85,6 +85,12 @@ Maxi's calls on 2026-12-12: the layout stays; the colors and icons must feel lik
 - **The check.** `native/scripts/check_palette.py` reads the colors from `MoodStyle.swift`, averages each bloom over a circle, and fails when two grades are under 10 apart (CIEDE2000) for typical vision or under 5 as simulated for red-blind, green-blind or blue-blind vision, when a grade is under 10 from an empty day, or when the dark letter is under 4.5 to 1 anywhere across the middle half of a bloom. Measured now: closest pairs 13.3 typical, 6.5 red-blind (A and C), 5.9 green-blind (C and D), 8.7 blue-blind; the darkest letter spot 4.73 to 1 on A+. The 5 floor is set below what the first Kairo's colors give, so it stops them getting worse; it does not claim they are easy to tell apart for color-blind eyes. Letters in the days (Differentiate Without Color) and VoiceOver are how those days are read. 9 planted palettes and 7 planted breaks of the check's own rules, each caught.
 - **The app icon** is nine days as bloom circles, drawn by `native/scripts/make_icon.py` from the same file.
 
+## Goals, simple, and Liquid Glass (2026-12-13)
+
+Goals come over in their simplest form first (Maxi did not answer decision 14 in time; the working choice is "simple first"): show up on enough days. "Add a goal" makes one of 30 days; a tap marks the day shown up for or not; a ring fills toward the length, with the streak beside it; holding a goal removes it. The core's goals engine (ported from the React Native app with its own answers as the spec) does the counting (`day_goals`, `add_goal`, `set_goal_done`, `remove_goal`, a boundary test); the other kinds wait.
+
+Liquid Glass (iOS 26) on the layer you touch, never on what you read, as Apple's guidance asks: the mood bar, the open habit and step chips (blended in one container so neighbours flow together), the add rows for reminders, goals and photos, the photo add tile, the Duo's Year and Journal switch, and the average. System bars, tab bars and toolbar buttons are glass by themselves. Before iOS 26 the same shapes take a quiet system fill (`glass(in:)` in `Quiet.swift`).
+
 ## Toward shipping (2026-12-13)
 
 - `native/scripts/testflight.sh`: one command from a clean Mac at origin/main to TestFlight (archive numbered by commit count, privacy manifest checked inside the archive, Xcode's own upload). `--dry-run` stops before uploading. Needs an App Store Connect app record for `com.maxiguillermo.kairo.native` first.
