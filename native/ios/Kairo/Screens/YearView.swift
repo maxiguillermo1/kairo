@@ -204,10 +204,15 @@ struct MonthMap: View {
                 Canvas { context, _ in
                     let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
                     for day in 1...Int(shape.days) {
-                        let rect = frame(of: day, cell: cell)
+                        let cellRect = frame(of: day, cell: cell)
+                        let key = DayKey.key(year: year, month: Int(shape.month), day: day)
+                        // Today and the picked day wear a ring. It is drawn inside the day's own
+                        // square, with the day shrunk inside it, so a day on the month's edge keeps a
+                        // whole circle and the ring never touches its neighbours.
+                        let ring: CGFloat? = key == picked ? max(2, cell * 0.06) : (key == today ? max(1.5, cell * 0.045) : nil)
+                        let rect = ring.map { cellRect.insetBy(dx: $0 + max(1, cell * 0.07), dy: $0 + max(1, cell * 0.07)) } ?? cellRect
                         // The first Kairo's days: a circle, in the grade's bloom.
                         let path = Path(ellipseIn: rect)
-                        let key = DayKey.key(year: year, month: Int(shape.month), day: day)
                         if let mood = moods[day] {
                             context.fill(
                                 path,
@@ -234,10 +239,12 @@ struct MonthMap: View {
                                 context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
                             }
                         }
-                        if key == picked {
-                            context.stroke(Path(ellipseIn: rect.insetBy(dx: -1, dy: -1)), with: .color(.primary), lineWidth: 2)
-                        } else if key == today {
-                            context.stroke(Path(ellipseIn: rect.insetBy(dx: -1, dy: -1)), with: .color(.primary.opacity(0.6)), lineWidth: 1.5)
+                        if let ring {
+                            context.stroke(
+                                Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
+                                with: .color(.primary.opacity(key == picked ? 1 : 0.55)),
+                                lineWidth: ring
+                            )
                         }
                     }
                 }
