@@ -28,8 +28,9 @@ enum StepsReader {
             predicate: HKSamplePredicate.quantitySample(type: steps, predicate: within),
             options: .cumulativeSum
         )
+        // No samples, or no permission to read them: iOS answers both the same way.
         guard let statistics = try? await query.result(for: store) else { return 0 }
-        let total = statistics?.sumQuantity()?.doubleValue(for: .count()) ?? 0
+        let total = statistics.sumQuantity()?.doubleValue(for: .count()) ?? 0
         return UInt32(clamping: Int(total.rounded()))
     }
 }
