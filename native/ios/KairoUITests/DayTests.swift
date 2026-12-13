@@ -27,12 +27,12 @@ final class DayTests: XCTestCase {
         // A slow Simulator can take longer than one wait to hand over the keyboard, so a tap is
         // repeated only when the field still has none.
         for _ in 0..<3 {
-            if field.hasKeyboardFocus { return }
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
             field.tap()
             let focused = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
             if XCTWaiter().wait(for: [focused], timeout: 8) == .completed { return }
         }
-        if field.hasKeyboardFocus { return }
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
         printScreen()
         XCTFail("the field never took the keyboard", line: line)
     }
