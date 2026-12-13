@@ -46,6 +46,14 @@ final class Timeline {
         self.today = now
         self.shownYear = DayKey.year(of: now)
         self.calendarDay = now
+        #if DEBUG
+        // `-KairoSpan month` or `week`, for a screenshot of that view.
+        switch UserDefaults.standard.string(forKey: "KairoSpan") {
+        case "month": span = .month
+        case "week": span = .week
+        default: break
+        }
+        #endif
         self.problem = problem
     }
 

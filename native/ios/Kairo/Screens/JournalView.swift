@@ -14,6 +14,7 @@ struct JournalView: View {
                         Section(month.title) {
                             ForEach(month.entries, id: \.day) { entry in
                                 JournalRow(entry: entry)
+                                    .listRowInsets(EdgeInsets(top: 10, leading: Page.margin, bottom: 10, trailing: Page.margin))
                             }
                         }
                     }

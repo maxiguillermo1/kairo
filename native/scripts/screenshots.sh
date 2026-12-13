@@ -66,6 +66,9 @@ if [ -n "$PHONE" ]; then
   shoot "$PHONE" phone-xxl light accessibility-extra-extra-extra-large today year journal
   # What a person who has turned on Differentiate Without Color sees: a letter in each cell.
   EXTRA="-KairoLetters YES" shoot "$PHONE" phone-letters light large year
+  # The calendar's other two views.
+  EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
+  EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year
   finish "$PHONE"
 fi
 # An iPad is wide enough for the two-pane layout the iPhone Duo gets when opened.
@@ -74,6 +77,7 @@ if [ -n "$PAD" ]; then
   start "$PAD"
   shoot "$PAD" pad light large today journal
   shoot "$PAD" pad-dark dark large today
+  EXTRA="-KairoSpan week" shoot "$PAD" pad-week dark large today
   finish "$PAD"
 else
   echo "No iPad Simulator here: the wide layout was not photographed."

@@ -4,6 +4,11 @@ import SwiftUI
 /// `src/components/habits`): color is the moods' bloom and the habits' pastels, everything else is
 /// the system's own text and fills.
 
+/// One set of page margins, so every screen's edges line up when you move between them.
+enum Page {
+    static let margin: CGFloat = 20
+}
+
 /// A section's name in small capitals, as the first Kairo's MOOD, NOTE and HABITS.
 struct SectionLabel: View {
     let text: String

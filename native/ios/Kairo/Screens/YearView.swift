@@ -4,6 +4,9 @@ import SwiftUI
 /// switches between them; the arrows move by the one showing. The year is the product.
 struct YearView: View {
     @Environment(Timeline.self) private var timeline
+    /// The title opens the Year, Month and Week menu. Off in the open Duo, where holding the
+    /// switch beside Journal does it.
+    var titleMenu = true
 
     var body: some View {
         Group {
@@ -15,13 +18,7 @@ struct YearView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarTitleMenu {
-            Picker("Show", selection: Binding(get: { timeline.span }, set: { timeline.show($0) })) {
-                Label("Year", systemImage: "square.grid.3x3").tag(Span.year)
-                Label("Month", systemImage: "calendar").tag(Span.month)
-                Label("Week", systemImage: "list.bullet").tag(Span.week)
-            }
-        }
+        .modifier(SpanTitleMenu(on: titleMenu))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { timeline.step(by: -1) } label: {
@@ -84,8 +81,11 @@ struct YearView: View {
                                 .id(Int(month.month))
                             }
                         }
-                        .padding()
-                        Legend().padding(.bottom, 24)
+                        .padding(.horizontal, Page.margin)
+                        .padding(.top, 12)
+                        Legend()
+                            .padding(.top, 28)
+                            .padding(.bottom, 32)
                     } else {
                         ProgressView().padding(.top, 80)
                     }
@@ -115,9 +115,12 @@ struct YearView: View {
                     timeline.pickedDay = key
                 }
                 .frame(maxWidth: 520)
-                .padding()
+                .padding(.horizontal, Page.margin)
+                .padding(.top, 12)
                 .frame(maxWidth: .infinity)
-                Legend().padding(.vertical, 24)
+                Legend()
+                    .padding(.top, 28)
+                    .padding(.bottom, 32)
             } else {
                 ProgressView().padding(.top, 80)
             }
@@ -175,7 +178,7 @@ struct MonthMap: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: large ? 12 : 8) {
             Text(DayKey.monthShort(Int(shape.month)))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -193,7 +196,7 @@ struct MonthMap: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.bottom, -4)
+                .padding(.bottom, large ? 2 : -4)
                 .accessibilityHidden(true)
             }
             GeometryReader { space in
@@ -376,16 +379,19 @@ struct WeekList: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .frame(minHeight: 52)
+                .frame(minHeight: 56)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
+            .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
+            .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + 50 }
             .disabled(toCome)
             .opacity(toCome ? 0.4 : 1)
             .accessibilityLabel(spoken(day))
             .accessibilityAddTraits(day.day == timeline.pickedDay ? [.isSelected] : [])
         }
         .listStyle(.plain)
+        .contentMargins(.top, 8, for: .scrollContent)
     }
 
     private func spoken(_ day: WeekDay) -> String {
@@ -414,5 +420,25 @@ private struct WeekBadge: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The title as a menu of Year, Month and Week, where the screen has no other way to switch.
+private struct SpanTitleMenu: ViewModifier {
+    @Environment(Timeline.self) private var timeline
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.toolbarTitleMenu {
+                Picker("Show", selection: Binding(get: { timeline.span }, set: { timeline.show($0) })) {
+                    Label("Year", systemImage: "square.grid.3x3").tag(Span.year)
+                    Label("Month", systemImage: "calendar").tag(Span.month)
+                    Label("Week", systemImage: "list.bullet").tag(Span.week)
+                }
+            }
+        } else {
+            content
+        }
     }
 }

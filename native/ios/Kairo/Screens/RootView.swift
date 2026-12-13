@@ -69,7 +69,9 @@ struct RootView: View {
                             .id(timeline.today)
                         ThisMonth()
                     }
-                    .padding()
+                    .padding(.horizontal, Page.margin)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
                 }
                 .navigationTitle("Today")
                 .toolbar {
@@ -94,7 +96,7 @@ struct RootView: View {
         }
         .sheet(item: pickedDaySheet) { picked in
             NavigationStack {
-                ScrollView { DayEditor(day: picked.key).padding() }
+                ScrollView { DayEditor(day: picked.key).padding(.horizontal, Page.margin).padding(.vertical, 16) }
                     .navigationTitle(DayKey.short(for: picked.key))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -117,18 +119,13 @@ struct RootView: View {
                         JournalView()
                             .navigationTitle("Journal")
                     } else {
-                        YearView()
+                        YearView(titleMenu: false)
                     }
                 }
                 .toolbar {
                     // Everything the tabs offer is here too: the journal is not lost when the Duo opens.
                     ToolbarItem(placement: .topBarLeading) {
-                        Picker("Show", selection: $leftPane) {
-                            Text("Year").tag(LeftPane.year)
-                            Text("Journal").tag(LeftPane.journal)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 180)
+                        PaneSwitch(pane: $leftPane)
                     }
                 }
             }
@@ -198,4 +195,79 @@ private struct TabLabel: View {
 struct PickedDay: Identifiable {
     let key: String
     var id: String { key }
+}
+
+/// The open Duo's switch between the calendar and the journal. A tap on the first half shows the
+/// calendar; holding it opens a menu of Year, Month and Week, and the half then says which.
+private struct PaneSwitch: View {
+    @Environment(Timeline.self) private var timeline
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @Binding var pane: RootView.LeftPane
+    @Namespace private var glide
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Menu {
+                Picker("Show", selection: Binding(get: { timeline.span }, set: { span in
+                    pane = .year
+                    timeline.show(span)
+                })) {
+                    Label("Year", systemImage: "square.grid.3x3").tag(Span.year)
+                    Label("Month", systemImage: "calendar").tag(Span.month)
+                    Label("Week", systemImage: "list.bullet").tag(Span.week)
+                }
+            } label: {
+                segment(spanName, chosen: pane == .year)
+            } primaryAction: {
+                choose(.year)
+            }
+            .menuIndicator(.hidden)
+            .accessibilityLabel(spanName)
+            .accessibilityHint("Touch and hold for Year, Month or Week")
+            .accessibilityAddTraits(pane == .year ? [.isSelected] : [])
+
+            Button { choose(.journal) } label: {
+                segment("Journal", chosen: pane == .journal)
+            }
+            .accessibilityAddTraits(pane == .journal ? [.isSelected] : [])
+        }
+        .buttonStyle(.plain)
+        .padding(3)
+        .background(Color(.tertiarySystemFill), in: Capsule())
+        .sensoryFeedback(.selection, trigger: pane)
+        .sensoryFeedback(.selection, trigger: timeline.span)
+    }
+
+    private var spanName: String {
+        switch timeline.span {
+        case .year: return "Year"
+        case .month: return "Month"
+        case .week: return "Week"
+        }
+    }
+
+    private func choose(_ next: RootView.LeftPane) {
+        if lessMotion {
+            pane = next
+        } else {
+            withAnimation(.snappy(duration: 0.25)) { pane = next }
+        }
+    }
+
+    private func segment(_ name: String, chosen: Bool) -> some View {
+        Text(name)
+            .font(.subheadline.weight(chosen ? .semibold : .regular))
+            .foregroundStyle(chosen ? Color.primary : Color.secondary)
+            .padding(.horizontal, 16)
+            .frame(minWidth: 84, minHeight: 36)
+            .background {
+                if chosen {
+                    Capsule()
+                        .fill(Color(.systemBackground))
+                        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                        .matchedGeometryEffect(id: "chosen", in: glide)
+                }
+            }
+            .contentShape(Capsule())
+    }
 }
