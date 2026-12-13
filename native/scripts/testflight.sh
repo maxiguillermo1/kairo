@@ -1,0 +1,84 @@
+#!/bin/bash
+# Sends native Kairo to TestFlight in one command, from a Mac signed in to Xcode with the paid
+# Apple Developer team. Gate 6: one command from a green main to TestFlight.
+#
+#   bash native/scripts/testflight.sh             archive the committed main and upload it
+#   bash native/scripts/testflight.sh --dry-run   archive and export to native/build/release, no upload
+#
+# It refuses a Mac with uncommitted changes or one not at origin/main, builds the Rust core, archives
+# a Release build numbered by the commit count (so each upload is higher than the last), checks the
+# privacy manifest inside it, then exports with Xcode's own App Store Connect upload. Before the
+# first upload, App Store Connect needs an app record for com.maxiguillermo.kairo.native.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+say() { printf '\n== %s\n' "$1"; }
+stop() { printf '\nSTOPPED: %s\n' "$1"; exit 1; }
+UPLOAD=1
+[ "${1:-}" = "--dry-run" ] && UPLOAD=0
+
+say "Checking this Mac's copy"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || stop "there are uncommitted changes. Commit or put them away first, so what ships is what is on GitHub."
+git fetch --quiet origin main || stop "GitHub could not be reached."
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this Mac is not at origin/main. Run: git pull --ff-only"
+REVISION=$(git rev-parse --short HEAD)
+BUILD=$(git rev-list --count HEAD)
+echo "Revision $REVISION, build $BUILD."
+
+say "Building Kairo's core and the Xcode project"
+KAIRO_QUIET=1 bash scripts/build.sh --project-only
+
+OUT=build/release
+rm -rf "$OUT"
+mkdir -p "$OUT"
+ARCHIVE="$OUT/Kairo.xcarchive"
+LOG="$OUT/archive.log"
+
+say "Archiving a Release build (several minutes)"
+xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Release \
+  -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
+  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" archive > "$LOG" 2>&1 || true
+grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" "$LOG" | head -20 || true
+grep -q "ARCHIVE SUCCEEDED" "$LOG" || stop "the archive failed. Full log: native/$LOG"
+APP="$ARCHIVE/Products/Applications/Kairo.app"
+
+say "The privacy manifest in the archived app covers what its binary calls"
+python3 scripts/check_privacy_manifest.py "$APP" || stop "the privacy manifest needs work before this can ship."
+
+TEAM=$(sed -n 's/^DEVELOPMENT_TEAM = //p' ios/Local.xcconfig)
+[ -n "$TEAM" ] || stop "no signing team in native/ios/Local.xcconfig. Sign in to Xcode with the Apple Developer account."
+DESTINATION=$([ "$UPLOAD" = 1 ] && echo upload || echo export)
+cat > "$OUT/ExportOptions.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key><string>app-store-connect</string>
+	<key>destination</key><string>$DESTINATION</string>
+	<key>teamID</key><string>$TEAM</string>
+	<key>signingStyle</key><string>automatic</string>
+	<key>manageAppVersionAndBuildNumber</key><false/>
+	<key>uploadSymbols</key><true/>
+</dict>
+</plist>
+PLIST
+
+if [ "$UPLOAD" = 1 ]; then
+  say "Uploading build $BUILD to App Store Connect"
+else
+  say "Exporting build $BUILD (dry run, nothing uploaded)"
+fi
+xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$OUT/ExportOptions.plist" \
+  -exportPath "$OUT/export" -allowProvisioningUpdates > "$OUT/export.log" 2>&1 || true
+grep -E "error:|EXPORT (SUCCEEDED|FAILED)|Upload succeeded|Uploaded" "$OUT/export.log" | head -20 || true
+grep -q "EXPORT SUCCEEDED" "$OUT/export.log" || stop "the export failed. Full log: native/$OUT/export.log"
+
+if [ "$UPLOAD" = 1 ]; then
+  echo
+  echo "DONE: build $BUILD ($REVISION) is uploaded. App Store Connect takes 5 to 30 minutes to process it,"
+  echo "then it shows under TestFlight for your testers."
+else
+  echo
+  echo "DONE: build $BUILD ($REVISION) is in native/$OUT/export. Nothing was uploaded."
+fi

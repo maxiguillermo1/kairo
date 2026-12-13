@@ -1,6 +1,6 @@
 # Kairo Privacy Policy
 
-**Last updated:** 2026-12-10  
+**Last updated:** 2026-12-13  
 **Applies to:** Kairo mobile app (iOS / Android), version 0.6.x and later unless superseded.
 
 ## Summary
@@ -15,6 +15,15 @@ Kairo **does not**:
 - Sell your data or use third-party advertising SDKs in the foundation product
 - Schedule push notifications or read your contacts, location, or microphone (foundation release)
 - Read your photo library. A photo you add to a day comes through the iPhone's own photo picker, so Kairo receives only that photo. Kairo keeps a copy **on this device only**: it is never synced or uploaded, even when you are signed in
+
+## Kairo for iPhone (the native app)
+
+The native iPhone app sends nothing anywhere. It has no account and no sync yet, and makes no network calls.
+
+- **Days, notes, habits, reminders and photos** stay in the app's own storage on your iPhone. Photos come through the iPhone's photo picker, so Kairo receives only the ones you choose, and keeps copies on this iPhone only.
+- **Steps.** If you turn on the Steps habit, Kairo asks to *read* your step count from the Health app. It reads the count for the day it shows, compares it with your goal, and keeps nothing: no step count is stored, synced or sent. Kairo never writes to Health. You can turn it off in Settings → Health → Data Access & Devices.
+- **Widgets.** The app writes this month's colors and today's grade to a file the Kairo widgets read, inside a folder only Kairo and its widgets can open.
+- **Delete.** Settings → Clear All Data removes every day, reminder, habit check-off and photo from Kairo on this iPhone. Deleting the app removes everything.
 
 ## Data we process
 

@@ -85,6 +85,13 @@ Maxi's calls on 2026-12-12: the layout stays; the colors and icons must feel lik
 - **The check.** `native/scripts/check_palette.py` reads the colors from `MoodStyle.swift`, averages each bloom over a circle, and fails when two grades are under 10 apart (CIEDE2000) for typical vision or under 5 as simulated for red-blind, green-blind or blue-blind vision, when a grade is under 10 from an empty day, or when the dark letter is under 4.5 to 1 anywhere across the middle half of a bloom. Measured now: closest pairs 13.3 typical, 6.5 red-blind (A and C), 5.9 green-blind (C and D), 8.7 blue-blind; the darkest letter spot 4.73 to 1 on A+. The 5 floor is set below what the first Kairo's colors give, so it stops them getting worse; it does not claim they are easy to tell apart for color-blind eyes. Letters in the days (Differentiate Without Color) and VoiceOver are how those days are read. 9 planted palettes and 7 planted breaks of the check's own rules, each caught.
 - **The app icon** is nine days as bloom circles, drawn by `native/scripts/make_icon.py` from the same file.
 
+## Toward shipping (2026-12-13)
+
+- `native/scripts/testflight.sh`: one command from a clean Mac at origin/main to TestFlight (archive numbered by commit count, privacy manifest checked inside the archive, Xcode's own upload). `--dry-run` stops before uploading. Needs an App Store Connect app record for `com.maxiguillermo.kairo.native` first.
+- The journal reads 400 days at a time and the next 400 as its last row comes into view, so years of days are all reachable; a read after a change keeps the pages already shown.
+- If the store cannot be opened at launch, the app says so and that the days are still on the phone, instead of showing empty screens that look like days lost.
+- Settings links the privacy policy, whose new first section describes the native app: nothing sent anywhere, steps read from Health and never kept, the widgets' file in the App Group.
+
 ## Widgets (2026-12-13)
 
 Two widgets: This month (small: the month as circles, today ringed; medium: today's grade beside the month and its average) and Today (small, and the Lock Screen's circle and line, which is also what the iPhone Duo's side can show). They draw a snapshot the app writes into the App Group `group.com.maxiguillermo.kairo.native` whenever this year's map is read again (`WidgetSnapshot`, `Timeline.feedWidgets`), and ask WidgetKit to redraw only when it changed. The widgets know no grades and read no store: the app hands them colors. At midnight they stop marking yesterday as today until the app writes again. Needs the App Group on both targets, which the paid signing team adds on the next `phone.sh`. Not yet seen on a phone; whether the Duo's side takes Lock Screen widgets is a guess.

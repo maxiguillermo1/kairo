@@ -50,6 +50,9 @@ final class Timeline {
     private(set) var touchedMood: [String: MoodGrade] = [:]
 
     private let core: Kairo?
+    /// True when the store could not be opened at launch: the screens then say so, instead of
+    /// showing empty days that look like days lost.
+    var cannotOpen: Bool { core == nil }
     /// The core's calls take turns on this queue, off the main thread, in the order they were asked.
     private let queue = DispatchQueue(label: "com.maxiguillermo.kairo.core", qos: .userInitiated)
 
@@ -163,8 +166,28 @@ final class Timeline {
     }
 
     func loadJournal() async {
-        if let page = await ask({ try $0.journal(before: nil, limit: 400) }) {
+        // As many days as are already shown, so reading again after a change keeps older pages.
+        let limit = UInt32(max(Timeline.journalPage, journal.count))
+        if let page = await ask({ try $0.journal(before: nil, limit: limit) }) {
             update(\.journal, to: page)
+            journalComplete = page.count < Int(limit)
+        }
+    }
+
+    /// Days the journal reads at a time.
+    private static let journalPage = 400
+    /// True once the journal holds every day with a mood.
+    private(set) var journalComplete = false
+
+    /// The next page of older days, when the journal's last row comes into view.
+    func loadMoreJournal() async {
+        guard !journalComplete, let oldest = journal.last?.day else { return }
+        let limit = UInt32(Timeline.journalPage)
+        if let page = await ask({ try $0.journal(before: oldest, limit: limit) }) {
+            // Another read may have run meanwhile: add only days older than what is shown now.
+            let floor = journal.last?.day ?? oldest
+            journal.append(contentsOf: page.filter { $0.day < floor })
+            journalComplete = page.count < Int(limit)
         }
     }
 

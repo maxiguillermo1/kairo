@@ -27,7 +27,7 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Your days, reminders, habits and photos are kept on this iPhone. This build sends nothing anywhere.")
+                    Text("Your days, reminders, habits and photos are kept on this iPhone. Kairo sends nothing anywhere. Steps, if you turn them on, are read from Health on this iPhone and never kept.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } header: {
@@ -64,6 +64,7 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Link("Privacy Policy", destination: URL(string: "https://github.com/maxiguillermo1/kairo/blob/main/docs/PRIVACY.md")!)
                     LabeledContent("Version", value: version)
                 } header: {
                     Text("About")

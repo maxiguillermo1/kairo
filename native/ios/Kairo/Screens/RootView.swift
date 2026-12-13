@@ -38,7 +38,13 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if widthClass == .regular {
+            if timeline.cannotOpen {
+                ContentUnavailableView {
+                    Label("Kairo can't open your days", systemImage: "externaldrive.badge.exclamationmark")
+                } description: {
+                    Text("They are still on this iPhone. Close Kairo fully, by swiping it away in the app switcher, and open it again.")
+                }
+            } else if widthClass == .regular {
                 wide
             } else {
                 narrow

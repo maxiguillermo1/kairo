@@ -14,6 +14,11 @@ struct JournalView: View {
                         Section(month.title) {
                             ForEach(month.entries, id: \.day) { entry in
                                 JournalRow(entry: entry)
+                                    .task {
+                                        if entry.day == timeline.journal.last?.day {
+                                            await timeline.loadMoreJournal()
+                                        }
+                                    }
                                     .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
                             }
                         }
