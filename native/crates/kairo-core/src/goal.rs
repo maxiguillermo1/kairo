@@ -58,11 +58,13 @@ pub(crate) const SCHEMA_7: &str = "CREATE TABLE goals (
      ) WITHOUT ROWID;
      PRAGMA user_version = 7;";
 
-/// The React Native app's limits, so its goals come in whole.
+/// The React Native app's limits, so its goals come in whole. That app tidies every goal text with
+/// `normalizeNote`, which stops at 200 characters before each field's own cut (`model/goal.js`,
+/// `goalsStorage.js`), so 200 is the most a note or a log's note ever holds there.
 pub const GOAL_TITLE_MAX_CHARS: usize = 160;
-pub const GOAL_LOG_NOTE_MAX_CHARS: usize = 240;
+pub const GOAL_LOG_NOTE_MAX_CHARS: usize = 200;
 const GOAL_UNIT_MAX_CHARS: usize = 24;
-const GOAL_NOTES_MAX_CHARS: usize = 1000;
+const GOAL_NOTES_MAX_CHARS: usize = 200;
 const DEFAULT_ACCENT: &str = "#FF9500";
 
 /// An enum stored as the React Native app's id for each value.

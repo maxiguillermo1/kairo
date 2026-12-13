@@ -255,12 +255,13 @@ fn a_log_below_0_or_not_a_number_is_refused_and_writes_nothing() {
     );
     let progress = store.goal_progress(&g.id, day("2026-05-12")).unwrap();
     assert_eq!((progress.logged_days, progress.done_on_day), (0, false));
-    // A note is one line, cut at its limit on whole characters.
+    // A note is one line, cut on whole characters at 200: the app's normalizeNote stops there
+    // before goalsStorage's own slice(0, 240) is reached.
     let long = "é".repeat(300);
     store
         .log_goal(&g.id, day("2026-05-13"), 1.0, &long, 3_000)
         .unwrap();
-    assert_eq!(store.goal_logs(&g.id).unwrap()[1].note.chars().count(), 240);
+    assert_eq!(store.goal_logs(&g.id).unwrap()[1].note.chars().count(), 200);
 }
 
 #[test]
@@ -392,6 +393,12 @@ fn a_goal_needs_a_title_and_its_text_is_tidied_and_its_target_kept_above_0() {
         )
         .unwrap();
     assert_eq!(long.details.title.len(), 160);
+    // The app tidies every goal text with normalizeNote, which stops at 200 before the field's
+    // own cut (model/goal.js), so a goal's notes keep 200 characters, not 1,000.
+    let mut wordy = GoalDetails::new(GoalKind::Project, "Write");
+    wordy.notes = "n".repeat(1_200);
+    let wordy = store.create_goal(&wordy, None, "phoneA", 1_000).unwrap();
+    assert_eq!(wordy.details.notes.chars().count(), 200);
 }
 
 #[test]
