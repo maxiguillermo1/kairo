@@ -21,8 +21,9 @@ struct DayPhoto: View {
                 picker {
                     HStack(spacing: 12) {
                         AddMark()
+                        // The same grey as the reminder and goal rows' empty fields beside it.
                         Text(saving ? "Saving…" : "Add photos")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(uiColor: .placeholderText))
                     }
                     .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
                     .padding(.horizontal, 12)
