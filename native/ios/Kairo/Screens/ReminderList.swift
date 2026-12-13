@@ -12,7 +12,8 @@ struct ReminderList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SectionLabel("Reminders")
+            // An empty section is only its add row, which names itself.
+            if !(timeline.reminders[day] ?? []).isEmpty { SectionLabel("Reminders") }
 
             ForEach(timeline.reminders[day] ?? [], id: \.id) { reminder in
                 Button {

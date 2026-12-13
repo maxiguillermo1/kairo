@@ -15,7 +15,7 @@ struct DayPhoto: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SectionLabel(paths.count > 1 ? "Photos" : "Photo")
+            if !paths.isEmpty { SectionLabel(paths.count > 1 ? "Photos" : "Photo") }
 
             if paths.isEmpty {
                 picker {

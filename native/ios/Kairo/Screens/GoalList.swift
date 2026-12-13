@@ -13,7 +13,7 @@ struct GoalList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SectionLabel("Goals")
+            if !goals.isEmpty { SectionLabel("Goals") }
             ForEach(goals, id: \.id) { goal in
                 Button {
                     taps += 1
