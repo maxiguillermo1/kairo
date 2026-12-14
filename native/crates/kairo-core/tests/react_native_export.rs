@@ -6,7 +6,10 @@
 // A test file: a failed unwrap is a failed test.
 #![allow(clippy::unwrap_used)]
 
-use kairo_core::{Day, Habit, ImportSummary, LeftOut, Mood, ReactNativeExport, Store};
+use kairo_core::{
+    Day, GoalFrequency, GoalKind, GoalLength, GoalStatus, Habit, ImportSummary, LeftOut, Mood,
+    ReactNativeExport, Store,
+};
 
 const FIXTURE: &str = include_str!("fixtures/react-native-export.json");
 const START: i64 = 1_780_000_000_000;
@@ -30,11 +33,35 @@ fn everything_the_old_app_exported_is_on_the_phone_after_reading_it_in() {
             habit_choices_changed: 1,
             reminders_added: 3,
             reminders_changed: 0,
-            left_out: LeftOut {
-                goals: 1,
-                unreadable: 0
-            },
+            goals_added: 1,
+            goals_changed: 0,
+            left_out: LeftOut { unreadable: 0 },
         }
+    );
+    // The goal, as the old app made it: 30 days, a daily habit, every part made at once.
+    let goals = store.goals().unwrap();
+    assert_eq!(goals.len(), 1);
+    let goal = &goals[0];
+    assert_eq!(
+        (goal.id.as_str(), goal.details.title.as_str()),
+        ("goal-mppyfnds-onrcyk5r", "Run")
+    );
+    assert_eq!(
+        goal.length,
+        Some(GoalLength::Days(std::num::NonZeroU32::new(30).unwrap()))
+    );
+    assert_eq!(
+        (
+            goal.details.kind,
+            goal.details.frequency,
+            goal.details.target_value
+        ),
+        (GoalKind::Habit, GoalFrequency::Daily, 10.0)
+    );
+    assert_eq!(goal.status, GoalStatus::Active);
+    assert_eq!(
+        (goal.created_at_ms, goal.fields_at_ms, goal.details_at_ms),
+        (START + 11 * MINUTE, START + 11 * MINUTE, START + 11 * MINUTE)
     );
 
     // Graded, then the note written a minute later: each part kept its own time.

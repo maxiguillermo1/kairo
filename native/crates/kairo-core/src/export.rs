@@ -1,16 +1,16 @@
-//! Export My Data: everything Kairo keeps about days, habits and reminders, as one file the person
-//! owns.
+//! Export My Data: everything Kairo keeps about days, habits, reminders and goals, as one file the
+//! person owns.
 //!
 //! The file is the React Native Kairo's own export format, so either app can read the other's, and
 //! reading it back here is the import that already guards every field. Each part keeps the time it
 //! last changed, so a file read in later merges as two phones would and undoes nothing newer.
-//! Photos stay on this phone (decision 24) and are not in the file. Goals are not in it yet.
+//! Photos stay on this phone (decision 24) and are not in the file.
 
 use serde_json::{Map, Value, json};
 
 use crate::import::{
-    CHANGE_CLOCK_KEY, DAY_REMINDERS_PREFIX, ENTRIES_KEY, FORMAT_REVISION, HABITS_KEY, KIND, TRACKED_KEY,
-    TRACKED_TIMES_KEY,
+    CHANGE_CLOCK_KEY, DAY_REMINDERS_PREFIX, ENTRIES_KEY, FORMAT_REVISION, GOALS_KEY, HABITS_KEY, KIND,
+    TRACKED_KEY, TRACKED_TIMES_KEY,
 };
 use crate::{CoreError, Habit, Store};
 
@@ -118,6 +118,8 @@ impl Store {
         for (date, items) in lists {
             put(format!("{DAY_REMINDERS_PREFIX}{date}"), Value::Array(items));
         }
+
+        put(GOALS_KEY.to_owned(), self.goals_record()?);
 
         put(CHANGE_CLOCK_KEY.to_owned(), json!(self.change_clock()?.last_ms()));
 

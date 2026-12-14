@@ -300,9 +300,9 @@ pub struct ImportReport {
     pub habit_choices_changed: u32,
     pub reminders_added: u32,
     pub reminders_changed: u32,
-    /// Goals in the file. This build has no goals yet, so none came in.
-    pub goals_left_out: u32,
-    /// Days, check-offs and reminders the file holds in a form Kairo does not accept.
+    pub goals_added: u32,
+    pub goals_changed: u32,
+    /// Days, check-offs, reminders, goals and goals' days the file holds in a form Kairo does not accept.
     pub unreadable: u32,
 }
 
@@ -754,7 +754,8 @@ impl Kairo {
             habit_choices_changed: summary.habit_choices_changed,
             reminders_added: summary.reminders_added,
             reminders_changed: summary.reminders_changed,
-            goals_left_out: summary.left_out.goals,
+            goals_added: summary.goals_added,
+            goals_changed: summary.goals_changed,
             unreadable: summary.left_out.unreadable,
         })
     }

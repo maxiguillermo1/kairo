@@ -7,15 +7,13 @@ enum ImportWords {
         if report.daysAdded > 0 { added.append(count(report.daysAdded, "day", "days")) }
         if report.checkOffsAdded > 0 { added.append(count(report.checkOffsAdded, "habit check-off", "habit check-offs")) }
         if report.remindersAdded > 0 { added.append(count(report.remindersAdded, "reminder", "reminders")) }
-        let changed = report.daysChanged + report.remindersChanged + report.habitChoicesChanged
+        if report.goalsAdded > 0 { added.append(count(report.goalsAdded, "goal", "goals")) }
+        let changed = report.daysChanged + report.remindersChanged + report.habitChoicesChanged + report.goalsChanged
 
         var lines: [String] = []
         if !added.isEmpty { lines.append("Added \(list(added)).") }
         if changed > 0 { lines.append("Updated \(count(changed, "thing", "things")) the file had a newer copy of.") }
         if lines.isEmpty { lines.append("Everything in this file was already here.") }
-        if report.goalsLeftOut > 0 {
-            lines.append("\(count(report.goalsLeftOut, "goal", "goals")) stayed in the file. Goals are not read in yet.")
-        }
         if report.unreadable > 0 {
             lines.append("\(count(report.unreadable, "item", "items")) in the file could not be read and stayed there.")
         }

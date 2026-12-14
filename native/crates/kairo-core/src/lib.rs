@@ -9,6 +9,7 @@ mod day;
 mod error;
 mod export;
 mod goal;
+mod goal_file;
 mod habit;
 mod import;
 mod mood;
@@ -24,6 +25,7 @@ pub use goal::{
     GOAL_LOG_NOTE_MAX_CHARS, GOAL_TITLE_MAX_CHARS, Goal, GoalCategory, GoalDetails, GoalFrequency, GoalKind,
     GoalLength, GoalLog, GoalProgress, GoalStatus,
 };
+pub use goal_file::{GoalsMerged, ImportedGoal};
 pub use habit::{Habit, HabitDay};
 pub use import::{
     ImportSummary, ImportedCheckOff, ImportedDay, ImportedReminder, ImportedTracking, LeftOut,

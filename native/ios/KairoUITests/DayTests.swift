@@ -213,8 +213,7 @@ final class DayTests: XCTestCase {
         let alert = app.alerts["Export read in"]
         expect(alert, within: 20, "the export was not read in")
         let said = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
-        XCTAssertTrue(said.contains("Added 3 days, 2 habit check-offs and 3 reminders."), said)
-        XCTAssertTrue(said.contains("1 goal stayed in the file."), said)
+        XCTAssertTrue(said.contains("Added 3 days, 2 habit check-offs, 3 reminders and 1 goal."), said)
         alert.buttons["OK"].tap()
         app.buttons["Done"].firstMatch.tap()
 

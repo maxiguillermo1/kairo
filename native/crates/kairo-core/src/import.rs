@@ -13,6 +13,7 @@
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
 
+use crate::goal_file::{GoalsMerged, ImportedGoal, merge_goal, read_goals};
 use crate::store::{normalize_reminder_title, observe, read_entry};
 use crate::{CoreError, Day, Habit, LATEST_TIME_MS, MINUTES_IN_A_DAY, Mood, Store, normalize_note};
 
@@ -74,14 +75,12 @@ pub struct ImportedReminder {
 /// that knows these can read the same file again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LeftOut {
-    /// Goals: this build has none yet.
-    pub goals: u32,
-    /// Days, check-offs and reminders the file holds in a form neither app accepts.
+    /// Days, check-offs, reminders, goals and goals' days the file holds in a form neither app accepts.
     pub unreadable: u32,
 }
 
 /// The file's contents, checked and typed. Nothing in here can break a rule the store relies on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ReactNativeExport {
     /// The time the file speaks for: the later of when it was made and the newest change its phone
     /// had stamped. That phone's change times run ahead of its clock after the clock is set back, so
@@ -92,6 +91,7 @@ pub struct ReactNativeExport {
     pub check_offs: Vec<ImportedCheckOff>,
     pub tracking: Vec<ImportedTracking>,
     pub reminders: Vec<ImportedReminder>,
+    pub goals: Vec<ImportedGoal>,
     pub left_out: LeftOut,
 }
 
@@ -104,6 +104,8 @@ pub struct ImportSummary {
     pub habit_choices_changed: u32,
     pub reminders_added: u32,
     pub reminders_changed: u32,
+    pub goals_added: u32,
+    pub goals_changed: u32,
     pub left_out: LeftOut,
 }
 
@@ -112,7 +114,7 @@ fn bad(why: &str) -> CoreError {
 }
 
 /// A time in whole milliseconds after 1970 and before 2200, or none.
-fn time(value: Option<&Value>) -> Option<i64> {
+pub(crate) fn time(value: Option<&Value>) -> Option<i64> {
     let number = value?.as_f64()?;
     if number.fract() != 0.0 || number <= 0.0 || number >= LATEST_TIME_MS as f64 {
         return None;
@@ -205,12 +207,7 @@ impl ReactNativeExport {
             as_of_ms,
         )?;
         let reminders = read_reminders(kv, as_of_ms, &mut left_out);
-        // Goals are counted so the person is told. A goals record that cannot be read counts as none.
-        left_out.goals = stored(kv, GOALS_KEY)
-            .ok()
-            .flatten()
-            .and_then(|goals| goals.get("goalsById").and_then(Value::as_object).map(Map::len))
-            .map_or(0, |count| u32::try_from(count).unwrap_or(u32::MAX));
+        let goals = read_goals(stored(kv, GOALS_KEY)?, as_of_ms, &mut left_out.unreadable);
 
         Ok(ReactNativeExport {
             as_of_ms,
@@ -218,6 +215,7 @@ impl ReactNativeExport {
             check_offs,
             tracking,
             reminders,
+            goals,
             left_out,
         })
     }
@@ -443,6 +441,13 @@ impl Store {
                 .max(reminder.order_at_ms);
             merge_reminder(&tx, reminder, &mut summary)?;
         }
+        let mut merged = GoalsMerged::default();
+        for goal in &export.goals {
+            newest = newest.max(goal.newest_ms());
+            merge_goal(&tx, goal, &mut merged)?;
+        }
+        summary.goals_added = merged.added;
+        summary.goals_changed = merged.changed;
 
         observe(&tx, newest)?;
         tx.commit()?;

@@ -25,7 +25,7 @@ The native iPhone app sends nothing anywhere. It has no account and no sync yet,
 - **Widgets.** The app writes this month's colors and today's grade to a file the Kairo widgets read, inside a folder only Kairo and its widgets can open.
 - **Sealed while locked.** Kairo's files use iOS Data Protection: they can't be read while your iPhone is locked, except the small widget file, so the Lock Screen widget can draw.
 - **Lock with Face ID.** If you turn it on in Settings, Kairo asks for Face ID, Touch ID or your passcode each time you come back to it, and the app switcher shows none of your days. iOS does the check; Kairo never sees your face or passcode.
-- **Export My Data.** Settings → Export My Data saves a file of your days, habits and reminders wherever you choose. Kairo keeps no copy and sends it nowhere. Photos are not in it.
+- **Export My Data.** Settings → Export My Data saves a file of your days, habits, reminders and goals wherever you choose. Kairo keeps no copy and sends it nowhere. Photos are not in it.
 - **Delete.** Settings → Clear All Data removes every day, reminder, habit check-off and photo from Kairo on this iPhone. Deleting the app removes everything.
 
 ## Data we process

@@ -2,7 +2,8 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{Entry, HabitDay};
+use crate::{Entry, GoalCategory, GoalKind, GoalLength, GoalStatus, HabitDay};
+use std::num::NonZeroU32;
 
 const EXPORTED: i64 = 1_800_000_000_000;
 
@@ -37,6 +38,8 @@ fn dump(store: &Store) -> Vec<String> {
         ("habit_checks", "date, habit_id"),
         ("habit_tracking", "habit_id"),
         ("reminders", "id"),
+        ("goals", "id"),
+        ("goal_progress", "goal_id, date"),
         ("kairo_meta", "key"),
     ] {
         let mut statement = store
@@ -339,13 +342,7 @@ fn reminders_are_read_from_each_days_list() {
             },
         ]
     );
-    assert_eq!(
-        export.left_out,
-        LeftOut {
-            goals: 0,
-            unreadable: 6
-        }
-    );
+    assert_eq!(export.left_out, LeftOut { unreadable: 6 });
     // The React Native app rounds a time of day to the minute and drops one outside the day.
     let minutes = |value: Value| {
         let item =
@@ -370,14 +367,142 @@ fn reminders_are_read_from_each_days_list() {
     );
 }
 
+fn goal_file(goal: Value) -> ReactNativeExport {
+    let id = goal["id"].as_str().unwrap_or("g").to_owned();
+    parsed(&[(GOALS_KEY, json!({ "version": 2, "goalsById": { id: goal } }))])
+}
+
 #[test]
-fn goals_are_counted_and_left_in_the_file() {
-    let export = parsed(&[(
-        GOALS_KEY,
-        json!({ "version": 2, "goalsById": { "g1": {}, "g2": {} } }),
-    )]);
-    assert_eq!(export.left_out.goals, 2);
-    assert_eq!(parsed(&[(GOALS_KEY, json!("unreadable"))]).left_out.goals, 0);
+fn a_goal_is_read_as_the_react_native_app_loads_it() {
+    let read = goal_file(json!({
+        "id": "g1", "type": "average", "title": "  Sleep\nwell  ", "category": "wellness",
+        "progress": { "targetValue": 8, "unit": "hours", "frequency": "daily", "currentValue": 999 },
+        "notes": "n", "durationDays": 14.9, "status": "archived", "archivedAt": 900, "completedAt": 800,
+        "createdAt": 100, "updatedAt": 1_000, "fieldsAt": 950, "statusAt": 900, "lengthAt": 5_000,
+        "history": [
+            { "date": "2026-03-01", "value": 7, "createdAt": 200 },
+            { "date": "2026-03-01", "value": 6, "createdAt": 300, "note": "later" },
+            { "date": "2026-03-02", "value": -2, "createdAt": 400 },
+            { "date": "not a day", "value": 1 },
+            { "date": "2026-03-03", "value": "7" },
+        ],
+    }));
+    assert_eq!(read.left_out.unreadable, 2);
+    let goal = &read.goals[0].goal;
+    assert_eq!(goal.details.kind, GoalKind::Average);
+    assert_eq!(goal.details.title, "Sleep well");
+    assert_eq!(goal.details.category, GoalCategory::Wellness);
+    assert_eq!(
+        (goal.details.target_value, goal.details.unit.as_str()),
+        (8.0, "hours")
+    );
+    assert_eq!(goal.length, Some(GoalLength::Days(NonZeroU32::new(14).unwrap())));
+    assert_eq!(
+        goal.status,
+        GoalStatus::Paused {
+            at_ms: 900,
+            completed_at_ms: Some(800)
+        }
+    );
+    // A part time after the fields' time is the fields' time; a missing one is too.
+    assert_eq!(
+        (
+            goal.fields_at_ms,
+            goal.status_at_ms,
+            goal.length_at_ms,
+            goal.details_at_ms
+        ),
+        (950, 900, 950, 950)
+    );
+    let logs: Vec<(String, f64, &str)> = read.goals[0]
+        .logs
+        .iter()
+        .map(|l| (l.day.key(), l.value, l.note.as_str()))
+        .collect();
+    assert_eq!(
+        logs,
+        vec![
+            ("2026-03-01".into(), 6.0, "later"),
+            ("2026-03-02".into(), 0.0, "")
+        ]
+    );
+
+    // `durationDays` null never ends, missing has no length; a goal with no title or id is not read.
+    assert_eq!(
+        goal_file(json!({ "id": "g", "title": "t", "durationDays": null })).goals[0]
+            .goal
+            .length,
+        Some(GoalLength::NeverEnding)
+    );
+    assert_eq!(
+        goal_file(json!({ "id": "g", "title": "t" })).goals[0].goal.length,
+        None
+    );
+    assert_eq!(
+        goal_file(json!({ "id": "g", "title": "   " }))
+            .left_out
+            .unreadable,
+        1
+    );
+    assert_eq!(goal_file(json!({ "title": "t" })).left_out.unreadable, 1);
+    assert_eq!(
+        parsed(&[(GOALS_KEY, json!({ "version": 2 }))])
+            .left_out
+            .unreadable,
+        1
+    );
+    assert!(
+        ReactNativeExport::parse(&file(EXPORTED, &[]))
+            .unwrap()
+            .goals
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_goal_merges_part_by_part_and_day_by_day() {
+    let mut store = Store::open_in_memory().unwrap();
+    let base = json!({
+        "id": "g1", "type": "habit", "title": "Run", "createdAt": 100, "updatedAt": 100, "durationDays": 30,
+        "history": [{ "date": "2026-03-01", "value": 1, "createdAt": 100 }],
+    });
+    let summary = store.import(&goal_file(base.clone())).unwrap();
+    assert_eq!((summary.goals_added, summary.goals_changed), (1, 0));
+
+    // This phone pauses it later; the file renames it later still and logs a new day.
+    store.pause_goal("g1", 2_000).unwrap();
+    let mut newer = base.clone();
+    newer["title"] = json!("Run far");
+    newer["updatedAt"] = json!(3_000);
+    newer["fieldsAt"] = json!(3_000);
+    newer["detailsAt"] = json!(3_000);
+    newer["statusAt"] = json!(100);
+    newer["history"] = json!([
+        { "date": "2026-03-01", "value": 1, "createdAt": 100 },
+        { "date": "2026-03-02", "value": 1, "createdAt": 2_500 },
+    ]);
+    let summary = store.import(&goal_file(newer.clone())).unwrap();
+    assert_eq!((summary.goals_added, summary.goals_changed), (0, 1));
+    let goal = store.goal("g1").unwrap().unwrap();
+    assert_eq!(goal.details.title, "Run far");
+    assert!(
+        matches!(goal.status, GoalStatus::Paused { .. }),
+        "the later pause made here stands"
+    );
+    assert_eq!(store.goal_logs("g1").unwrap().len(), 2);
+
+    // Read again, nothing changes.
+    let summary = store.import(&goal_file(newer)).unwrap();
+    assert_eq!((summary.goals_added, summary.goals_changed), (0, 0));
+
+    // A goal deleted here stays deleted, whatever the file says.
+    store.delete_goal("g1", 4_000).unwrap();
+    let mut latest = base;
+    latest["updatedAt"] = json!(9_000);
+    latest["fieldsAt"] = json!(9_000);
+    let summary = store.import(&goal_file(latest)).unwrap();
+    assert_eq!((summary.goals_added, summary.goals_changed), (0, 0));
+    assert_eq!(store.goal("g1").unwrap(), None);
 }
 
 fn everything() -> String {
@@ -414,7 +539,13 @@ fn everything() -> String {
                     { "id": "task-b", "title": "Water the plants", "done": false, "createdAt": 6_500, "reminderMinutes": 480 },
                 ]),
             ),
-            (GOALS_KEY, json!({ "version": 2, "goalsById": { "g1": {} } })),
+            (
+                GOALS_KEY,
+                json!({ "version": 2, "goalsById": { "g1": {
+                    "id": "g1", "type": "habit", "title": "Run", "createdAt": 8_000, "updatedAt": 8_000,
+                    "durationDays": 30, "history": [{ "date": "2026-03-01", "value": 1, "createdAt": 8_000 }],
+                } } }),
+            ),
         ],
     )
 }
@@ -433,10 +564,9 @@ fn a_file_read_into_an_empty_phone_brings_every_day_habit_and_reminder() {
             habit_choices_changed: 1,
             reminders_added: 2,
             reminders_changed: 0,
-            left_out: LeftOut {
-                goals: 1,
-                unreadable: 0
-            },
+            goals_added: 1,
+            goals_changed: 0,
+            left_out: LeftOut { unreadable: 0 },
         }
     );
 
@@ -966,6 +1096,43 @@ struct Phone {
     /// A habit, whether it shows, and when it was switched if the file says.
     switches: Vec<(usize, bool, Option<i64>)>,
     reminders: Vec<ReminderCopy>,
+    goals: Vec<GoalCopy>,
+}
+
+/// Two goal ids, few titles, statuses, lengths and times, so two files often hold the same goal
+/// with parts changed at the same moment.
+#[derive(Debug, Clone)]
+struct GoalCopy {
+    which: usize,
+    title: usize,
+    status: usize,
+    length: usize,
+    created: i64,
+    /// Status, length and details times, each 0 for "not in the file".
+    parts: (i64, i64, i64),
+    fields: i64,
+    logs: Vec<(usize, u8, i64)>,
+}
+
+fn goal_copy() -> impl Strategy<Value = GoalCopy> {
+    (
+        (0..2_usize, 0..3_usize, 0..3_usize, 0..3_usize, 1_i64..3),
+        (0_i64..5, 0_i64..5, 0_i64..5),
+        1_i64..6,
+        proptest::collection::vec((0..3_usize, 0..3_u8, 1_i64..6), 0..4),
+    )
+        .prop_map(
+            |((which, title, status, length, created), parts, fields, logs)| GoalCopy {
+                which,
+                title,
+                status,
+                length,
+                created,
+                parts,
+                fields,
+                logs,
+            },
+        )
 }
 
 fn phone() -> impl Strategy<Value = Phone> {
@@ -988,13 +1155,15 @@ fn phone() -> impl Strategy<Value = Phone> {
             ),
             0..4,
         ),
+        proptest::collection::vec(goal_copy(), 0..3),
     )
-        .prop_map(|(as_of_ms, days, check_offs, switches, reminders)| Phone {
+        .prop_map(|(as_of_ms, days, check_offs, switches, reminders, goals)| Phone {
             as_of_ms,
             days,
             check_offs,
             switches,
             reminders,
+            goals,
         })
 }
 
@@ -1068,6 +1237,46 @@ fn written(phone: &Phone) -> ReactNativeExport {
         (TRACKED_TIMES_KEY, Value::Object(times)),
     ];
     parts.extend(keys.iter().map(|(key, value)| (key.as_str(), value.clone())));
+    let mut goals = Map::new();
+    for copy in &phone.goals {
+        let id = ["goal-a", "goal-b"][copy.which];
+        if goals.contains_key(id) {
+            continue;
+        }
+        let fields = copy.created + copy.fields;
+        let (title, status) = (
+            ["Run", "Read", "Rest"][copy.title],
+            ["active", "completed", "archived"][copy.status],
+        );
+        let history: Vec<Value> = copy
+            .logs
+            .iter()
+            .map(|(on, value, at)| json!({ "date": DAYS[*on], "value": value, "createdAt": at }))
+            .collect();
+        let mut goal = json!({
+            "id": id, "type": "habit", "title": title,
+            "status": status,
+            "createdAt": copy.created, "updatedAt": fields + 1, "fieldsAt": fields,
+            "history": history,
+        });
+        match copy.length {
+            0 => {}
+            1 => goal["durationDays"] = Value::Null,
+            _ => goal["durationDays"] = json!(30),
+        }
+        for (name, at) in [
+            ("statusAt", copy.parts.0),
+            ("lengthAt", copy.parts.1),
+            ("detailsAt", copy.parts.2),
+        ] {
+            if at > 0 {
+                goal[name] = json!(at);
+            }
+        }
+        goals.insert(id.to_owned(), goal);
+    }
+    let goals = json!({ "version": 2, "goalsById": goals });
+    parts.push((GOALS_KEY, goals));
     let export = ReactNativeExport::parse(&file(phone.as_of_ms, &parts)).unwrap();
     assert_eq!(
         export.left_out.unreadable, 0,
@@ -1150,6 +1359,8 @@ fn carried(store: &Store) -> Vec<String> {
         "SELECT * FROM habit_tracking ORDER BY habit_id",
         "SELECT id, date, title, done, remind_minutes, sort_index, created_at_ms, done_at_ms, remind_at_ms, order_at_ms
          FROM reminders WHERE deleted_at_ms IS NULL ORDER BY id",
+        "SELECT * FROM goals WHERE deleted_at_ms IS NULL ORDER BY id",
+        "SELECT * FROM goal_progress ORDER BY goal_id, date",
     ] {
         let mut statement = store.conn.prepare(query).unwrap();
         let columns = statement.column_count();

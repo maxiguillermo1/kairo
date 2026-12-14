@@ -63,8 +63,8 @@ pub(crate) const SCHEMA_7: &str = "CREATE TABLE goals (
 /// `goalsStorage.js`), so 200 is the most a note or a log's note ever holds there.
 pub const GOAL_TITLE_MAX_CHARS: usize = 160;
 pub const GOAL_LOG_NOTE_MAX_CHARS: usize = 200;
-const GOAL_UNIT_MAX_CHARS: usize = 24;
-const GOAL_NOTES_MAX_CHARS: usize = 200;
+pub(crate) const GOAL_UNIT_MAX_CHARS: usize = 24;
+pub(crate) const GOAL_NOTES_MAX_CHARS: usize = 200;
 const DEFAULT_ACCENT: &str = "#FF9500";
 
 /// An enum stored as the React Native app's id for each value.
@@ -77,7 +77,7 @@ macro_rules! stored_as {
                 match self { $($name::$variant => $id),+ }
             }
 
-            fn parse(id: &str) -> Option<$name> {
+            pub(crate) fn parse(id: &str) -> Option<$name> {
                 $name::ALL.iter().copied().find(|value| value.id() == id)
             }
         }
@@ -590,7 +590,7 @@ fn write_goal(tx: &Transaction<'_>, goal: &Goal) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn status_columns(status: GoalStatus) -> (&'static str, Option<i64>, Option<i64>) {
+pub(crate) fn status_columns(status: GoalStatus) -> (&'static str, Option<i64>, Option<i64>) {
     match status {
         GoalStatus::Active => ("active", None, None),
         GoalStatus::Completed { at_ms } => ("completed", Some(at_ms), None),
@@ -601,7 +601,7 @@ fn status_columns(status: GoalStatus) -> (&'static str, Option<i64>, Option<i64>
     }
 }
 
-fn length_column(length: Option<GoalLength>) -> Option<u32> {
+pub(crate) fn length_column(length: Option<GoalLength>) -> Option<u32> {
     length.map(|length| match length {
         GoalLength::Days(days) => days.get(),
         GoalLength::NeverEnding => 0,
@@ -708,7 +708,7 @@ fn goal_from(raw: RawGoal) -> Result<Goal, CoreError> {
     })
 }
 
-fn read_goal(conn: &rusqlite::Connection, id: &str) -> Result<Option<Goal>, CoreError> {
+pub(crate) fn read_goal(conn: &rusqlite::Connection, id: &str) -> Result<Option<Goal>, CoreError> {
     let raw = conn
         .query_row(
             &format!("SELECT {GOAL_COLUMNS} FROM goals WHERE id = ?1 AND deleted_at_ms IS NULL"),
@@ -719,7 +719,7 @@ fn read_goal(conn: &rusqlite::Connection, id: &str) -> Result<Option<Goal>, Core
     raw.map(goal_from).transpose()
 }
 
-fn read_logs(conn: &rusqlite::Connection, id: &str) -> Result<Vec<GoalLog>, CoreError> {
+pub(crate) fn read_logs(conn: &rusqlite::Connection, id: &str) -> Result<Vec<GoalLog>, CoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT date, value, note, created_at_ms FROM goal_progress WHERE goal_id = ?1 ORDER BY date",
     )?;

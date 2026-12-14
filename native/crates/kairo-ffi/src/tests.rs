@@ -378,7 +378,8 @@ fn the_old_apps_export_file_is_read_in_from_where_the_person_picked_it() {
             habit_choices_changed: 1,
             reminders_added: 3,
             reminders_changed: 0,
-            goals_left_out: 1,
+            goals_added: 1,
+            goals_changed: 0,
             unreadable: 0,
         }
     );

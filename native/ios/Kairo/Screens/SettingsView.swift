@@ -50,7 +50,7 @@ struct SettingsView: View {
                     }
                     .disabled(making || reading)
                 } footer: {
-                    Text("A file of your days, habits and reminders, to keep wherever you choose. Any Kairo can read it back in. Photos stay on this iPhone, and goals are not in the file yet.")
+                    Text("A file of your days, habits, reminders and goals, to keep wherever you choose. Any Kairo can read it back in. Photos stay on this iPhone.")
                 }
 
                 Section {
