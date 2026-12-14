@@ -141,6 +141,14 @@ Under the year's average, one quiet line names the habit whose days were graded 
 
 On the same day: an empty reminders, goals or photo section on Today shows only its add row, with no heading, and the average stacks onto two lines only when large text would wrap it.
 
+## Privacy and ownership for 1.0 (2026-12-13)
+
+Maxi chose a local-only 1.0, with accounts and sync in 1.1 (`ACCOUNTS.md`).
+
+- **Export My Data** writes the React Native app's own export format (`kairo-core/src/export.rs`), so either app reads the other's file and the import's guards check it on the way back. A property reads 400 random phones' exports into empty stores and gets the same days, check-offs, switches and reminders, every time included; reading it back into the source changes nothing a person sees. Six planted breaks each fail a test (measured). A UI test exports and reads the file back in through Settings. Photos stay out (decision 24); goals are not in the file yet.
+- **Data Protection**: the app's files are `NSFileProtectionCompleteUnlessOpen`, sealed while the phone is locked except files Kairo holds open. The widget file is written readable after first unlock so the Lock Screen widget draws.
+- **Lock with Face ID**: Settings switch, asked for to turn on and to turn off; Kairo seals when it goes to the background, the app switcher shows a plain cover, and one ask is made per return. A UI test turns it on, leaves and returns, checks nothing under the cover can be reached, and that a refused unlock stays sealed.
+
 ## What carries over
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.
