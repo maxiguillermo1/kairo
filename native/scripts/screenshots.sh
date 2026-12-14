@@ -71,6 +71,29 @@ if [ -n "$PHONE" ]; then
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year
   finish "$PHONE"
 fi
+# The App Store's required set: a 6.9-inch iPhone, full size, with Apple's clean status bar. They
+# go into the reports artifact (build/reports/appstore), not the log.
+MAX=$(device "iPhone 17 Pro Max" || true)
+if [ -n "$MAX" ]; then
+  start "$MAX"
+  mkdir -p "$OUT/../appstore"
+  xcrun simctl status_bar "$MAX" override --time 9:41 --batteryState charged --batteryLevel 100 \
+    --cellularMode active --cellularBars 4 --wifiBars 3 || echo "note: the status bar was not set"
+  for look in light dark; do
+    xcrun simctl ui "$MAX" appearance "$look"
+    for tab in today year journal; do
+      xcrun simctl terminate "$MAX" "$BUNDLE" 2>/dev/null || true
+      xcrun simctl launch "$MAX" "$BUNDLE" -KairoDemo YES -KairoTab "$tab" > /dev/null
+      sleep 7
+      xcrun simctl io "$MAX" screenshot "$OUT/../appstore/$look-$tab.png" > /dev/null
+    done
+  done
+  sips -g pixelWidth -g pixelHeight "$OUT/../appstore/light-today.png" | tail -2
+  xcrun simctl status_bar "$MAX" clear || true
+  finish "$MAX"
+else
+  echo "No iPhone 17 Pro Max Simulator here: the App Store set was not made."
+fi
 # An iPad is wide enough for the two-pane layout the iPhone Duo gets when opened.
 PAD=$(device "iPad" || true)
 if [ -n "$PAD" ]; then
