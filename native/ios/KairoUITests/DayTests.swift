@@ -223,6 +223,27 @@ final class DayTests: XCTestCase {
         expect(row, within: 10, "a day from the export is not in the journal")
     }
 
+    /// Export My Data makes a file that reads straight back in as everything already here.
+    func testAnExportReadsBackInAsNothingNew() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "uitest-\(UUID().uuidString).db"]
+        app.launchEnvironment["KAIRO_EXPORT_READ_BACK"] = "1"
+        app.launch()
+        let good = app.buttons["Mood B, Good"]
+        expect(good, within: 30)
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        app.buttons["Settings"].tap()
+        let export = app.buttons["Export My Data"]
+        expect(export, within: 10)
+        export.tap()
+        let alert = app.alerts["Export read in"]
+        expect(alert, within: 20, "the export did not read back in")
+        let said = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(said.contains("Everything in this file was already here."), said)
+    }
+
     func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
         let good = app.buttons["Mood B, Good"]

@@ -241,6 +241,11 @@ final class Timeline {
         }
     }
 
+    /// The text of Export My Data, or nothing when the core could not make it.
+    func exportData() async -> String? {
+        await ask({ try $0.exportData() })
+    }
+
     /// True when the core kept the reminder, so the field that held its words can be emptied.
     func addReminder(_ title: String, on day: String) async -> Bool {
         guard let list = await ask({ try $0.addReminder(day: day, title: title) }) else { return false }

@@ -721,6 +721,12 @@ impl Kairo {
         Ok(self.store()?.delete_reminder(&id, wall_ms())?)
     }
 
+    /// Export My Data: every day, check-off, habit switch and reminder, in the React Native Kairo's
+    /// export format, so either app reads the other's file. Photos stay on this phone (decision 24).
+    pub fn export_data(&self) -> Result<String, KairoError> {
+        Ok(self.store()?.export(wall_ms())?)
+    }
+
     /// Reads in the file the React Native Kairo wrote with Export My Data, merging it into what the
     /// phone holds: the newer part of each day and reminder wins. All of it comes in or none.
     pub fn import_export(&self, path: String) -> Result<ImportReport, KairoError> {

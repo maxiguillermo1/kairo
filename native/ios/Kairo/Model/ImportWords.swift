@@ -14,7 +14,7 @@ enum ImportWords {
         if changed > 0 { lines.append("Updated \(count(changed, "thing", "things")) the file had a newer copy of.") }
         if lines.isEmpty { lines.append("Everything in this file was already here.") }
         if report.goalsLeftOut > 0 {
-            lines.append("\(count(report.goalsLeftOut, "goal", "goals")) stayed in the file. This build has no goals yet.")
+            lines.append("\(count(report.goalsLeftOut, "goal", "goals")) stayed in the file. Goals are not read in yet.")
         }
         if report.unreadable > 0 {
             lines.append("\(count(report.unreadable, "item", "items")) in the file could not be read and stayed there.")

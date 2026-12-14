@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What Kairo holds and the two things to do with all of it: bring in the old app's days, and Clear All Data.
+/// What Kairo holds and what to do with all of it: export it, bring in an export, or clear it.
 struct SettingsView: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var picking = false
     @State private var reading = false
     @State private var outcome: Outcome?
+    @State private var exportFile: ExportFile?
+    @State private var making = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     private struct Outcome: Identifiable {
@@ -32,6 +34,21 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 } header: {
                     Text("Your data")
+                }
+
+                Section {
+                    Button {
+                        makeExport()
+                    } label: {
+                        HStack {
+                            Text("Export My Data")
+                            Spacer()
+                            if making { ProgressView() }
+                        }
+                    }
+                    .disabled(making || reading)
+                } footer: {
+                    Text("A file of your days, habits and reminders, to keep wherever you choose. Any Kairo can read it back in. Photos stay on this iPhone, and goals are not in the file yet.")
                 }
 
                 Section {
@@ -98,6 +115,16 @@ struct SettingsView: View {
                     outcome = Outcome(read: false, words: error.localizedDescription)
                 }
             }
+            .fileExporter(
+                isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } }),
+                document: exportFile,
+                contentType: .json,
+                defaultFilename: "Kairo \(DayKey.key(for: Date()))"
+            ) { saved in
+                if case .failure(let error) = saved {
+                    outcome = Outcome(read: false, words: error.localizedDescription)
+                }
+            }
             .alert(item: $outcome) { outcome in
                 Alert(
                     title: Text(outcome.read ? "Export read in" : "That file was not read in"),
@@ -125,6 +152,28 @@ struct SettingsView: View {
         picking = true
     }
 
+    private func makeExport() {
+        making = true
+        Task {
+            defer { making = false }
+            guard let text = await timeline.exportData() else { return }
+            #if DEBUG
+            // A UI test cannot drive the system's save sheet, so it reads the file straight back in.
+            if ProcessInfo.processInfo.environment["KAIRO_EXPORT_READ_BACK"] != nil {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("export-read-back.json")
+                do {
+                    try Data(text.utf8).write(to: url)
+                    read(url)
+                } catch {
+                    outcome = Outcome(read: false, words: error.localizedDescription)
+                }
+                return
+            }
+            #endif
+            exportFile = ExportFile(text: text)
+        }
+    }
+
     private func read(_ url: URL) {
         reading = true
         Task {
@@ -132,5 +181,24 @@ struct SettingsView: View {
             reading = false
             outcome = Outcome(read: result.read, words: result.words)
         }
+    }
+}
+
+/// Export My Data's text, handed to the system's save sheet. Nothing is written until the person
+/// picks where it goes.
+struct ExportFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let text: String
+
+    init(text: String) {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }

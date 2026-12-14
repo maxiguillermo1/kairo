@@ -44,7 +44,9 @@ struct WidgetSnapshot: Codable, Equatable {
     @discardableResult
     func write() -> Bool {
         guard let file = WidgetSnapshot.file, let data = try? JSONEncoder().encode(self) else { return false }
-        return (try? data.write(to: file, options: .atomic)) != nil
+        // Readable after the first unlock since restart, so a Lock Screen widget can draw it;
+        // every other Kairo file stays sealed while the phone is locked.
+        return (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
 
     /// Today's key on the phone's own clock, Gregorian, as the app names days.

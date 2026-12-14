@@ -7,6 +7,7 @@
 mod clock;
 mod day;
 mod error;
+mod export;
 mod goal;
 mod habit;
 mod import;

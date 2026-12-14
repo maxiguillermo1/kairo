@@ -16,15 +16,15 @@ use serde_json::{Map, Value};
 use crate::store::{normalize_reminder_title, observe, read_entry};
 use crate::{CoreError, Day, Habit, LATEST_TIME_MS, MINUTES_IN_A_DAY, Mood, Store, normalize_note};
 
-const KIND: &str = "kairo.localExport.v1";
-const FORMAT_REVISION: i64 = 1;
-const ENTRIES_KEY: &str = "kairo.entries";
-const HABITS_KEY: &str = "kairo.habitSelections";
-const TRACKED_KEY: &str = "kairo.trackedHabits";
-const TRACKED_TIMES_KEY: &str = "kairo.trackedHabits.syncTimes";
-const GOALS_KEY: &str = "kairo.goals";
-const CHANGE_CLOCK_KEY: &str = "kairo.sync.changeClock.v1";
-const DAY_REMINDERS_PREFIX: &str = "kairo.tasks.day.";
+pub(crate) const KIND: &str = "kairo.localExport.v1";
+pub(crate) const FORMAT_REVISION: i64 = 1;
+pub(crate) const ENTRIES_KEY: &str = "kairo.entries";
+pub(crate) const HABITS_KEY: &str = "kairo.habitSelections";
+pub(crate) const TRACKED_KEY: &str = "kairo.trackedHabits";
+pub(crate) const TRACKED_TIMES_KEY: &str = "kairo.trackedHabits.syncTimes";
+pub(crate) const GOALS_KEY: &str = "kairo.goals";
+pub(crate) const CHANGE_CLOCK_KEY: &str = "kairo.sync.changeClock.v1";
+pub(crate) const DAY_REMINDERS_PREFIX: &str = "kairo.tasks.day.";
 /// Longer than any id either app makes. A longer one is not an id.
 const REMINDER_ID_MAX_CHARS: usize = 128;
 

@@ -1139,3 +1139,134 @@ proptest! {
         prop_assert!(at > newest && made.note_at_ms > at);
     }
 }
+
+/// What the export file carries of a store: every day, check-off, switch and reminder, with the
+/// times they last changed. A reminder's title time and deleted rows are not in the file.
+fn carried(store: &Store) -> Vec<String> {
+    let mut out = Vec::new();
+    for query in [
+        "SELECT * FROM mood_entries ORDER BY date",
+        "SELECT date, habit_id FROM habit_checks WHERE checked = 1 ORDER BY date, habit_id",
+        "SELECT * FROM habit_tracking ORDER BY habit_id",
+        "SELECT id, date, title, done, remind_minutes, sort_index, created_at_ms, done_at_ms, remind_at_ms, order_at_ms
+         FROM reminders WHERE deleted_at_ms IS NULL ORDER BY id",
+    ] {
+        let mut statement = store.conn.prepare(query).unwrap();
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let cells: Vec<String> = (0..columns).map(|i| format!("{:?}", row.get_ref(i).unwrap())).collect();
+            out.push(cells.join(", "));
+        }
+    }
+    out
+}
+
+#[test]
+fn an_export_of_an_empty_store_reads_back_as_nothing() {
+    let empty = Store::open_in_memory().unwrap();
+    let file = ReactNativeExport::parse(&empty.export(EXPORTED).unwrap()).unwrap();
+    assert_eq!(
+        (
+            file.days.len(),
+            file.check_offs.len(),
+            file.tracking.len(),
+            file.reminders.len()
+        ),
+        (0, 0, 0, 0)
+    );
+    assert_eq!(file.left_out, LeftOut::default());
+}
+
+#[test]
+fn an_export_keeps_what_was_made_here_and_leaves_out_what_was_deleted() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (first, second) = (day("2026-03-01"), day("2026-03-02"));
+    store.set_mood(first, Mood::A, 100).unwrap();
+    store
+        .set_note(first, "a note with \"quotes\" and 🌿", 101)
+        .unwrap();
+    store.set_habit_checked(first, Habit::Workout, true, 102).unwrap();
+    store
+        .set_habit_checked(first, Habit::Meditate, true, 103)
+        .unwrap();
+    store
+        .set_habit_checked(first, Habit::Meditate, false, 104)
+        .unwrap();
+    store.set_habit_tracked(Habit::ReadBook, false, 105).unwrap();
+    let kept = store.add_reminder(second, "Call the bank", "phone", 106).unwrap();
+    let gone = store.add_reminder(second, "Gone", "phone", 107).unwrap();
+    store.delete_reminder(&gone.id, 108).unwrap();
+    store.set_mood(second, Mood::C, 109).unwrap();
+    store.delete_day(second, 110).unwrap();
+
+    // A reminder moved on the old app keeps its place and the time it was moved.
+    let moved = json!([{ "id": "moved", "title": "Moved", "done": false, "createdAt": 50, "sortIndex": 7, "orderAt": 60 }]);
+    store
+        .import(&parsed(&[("kairo.tasks.day.2026-03-03", moved)]))
+        .unwrap();
+
+    let text = store.export(EXPORTED).unwrap();
+    let mut fresh = Store::open_in_memory().unwrap();
+    fresh.import(&ReactNativeExport::parse(&text).unwrap()).unwrap();
+    assert_eq!(carried(&fresh), carried(&store));
+    let file = ReactNativeExport::parse(&text).unwrap();
+    assert_eq!(file.left_out, LeftOut::default());
+    assert_eq!(
+        file.days
+            .iter()
+            .map(|d| (d.day, d.mood, d.note.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(first, Mood::A, "a note with \"quotes\" and 🌿")]
+    );
+    assert_eq!(
+        file.check_offs,
+        vec![ImportedCheckOff {
+            day: first,
+            habit: Habit::Workout
+        }]
+    );
+    assert!(
+        file.tracking
+            .iter()
+            .any(|t| t.habit == Habit::ReadBook && !t.tracked)
+    );
+    assert_eq!(
+        file.reminders.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        vec![kept.id.as_str(), "moved"]
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(400))]
+
+    /// Exporting what a phone holds and reading the file into an empty phone gives the same days,
+    /// check-offs, switches and reminders, every time included; reading it back into the phone it
+    /// came from changes no day, check-off, switch or reminder.
+    #[test]
+    fn an_export_read_back_gives_the_same_data(one in phone(), two in phone()) {
+        let mut source = Store::open_in_memory().unwrap();
+        source.import(&written(&one)).unwrap();
+        source.import(&written(&two)).unwrap();
+        // A change made here, on top of what came in.
+        source.set_mood(day("2026-03-09"), Mood::B, 1).unwrap();
+        let file = ReactNativeExport::parse(&source.export(EXPORTED).unwrap()).unwrap();
+        prop_assert_eq!(file.left_out, LeftOut::default());
+
+        let mut fresh = Store::open_in_memory().unwrap();
+        fresh.import(&file).unwrap();
+        prop_assert_eq!(carried(&fresh), carried(&source));
+        prop_assert!(fresh.change_clock().unwrap().last_ms() >= source.change_clock().unwrap().last_ms());
+
+        // The file holds no time for a check-off, so one that is read again takes the file's time,
+        // as it must for two files to merge in either order. Nothing a person sees changes.
+        let rows = |store: &Store| {
+            let mut rows = carried(store);
+            rows.extend(dump(store).into_iter().filter(|row| row.starts_with("removed_days")));
+            rows
+        };
+        let before = rows(&source);
+        source.import(&file).unwrap();
+        prop_assert_eq!(rows(&source), before);
+    }
+}
