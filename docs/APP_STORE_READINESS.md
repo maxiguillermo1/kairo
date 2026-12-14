@@ -198,3 +198,29 @@ Use this as the review packet unless product scope changes:
 | Web roadmap (chunked) | `docs/WEB_DEPLOYMENT_CHUNKS.md` |
 | Performance | `docs/PERFORMANCE.md` |
 
+
+## Native Kairo 1.0 (local only)
+
+Maxi chose on 2026-12-13 that the native app's 1.0 keeps everything on the iPhone, with accounts and sync in 1.1 (`engineering/ACCOUNTS.md`). The answers below are for that build. They replace the React Native answers above for the native app only.
+
+### App Privacy ("nutrition label")
+
+**Data Not Collected.** Apple counts data as collected when it leaves the device; native 1.0 makes no network calls (no networking code in `native/`; the privacy manifest declares no collected types and no tracking, and `build.sh` checks the built app against it).
+
+### Review notes to paste in App Store Connect
+
+- Kairo keeps every day, note, habit, reminder and photo on the iPhone. There is no account, so there is no sign-in to review.
+- HealthKit: the optional Steps habit reads today's step count to color the habit when the person's goal is reached. Nothing is written to Health, and no step count is stored or sent. To see it: Today → Habits → Choose → Steps.
+- Face ID: used only for the optional Lock with Face ID in Settings.
+
+### Listing
+
+- Name: Kairo. Subtitle: "Your year in color".
+- Category: Lifestyle (secondary Health & Fitness).
+- Age rating: 4+ (no user-generated content shared, no web access).
+- Privacy policy: `docs/PRIVACY.md` on GitHub until Maxi picks a site (open decision).
+- Screenshots: 6.9-inch iPhone at 1320 × 2868 is the required set; the CI screenshot step still shoots one iPhone size and needs a Pro Max run added.
+
+### Still Maxi's to do
+
+App Store Connect record for the bundle id `com.maxiguillermo.kairo.native`, then `bash native/scripts/testflight.sh` on the Mac, then a TestFlight round on his iPhone before submitting.

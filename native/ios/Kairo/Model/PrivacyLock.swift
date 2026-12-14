@@ -135,6 +135,8 @@ struct LockCover: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
         .accessibilityElement(children: .contain)
+        // VoiceOver stays on the cover and doesn't wander into the days under it.
+        .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("lock-cover")
     }
 }

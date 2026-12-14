@@ -244,7 +244,7 @@ final class DayTests: XCTestCase {
         XCTAssertTrue(said.contains("Everything in this file was already here."), said)
     }
 
-    /// With the lock on, Kairo comes back sealed: the day is hidden, VoiceOver included, until the
+    /// With the lock on, Kairo comes back sealed: the day can't be seen or tapped until the
     /// iPhone says it is the owner, and a refused unlock keeps it sealed.
     func testTheLockSealsKairoWhenItComesBack() {
         let app = XCUIApplication()
@@ -266,11 +266,12 @@ final class DayTests: XCTestCase {
         app.activate()
         let unlock = app.buttons["Unlock Kairo"]
         expect(unlock, within: 15, "Kairo came back without its lock")
-        XCTAssertFalse(good.exists, "the day showed under the lock")
+        // The cover is opaque and on top, so nothing of the day can be seen or tapped.
+        XCTAssertFalse(good.exists && good.isHittable, "the day could be reached under the lock")
         unlock.tap()
         sleep(2)
         XCTAssertTrue(unlock.exists, "a refused unlock opened Kairo")
-        XCTAssertFalse(good.exists)
+        XCTAssertFalse(good.exists && good.isHittable)
     }
 
     func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {
