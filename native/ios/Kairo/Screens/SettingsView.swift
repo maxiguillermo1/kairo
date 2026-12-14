@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// What Kairo holds and what to do with all of it: export it, bring in an export, or clear it.
 struct SettingsView: View {
     @Environment(Timeline.self) private var timeline
+    @Environment(PrivacyLock.self) private var lock
     @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
     @State private var picking = false
@@ -17,6 +18,7 @@ struct SettingsView: View {
         let id = UUID()
         let read: Bool
         let words: String
+        var title: String?
     }
 
     private var version: String {
@@ -70,6 +72,21 @@ struct SettingsView: View {
                     Button("Clear All Data", role: .destructive) { confirming = true }
                 } footer: {
                     Text("Removes every day, reminder, habit and photo from Kairo on this iPhone. Your photo library is not changed.")
+                }
+
+                Section {
+                    Toggle("Lock with \(lock.method)", isOn: Binding(
+                        get: { lock.enabled },
+                        set: { on in
+                            Task {
+                                if let failure = await lock.set(on) {
+                                    outcome = Outcome(read: false, words: failure, title: "Kairo was not locked")
+                                }
+                            }
+                        }
+                    ))
+                } footer: {
+                    Text("Kairo asks each time you come back to it, and the app switcher shows none of your days.")
                 }
 
                 Section {
@@ -127,7 +144,7 @@ struct SettingsView: View {
             }
             .alert(item: $outcome) { outcome in
                 Alert(
-                    title: Text(outcome.read ? "Export read in" : "That file was not read in"),
+                    title: Text(outcome.title ?? (outcome.read ? "Export read in" : "That file was not read in")),
                     message: Text(outcome.words),
                     dismissButton: .default(Text("OK"))
                 )

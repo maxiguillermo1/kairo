@@ -4,6 +4,7 @@ import UIKit
 @main
 struct KairoApp: App {
     @State private var timeline: Timeline
+    @State private var lock = PrivacyLock()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
@@ -13,11 +14,21 @@ struct KairoApp: App {
 
     var body: some Scene {
         WindowGroup {
+            let covered = lock.enabled && (lock.sealed || scenePhase != .active)
             RootView()
+                .accessibilityHidden(covered)
+                .overlay {
+                    if covered { LockCover() }
+                }
                 .environment(timeline)
+                .environment(lock)
                 .preferredColorScheme(appearance.scheme)
-                .task { await timeline.refresh() }
+                .task {
+                    lock.sceneChanged(to: .active)
+                    await timeline.refresh()
+                }
                 .onChange(of: scenePhase) { _, phase in
+                    lock.sceneChanged(to: phase)
                     if phase == .active {
                         Task { await timeline.refresh() }
                     }

@@ -54,6 +54,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Shown by iOS when the Steps habit is turned on.
         NSHealthShareUsageDescription: Kairo reads your step count to show your Steps habit. It stays on this iPhone and is never sent anywhere.
+        NSFaceIDUsageDescription: Kairo uses Face ID to lock your days, when you turn on Lock with Face ID in Settings.
         # The commit this build was made from, for the launch log.
         KairoRevision: $(KAIRO_REVISION)
     settings:

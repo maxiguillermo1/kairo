@@ -244,6 +244,35 @@ final class DayTests: XCTestCase {
         XCTAssertTrue(said.contains("Everything in this file was already here."), said)
     }
 
+    /// With the lock on, Kairo comes back sealed: the day is hidden, VoiceOver included, until the
+    /// iPhone says it is the owner, and a refused unlock keeps it sealed.
+    func testTheLockSealsKairoWhenItComesBack() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "lock-\(UUID().uuidString).db"]
+        app.launchEnvironment["KAIRO_LOCK_ANSWERS"] = "yes,no"
+        app.launch()
+        let good = app.buttons["Mood B, Good"]
+        expect(good, within: 30)
+
+        app.buttons["Settings"].tap()
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Lock with'")).firstMatch
+        expect(toggle, within: 10)
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        waitUntil("the lock to be on once the iPhone said yes") { toggle.value as? String == "1" }
+        app.buttons["Done"].firstMatch.tap()
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        let unlock = app.buttons["Unlock Kairo"]
+        expect(unlock, within: 15, "Kairo came back without its lock")
+        XCTAssertFalse(good.exists, "the day showed under the lock")
+        unlock.tap()
+        sleep(2)
+        XCTAssertTrue(unlock.exists, "a refused unlock opened Kairo")
+        XCTAssertFalse(good.exists)
+    }
+
     func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
         let good = app.buttons["Mood B, Good"]
