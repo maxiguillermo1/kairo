@@ -54,6 +54,7 @@ struct KairoApp: App {
         #endif
         do {
             let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            FileSeal.seal(folder)
             let core = try Kairo.open(
                 path: folder.appendingPathComponent(file).path,
                 photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : "day-photos").path

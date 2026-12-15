@@ -35,6 +35,8 @@ jobs:
         run: python3 scripts/check_privacy_manifest.py --self-test
       - name: The mood colors can be told apart, and the check catches planted palettes
         run: python3 scripts/check_palette.py --self-test && python3 scripts/check_palette.py
+      - name: Every entitlement is one the phone build's signing profile can carry
+        run: python3 scripts/check_entitlements.py --self-test && python3 scripts/check_entitlements.py
       - name: The phone update script, with stand-ins for Xcode and the phone
         run: bash scripts/phone-selftest.sh
       - name: The Swift API still generates

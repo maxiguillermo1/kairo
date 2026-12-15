@@ -73,6 +73,7 @@ Decision 25: Kairo is being rebuilt as a native iPhone app, Swift screens over a
 | Send native Kairo to TestFlight from a clean Mac at origin/main: archive (build number = commit count), check the privacy manifest, upload with Xcode's signed-in team (gate 6; Mac only; `--dry-run` exports without uploading; Maxi runs it, since it publishes) | `bash native/scripts/testflight.sh` |
 | The six mood blooms (the first Kairo's colors) are far enough apart for typical vision, no worse than now for red-blind, green-blind and blue-blind vision, and a letter on each can be read (gate 5; any machine; `--self-test` runs its rules against planted palettes). After changing a color, `python3 native/scripts/make_icon.py` redraws the app icon | `python3 native/scripts/check_palette.py` |
 | The privacy manifest check's own rules against planted manifests (gate 4; any machine). `build.sh` runs the check itself on the built app | `python3 native/scripts/check_privacy_manifest.py --self-test` |
+| Every entitlement is one Xcode's automatic signing profile can carry, since CI's unsigned build can't tell (any machine; `--self-test` runs its rules against planted files) | `python3 native/scripts/check_entitlements.py` |
 
 The core decides, Swift draws: no day math, grade rules or storage in Swift. The core reads no clock and no network; `kairo-ffi` passes the time in. A fix lands as a failing test first, and a new check is proven by a planted break, as everywhere else here.
 

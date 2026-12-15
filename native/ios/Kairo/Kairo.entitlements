@@ -7,10 +7,6 @@
 	<true/>
 	<key>com.apple.developer.healthkit.access</key>
 	<array/>
-	<!-- Kairo's files are sealed while the iPhone is locked. A file Kairo already has open, as
-	     its database, keeps working until Kairo closes it, so a save in flight is not lost. -->
-	<key>com.apple.developer.default-data-protection</key>
-	<string>NSFileProtectionCompleteUnlessOpen</string>
 	<!-- The folder the app writes the widgets' snapshot into. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
