@@ -13,7 +13,7 @@ enum FileSeal {
 
     static func seal(_ folder: URL) {
         let manager = FileManager.default
-        let sealed: [FileAttributeKey: Any] = [.protection: FileProtectionType.completeUnlessOpen]
+        let sealed: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
         try? manager.setAttributes(sealed, ofItemAtPath: folder.path)
         guard !UserDefaults.standard.bool(forKey: sweptKey) else { return }
         let items = manager.enumerator(at: folder, includingPropertiesForKeys: nil)
