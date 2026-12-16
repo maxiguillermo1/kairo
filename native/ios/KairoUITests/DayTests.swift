@@ -233,6 +233,12 @@ final class DayTests: XCTestCase {
         let share = app.buttons["Share Year"]
         expect(share, within: 15, "the year view has no Share Year")
         share.tap()
+        // The exact picture first, in either shape, then the system's sheet.
+        let preview = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
+        expect(preview, within: 10, "Share Year shows no preview")
+        app.buttons["Tall"].tap()
+        waitUntil("the preview to turn tall") { preview.label.contains("tall picture") }
+        app.buttons["Share"].tap()
         let sheet = app.otherElements["ActivityListView"]
         let saveImage = app.buttons["Save Image"]
         waitUntil("the share sheet to open with the year as an image", timeout: 20) {

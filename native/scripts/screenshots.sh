@@ -69,6 +69,7 @@ if [ -n "$PHONE" ]; then
   # The picture Share Year sends, in light and dark.
   EXTRA="-KairoCard YES" shoot "$PHONE" phone-card light large year
   EXTRA="-KairoCard YES" shoot "$PHONE" phone-card-dark dark large year
+  EXTRA="-KairoCard YES -KairoCardFormat tall" shoot "$PHONE" phone-card-tall light large year
   # The calendar's other two views.
   EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year

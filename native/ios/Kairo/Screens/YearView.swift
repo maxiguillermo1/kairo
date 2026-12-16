@@ -22,10 +22,7 @@ struct YearView: View {
         .toolbar {
             if timeline.span == .year, let map = timeline.yearMaps[timeline.shownYear] {
                 ToolbarItem(placement: .topBarLeading) {
-                    ShareLink(
-                        item: YearPicture(map: map, today: timeline.today, dark: scheme == .dark),
-                        preview: SharePreview("\(String(map.year)) in Kairo", image: Image(systemName: "circle.grid.3x3.fill"))
-                    ) {
+                    Button { sharing = map } label: {
                         Label("Share Year", systemImage: "square.and.arrow.up")
                     }
                 }
@@ -46,7 +43,7 @@ struct YearView: View {
         // A screenshot of the share card: a Debug build launched with `-KairoCard YES`.
         .overlay {
             if UserDefaults.standard.bool(forKey: "KairoCard"), let map = timeline.yearMaps[timeline.shownYear] {
-                YearCard(map: map, today: timeline.today)
+                YearCard(map: map, today: timeline.today, format: UserDefaults.standard.string(forKey: "KairoCardFormat") == "tall" ? .tall : .square)
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .shadow(radius: 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,12 +51,16 @@ struct YearView: View {
             }
         }
         #endif
+        .sheet(item: $sharing) { map in
+            ShareYearSheet(map: map, today: timeline.today)
+        }
         // A switch of span or a step is a quick cross-fade, not a slide: the place is the same.
         .animation(lessMotion ? nil : .easeInOut(duration: 0.2), value: timeline.span)
     }
 
     @Environment(\.accessibilityReduceMotion) private var lessMotion
-    @Environment(\.colorScheme) private var scheme
+    /// The year whose picture Share Year is showing.
+    @State private var sharing: YearMap?
 
     /// "2026", "December 2026" or "Dec 6 – 12, 2026".
     private var title: String {
@@ -596,4 +597,8 @@ struct AverageLine: View {
         .contentShape(shape)
         .glass(in: shape)
     }
+}
+
+extension YearMap: Identifiable {
+    public var id: Int32 { year }
 }

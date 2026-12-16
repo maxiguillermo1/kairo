@@ -1,58 +1,99 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The year as one picture to share: twelve months of colored days, the year and its average.
+/// The two shapes a year is shared in: square for a feed or a message, tall for a story or a
+/// phone's lock screen.
+enum CardFormat: String, CaseIterable, Identifiable {
+    case square, tall
+    var id: String { rawValue }
+
+    /// In points; drawn at three times, so 1080 by 1080 and 1080 by 1920 pixels.
+    var size: CGSize {
+        switch self {
+        case .square: return CGSize(width: 360, height: 360)
+        case .tall: return CGSize(width: 360, height: 640)
+        }
+    }
+
+    /// Months a row: four fill a square, three give the tall card bigger days.
+    var columns: Int { self == .square ? 4 : 3 }
+    var name: String { self == .square ? "Square" : "Tall" }
+}
+
+/// The year as one picture to keep: twelve months of colored days, the year and its average.
 /// Only colors leave with it. No note, habit, reminder, goal or photo is drawn, and nothing is
 /// made until the person picks where it goes.
 struct YearCard: View {
     let map: YearMap
     /// Days after this one are still to come and drawn fainter.
     let today: String
-
-    /// 9 by 10, inside what Instagram and Messages show uncropped. Drawn at three times, 1080 by 1200.
-    static let size = CGSize(width: 360, height: 400)
+    var format: CardFormat = .square
 
     var body: some View {
         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(String(map.year))
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                Spacer()
-                if let average = map.average {
-                    Text("\(average.percent)%")
-                        .font(.system(size: 15, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                    Text(average.grade.letter)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(average.grade.inkOnBloom)
-                        .frame(width: 22, height: 22)
-                        .background(average.grade.bloom, in: Circle())
-                }
-            }
-            // Four months a row, each as wide as a quarter of the card, so the year fills it.
-            Grid(horizontalSpacing: 14, verticalSpacing: 14) {
-                ForEach(0..<3, id: \.self) { row in
+        let tall = format == .tall
+        let rows = 12 / format.columns
+        VStack(alignment: .leading, spacing: 0) {
+            header(tall: tall)
+            Spacer(minLength: tall ? 28 : 14)
+            Grid(horizontalSpacing: tall ? 16 : 13, verticalSpacing: tall ? 20 : 10) {
+                ForEach(0..<rows, id: \.self) { row in
                     GridRow {
-                        ForEach(0..<4, id: \.self) { column in
-                            let month = row * 4 + column + 1
+                        ForEach(0..<format.columns, id: \.self) { column in
+                            let month = row * format.columns + column + 1
                             if let shape = map.months.first(where: { Int($0.month) == month }) {
-                                CardMonth(year: Int(map.year), shape: shape, days: moods[month] ?? [], today: today)
+                                CardMonth(year: Int(map.year), shape: shape, days: moods[month] ?? [], today: today, tall: tall)
                             }
                         }
                     }
                 }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: tall ? 28 : 10)
             Text("Kairo")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: tall ? 12 : 10, weight: .semibold))
+                .tracking(0.6)
                 .foregroundStyle(.tertiary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(maxWidth: .infinity, alignment: tall ? .center : .trailing)
         }
-        .padding(24)
-        .frame(width: YearCard.size.width, height: YearCard.size.height)
+        .padding(tall ? 28 : 20)
+        .frame(width: format.size.width, height: format.size.height)
         .background(Color(.systemBackground))
+    }
+
+    @ViewBuilder
+    private func header(tall: Bool) -> some View {
+        let year = Text(String(map.year))
+            .font(.system(size: tall ? 44 : 28, weight: .bold, design: .rounded))
+        if tall {
+            VStack(alignment: .leading, spacing: 6) {
+                year
+                average(size: 15)
+            }
+            .padding(.top, 24)
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                year
+                Spacer()
+                average(size: 13)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func average(size: CGFloat) -> some View {
+        if let average = map.average {
+            HStack(spacing: 6) {
+                Text("Average \(average.percent)%")
+                    .font(.system(size: size, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Text(average.grade.letter)
+                    .font(.system(size: size * 0.72, weight: .bold))
+                    .foregroundStyle(average.grade.inkOnBloom)
+                    .frame(width: size * 1.45, height: size * 1.45)
+                    .background(average.grade.bloom, in: Circle())
+            }
+        }
     }
 }
 
@@ -61,14 +102,15 @@ private struct CardMonth: View {
     let shape: MonthShape
     let days: [DayMood]
     let today: String
+    let tall: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: tall ? 6 : 4) {
             Text(DayKey.monthShort(Int(shape.month)))
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: tall ? 11 : 9, weight: .semibold))
                 .foregroundStyle(.secondary)
             Canvas { context, size in
-                let gap: CGFloat = 1.5
+                let gap = size.width * 0.03
                 let cell = (size.width - gap * 6) / 7
                 let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
                 for day in 1...Int(shape.days) {
@@ -93,17 +135,19 @@ private struct CardMonth: View {
                     }
                 }
             }
+            // Six rows of weeks, so every month is the same height and the rows line up.
             .aspectRatio(7.0 / 6.0, contentMode: .fit)
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-/// The card as a file the share sheet can hand on. It is drawn only when the person picks where
-/// it goes, in the light or dark the app shows.
+/// The card as a file the share sheet can hand on. Drawn only when the person picks where it
+/// goes, straight into memory: no file is left behind.
 struct YearPicture: Transferable {
     let map: YearMap
     let today: String
+    let format: CardFormat
     let dark: Bool
 
     static var transferRepresentation: some TransferRepresentation {
@@ -116,12 +160,74 @@ struct YearPicture: Transferable {
     @MainActor
     func png() throws -> Data {
         let renderer = ImageRenderer(
-            content: YearCard(map: map, today: today).environment(\.colorScheme, dark ? .dark : .light)
+            content: YearCard(map: map, today: today, format: format).environment(\.colorScheme, dark ? .dark : .light)
         )
         renderer.scale = 3
         guard let image = renderer.uiImage, let data = image.pngData() else {
             throw CocoaError(.fileWriteUnknown)
         }
         return data
+    }
+}
+
+/// What Share Year opens: the exact picture that will be sent, its shape and its light or dark,
+/// and the system's share button.
+struct ShareYearSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    let map: YearMap
+    let today: String
+    @State private var format: CardFormat = .square
+    @State private var dark: Bool?
+
+    var body: some View {
+        let dark = dark ?? (scheme == .dark)
+        NavigationStack {
+            VStack(spacing: 20) {
+                GeometryReader { space in
+                    let size = format.size
+                    let fit = min(space.size.width / size.width, space.size.height / size.height)
+                    YearCard(map: map, today: today, format: format)
+                        .environment(\.colorScheme, dark ? .dark : .light)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                        .scaleEffect(fit)
+                        .frame(width: size.width * fit, height: size.height * fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Preview of the \(format.name.lowercased()) picture of \(String(map.year)), \(dark ? "dark" : "light")")
+                        .accessibilityIdentifier("share-preview")
+                }
+                .animation(.snappy(duration: 0.25), value: format)
+                Picker("Shape", selection: $format) {
+                    ForEach(CardFormat.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Picker("Appearance", selection: Binding(get: { dark }, set: { self.dark = $0 })) {
+                    Text("Light").tag(false)
+                    Text("Dark").tag(true)
+                }
+                .pickerStyle(.segmented)
+                ShareLink(
+                    item: YearPicture(map: map, today: today, format: format, dark: dark),
+                    preview: SharePreview("\(String(map.year)) in Kairo", image: Image(systemName: "circle.grid.3x3.fill"))
+                ) {
+                    Text("Share")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+            }
+            .padding(.horizontal, Page.margin)
+            .padding(.bottom, 12)
+            .navigationTitle("Share \(String(map.year))")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
     }
 }
