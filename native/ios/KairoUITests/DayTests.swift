@@ -226,7 +226,7 @@ final class DayTests: XCTestCase {
     /// look can't become an edit.
     func testPressAndDragAcrossTheYearOpensNothing() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "scrub-\(UUID().uuidString).db"]
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoProbe", "YES", "-KairoStore", "scrub-\(UUID().uuidString).db"]
         app.launch()
         let year = app.tabBars.buttons["Year"]
         expect(year, within: 30)
@@ -238,6 +238,16 @@ final class DayTests: XCTestCase {
         sleep(1)
         XCTAssertFalse(app.buttons["More for this day"].exists, "letting go opened a day")
         XCTAssertFalse(app.buttons["Mood B, Good"].exists, "letting go opened a day's editor")
+        // The preview showed the days the finger crossed, from the first to the last.
+        let looked = app.staticTexts["scrub-looked"]
+        expect(looked, within: 5, "the year has no probe")
+        let words = looked.label.split(separator: " ")
+        XCTAssertEqual(words.count, 3, "the drag looked at no day: \(looked.label)")
+        if words.count == 3 {
+            XCTAssertGreaterThanOrEqual(Int(words[0]) ?? 0, 3, "the preview did not follow the finger: \(looked.label)")
+            XCTAssertTrue(words[1].hasSuffix("-09-01"), "the preview did not start under the finger: \(looked.label)")
+            XCTAssertTrue(words[2].hasSuffix("-09-30"), "the preview did not end under the finger: \(looked.label)")
+        }
     }
 
     /// With three years behind it, today shows the same day in each, nearest first, and a tap

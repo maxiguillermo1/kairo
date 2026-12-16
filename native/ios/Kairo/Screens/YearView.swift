@@ -84,6 +84,9 @@ struct YearView: View {
     /// only: letting go changes and opens nothing.
     @State private var scrubbed: String?
     @State private var finger: CGPoint = .zero
+    /// Debug builds launched with `-KairoProbe YES` keep the days a drag looked at, so a UI test
+    /// can see after letting go that the preview showed them. Nothing else reads it.
+    @State private var looked: [String] = []
     /// month → where its days are drawn, in the year grid's space.
     @State private var monthFrames: [Int: CGRect] = [:]
 
@@ -136,6 +139,7 @@ struct YearView: View {
                         .coordinateSpace(.named(YearView.grid))
                         .simultaneousGesture(scrub(map))
                         .overlay(alignment: .topLeading) { scrubLabel(map) }
+                        .overlay(alignment: .bottomTrailing) { probe }
                         .sensoryFeedback(.selection, trigger: scrubbed) { _, now in now != nil }
                         .padding(.horizontal, Page.margin)
                         .padding(.top, 12)
@@ -180,9 +184,28 @@ struct YearView: View {
                 finger = drag.location
                 if let key = day(at: drag.location), key <= timeline.today, key != scrubbed {
                     scrubbed = key
+                    #if DEBUG
+                    if YearView.probing { looked.append(key) }
+                    #endif
                 }
             }
             .onEnded { _ in scrubbed = nil }
+    }
+
+    #if DEBUG
+    static let probing = UserDefaults.standard.bool(forKey: "KairoProbe")
+    #endif
+
+    @ViewBuilder
+    private var probe: some View {
+        #if DEBUG
+        if YearView.probing {
+            Text(looked.isEmpty ? "none" : "\(looked.count) \(looked.first!) \(looked.last!)")
+                .font(.system(size: 1))
+                .opacity(0.01)
+                .accessibilityIdentifier("scrub-looked")
+        }
+        #endif
     }
 
     /// The day under a point of the year grid, from where each month drew its days.
