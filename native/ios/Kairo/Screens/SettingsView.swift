@@ -77,7 +77,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Your data")
                 } footer: {
-                    Text("Everything stays on this iPhone, and Kairo sends nothing anywhere. An export is a file of your days, habits, reminders and goals that any Kairo can read back; photos stay here. Bringing one in adds its days, and where both have the same day the newer change is kept. Steps, if you turn them on, are read from Health and never kept.")
+                    Text("Everything stays on this iPhone; Kairo sends nothing anywhere. An export holds your days, habits, reminders and goals, and photos stay here. Bringing one in keeps the newer change of any day both have. Steps are read from Health and never kept.")
                 }
 
                 Section {
