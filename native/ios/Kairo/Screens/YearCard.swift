@@ -9,7 +9,8 @@ struct YearCard: View {
     /// Days after this one are still to come and drawn fainter.
     let today: String
 
-    static let size = CGSize(width: 360, height: 450)
+    /// 9 by 10, inside what Instagram and Messages show uncropped. Drawn at three times, 1080 by 1200.
+    static let size = CGSize(width: 360, height: 400)
 
     var body: some View {
         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
@@ -30,11 +31,12 @@ struct YearCard: View {
                         .background(average.grade.bloom, in: Circle())
                 }
             }
-            Grid(horizontalSpacing: 16, verticalSpacing: 12) {
-                ForEach(0..<4, id: \.self) { row in
+            // Four months a row, each as wide as a quarter of the card, so the year fills it.
+            Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+                ForEach(0..<3, id: \.self) { row in
                     GridRow {
-                        ForEach(0..<3, id: \.self) { column in
-                            let month = row * 3 + column + 1
+                        ForEach(0..<4, id: \.self) { column in
+                            let month = row * 4 + column + 1
                             if let shape = map.months.first(where: { Int($0.month) == month }) {
                                 CardMonth(year: Int(map.year), shape: shape, days: moods[month] ?? [], today: today)
                             }
@@ -93,6 +95,7 @@ private struct CardMonth: View {
             }
             .aspectRatio(7.0 / 6.0, contentMode: .fit)
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
