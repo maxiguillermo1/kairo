@@ -481,22 +481,29 @@ final class DayTests: XCTestCase {
         waitUntil("the day to be done after a relaunch") { (again.value as? String)?.hasPrefix("Done today") == true }
     }
 
-    /// The demo year's workouts fall more on good days, so the year names them under its average,
-    /// and the line goes when the average moves to the month.
-    func testTheYearNamesTheHabitOfItsBetterDays() {
+    /// "Your year" opens a few sentences about the demo year, the habit its better days share among
+    /// them, and closes again; the month's average is compared with the month before.
+    func testYourYearSaysWhatTheDaysHoldUp() {
         let app = XCUIApplication()
         app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "pattern-\(UUID().uuidString).db"]
         app.launch()
         let year = app.tabBars.buttons["Year"]
         expect(year, within: 30)
         year.tap()
+        let yours = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Your 2'")).firstMatch
+        expect(yours, within: 15, "the year has no Your year")
+        yours.tap()
         let pattern = app.descendants(matching: .any).matching(identifier: "habit-pattern").firstMatch
-        expect(pattern, within: 15, "the year never named a habit")
+        expect(pattern, within: 10, "Your year never named a habit")
         XCTAssertTrue(pattern.label.hasPrefix("Workout days averaged"), pattern.label)
+        let highest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'was your highest month, at '")).firstMatch
+        expect(highest, within: 5, "a full demo year names no highest month")
+        app.buttons["Done"].tap()
+        waitUntil("Your year to close") { !pattern.exists }
+
         let average = app.buttons.matching(NSPredicate(format: "label CONTAINS ' average, '")).firstMatch
         expect(average, within: 5)
         average.tap()
-        waitUntil("the habit line to go with the year's average") { !pattern.exists }
         // The demo's month is compared with the full month before it.
         let month = app.buttons.matching(NSPredicate(format: "label CONTAINS 'last month'")).firstMatch
         expect(month, within: 5, "the month's average says nothing of last month")

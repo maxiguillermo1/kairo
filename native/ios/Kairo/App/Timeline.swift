@@ -40,6 +40,8 @@ final class Timeline {
     var averageSpan: Span = .year
     /// The average of the week `calendarDay` is in.
     private(set) var weekAverage: Average?
+    /// year → what can fairly be said about it, for "Your year".
+    private(set) var insights: [Int: [YearInsight]] = [:]
     /// How the year, month and week `calendarDay` is in compare with the ones before, in points,
     /// where both have a mood.
     private(set) var averageChanges: [Span: Int32] = [:]
@@ -143,6 +145,10 @@ final class Timeline {
     }
 
     func loadYear(_ year: Int) async {
+        let day = today
+        if let insights = await ask({ try $0.yearInsights(year: Int32(year), today: day) }) {
+            update(\.insights[year], to: insights)
+        }
         if let map = await ask({ try $0.yearMap(year: Int32(year)) }) {
             update(\.yearMaps[year], to: map)
             if year == DayKey.year(of: today) {

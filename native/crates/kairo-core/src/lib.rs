@@ -13,6 +13,7 @@ mod goal;
 mod goal_file;
 mod habit;
 mod import;
+mod insight;
 mod mood;
 mod pattern;
 mod photos;
@@ -31,6 +32,9 @@ pub use habit::{Habit, HabitDay};
 pub use import::{
     ImportSummary, ImportedCheckOff, ImportedDay, ImportedReminder, ImportedTracking, LeftOut,
     ReactNativeExport,
+};
+pub use insight::{
+    INSIGHT_MONTH_DAYS, INSIGHT_MONTHS, INSIGHT_WEEKEND_DAYS, INSIGHT_WEEKEND_GAP, INSIGHT_YEAR_DAYS, Insight,
 };
 pub use mood::Mood;
 pub use pattern::{PATTERN_MIN_DAYS, PATTERN_MIN_GAP, Pattern, strongest_pattern};

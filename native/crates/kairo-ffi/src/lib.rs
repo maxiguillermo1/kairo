@@ -282,6 +282,44 @@ pub struct YearMap {
     pub pattern: Option<HabitPattern>,
 }
 
+/// One thing that can fairly be said about a year, as `kairo_core::Insight` decides it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum YearInsight {
+    /// Points against the same stretch of the year before; the whole year when it is over.
+    SinceLastYear {
+        change: i32,
+        whole_year: bool,
+    },
+    /// The highest month, or the two that share the top.
+    HighestMonth {
+        month: u32,
+        also: Option<u32>,
+        percent: u32,
+    },
+    SteadiestMonth {
+        month: u32,
+    },
+    /// Weekends against weekdays, in points.
+    Weekends {
+        change: i32,
+    },
+}
+
+impl From<kairo_core::Insight> for YearInsight {
+    fn from(insight: kairo_core::Insight) -> Self {
+        match insight {
+            kairo_core::Insight::SinceLastYear { change, whole_year } => {
+                YearInsight::SinceLastYear { change, whole_year }
+            }
+            kairo_core::Insight::HighestMonth { month, also, percent } => {
+                YearInsight::HighestMonth { month, also, percent }
+            }
+            kairo_core::Insight::SteadiestMonth { month } => YearInsight::SteadiestMonth { month },
+            kairo_core::Insight::Weekends { change } => YearInsight::Weekends { change },
+        }
+    }
+}
+
 /// Days with this habit averaged `with` percent and the other graded days `without`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HabitPattern {
@@ -564,6 +602,16 @@ impl Kairo {
         Ok(Average::of(moods))
     }
 
+    /// What can fairly be said about `year`, `today` being the phone's local day.
+    pub fn year_insights(&self, year: i32, today: String) -> Result<Vec<YearInsight>, KairoError> {
+        Ok(self
+            .store()?
+            .insights(year, Day::parse(&today)?)?
+            .into_iter()
+            .map(YearInsight::from)
+            .collect())
+    }
+
     /// The average of the year, month or week `day` is in, less the one before it's, in
     /// percentage points, when both have a mood.
     pub fn average_change(&self, day: String, span: Span) -> Result<Option<i32>, KairoError> {
@@ -802,7 +850,15 @@ impl Kairo {
                 if day > through || store.entry(day)?.is_some() {
                     continue;
                 }
-                // Mostly good days, as a real year tends to look.
+                // Mostly good days, as a real year tends to look, and a little better at weekends
+                // and in summer (the better of two draws), so "Your year" has something to say.
+                let draw = (state >> 16) as usize % 14;
+                let lifted = matches!(day.weekday(), 0 | 6) || (6..=8).contains(&month.month);
+                let draw = if lifted {
+                    draw.min((state >> 3) as usize % 14)
+                } else {
+                    draw
+                };
                 let mood = [
                     Mood::APlus,
                     Mood::A,
@@ -818,7 +874,7 @@ impl Kairo {
                     Mood::C,
                     Mood::D,
                     Mood::F,
-                ][(state >> 16) as usize % 14];
+                ][draw];
                 store.set_mood(day, mood, wall_ms())?;
                 if (state >> 8).is_multiple_of(6) {
                     let notes = [

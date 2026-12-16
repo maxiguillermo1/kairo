@@ -53,3 +53,21 @@ fn the_demo_year_shows_a_pattern() {
     println!("demo pattern: {pattern:?}");
     assert_eq!(pattern.habit, HabitKind::Workout);
 }
+
+#[test]
+fn the_demo_year_names_its_highest_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let kairo = Kairo::open(
+        dir.path().join("kairo.db").to_string_lossy().into_owned(),
+        dir.path().join("day-photos").to_string_lossy().into_owned(),
+    )
+    .unwrap();
+    kairo.fill_demo_year(2026, "2026-12-13".into()).unwrap();
+    let insights = kairo.year_insights(2026, "2026-12-13".into()).unwrap();
+    println!("demo insights: {insights:?}");
+    assert!(
+        insights
+            .iter()
+            .any(|i| matches!(i, kairo_ffi::YearInsight::HighestMonth { .. }))
+    );
+}
