@@ -26,9 +26,8 @@ struct DayPhoto: View {
                             .foregroundStyle(Color(uiColor: .placeholderText))
                     }
                     .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .contentShape(Capsule())
-                    .glass(in: Capsule())
+                    .contentShape(Rectangle())
+                    .lookAddRow()
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {

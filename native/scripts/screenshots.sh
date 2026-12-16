@@ -60,6 +60,15 @@ finish() {
 PHONE=$(device "iPhone" "iPhone Duo")
 if [ -n "$PHONE" ]; then
   start "$PHONE"
+  # The three directions of the 2026-12-16 redesign, over the same demo year, first so they
+  # arrive early in the log.
+  for look in native glass signature; do
+    EXTRA="-KairoLook $look" shoot "$PHONE" "look-$look" light large today year
+    EXTRA="-KairoLook $look" shoot "$PHONE" "look-$look-dark" dark large today year
+  done
+  # The press-and-drag preview held over one day with no finger, light and dark.
+  EXTRA="-KairoScrub 2026-09-15" shoot "$PHONE" phone-scrub light large year
+  EXTRA="-KairoScrub 2026-09-15" shoot "$PHONE" phone-scrub-dark dark large year
   shoot "$PHONE" phone light large today year journal
   # Polish is judged where it is hardest: on black, and at the largest text a person can set.
   shoot "$PHONE" phone-dark dark large today year journal

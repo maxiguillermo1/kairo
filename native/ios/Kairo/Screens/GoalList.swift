@@ -58,8 +58,7 @@ struct GoalList: View {
                     .accessibilityIdentifier("new-goal")
                     .onSubmit { add() }
             }
-            .padding(.horizontal, 12)
-            .glass(in: Capsule(), interactive: false)
+            .lookAddRow()
             .padding(.top, 2)
         }
         .sensoryFeedback(.selection, trigger: taps)

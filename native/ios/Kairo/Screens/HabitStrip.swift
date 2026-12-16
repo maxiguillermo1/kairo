@@ -188,7 +188,7 @@ private struct HabitChip: View {
                 Capsule().fill(doneFill(habit.vivid))
             }
         }
-        .glass(!done, in: Capsule())
+        .modifier(OpenChip(open: !done))
         .reach(from: Page.chip, limit: chipReach)
     }
 }
@@ -221,7 +221,7 @@ private struct StepsChip: View {
                     Capsule().fill(doneFill(Steps.vivid))
                 }
             }
-            .glass(!reached, in: Capsule())
+            .modifier(OpenChip(open: !reached))
             .reach(from: Page.chip, limit: chipReach)
             .animation(Motion.unless(lessMotion, Motion.select), value: reached)
         }
@@ -241,6 +241,26 @@ private struct StepsChip: View {
         .sheet(isPresented: $editing) {
             StepsGoalSheet()
                 .presentationDetents([.height(280)])
+        }
+    }
+}
+
+/// A chip not yet done, as each look draws it: glass, an outline, or a faint fill.
+private struct OpenChip: ViewModifier {
+    let open: Bool
+
+    func body(content: Content) -> some View {
+        switch Look.now {
+        case .current, .glass:
+            content.glass(open, in: Capsule())
+        case .native:
+            content.overlay {
+                if open { Capsule().strokeBorder(Color(.separator), lineWidth: 1) }
+            }
+        case .signature:
+            content.background {
+                if open { Capsule().fill(Color.primary.opacity(0.06)) }
+            }
         }
     }
 }

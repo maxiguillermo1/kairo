@@ -9,6 +9,7 @@ struct KairoApp: App {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     init() {
+        Look.styleBars()
         _timeline = State(initialValue: KairoApp.openTimeline())
     }
 

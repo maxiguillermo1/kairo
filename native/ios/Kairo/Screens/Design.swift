@@ -62,12 +62,25 @@ struct SectionLabel: View {
     }
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.caption.weight(.medium))
-            .tracking(0.6)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel(text)
-            .accessibilityAddTraits(.isHeader)
+        Group {
+            switch Look.now {
+            case .current, .glass:
+                Text(text.uppercased())
+                    .font(.caption.weight(.medium))
+                    .tracking(0.6)
+                    .foregroundStyle(.secondary)
+            case .native:
+                // Health's section names: the words, in bold, no capitals shouted.
+                Text(text)
+                    .font(.headline)
+            case .signature:
+                Text(text)
+                    .font(.system(.subheadline, design: .serif).italic())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -86,9 +99,10 @@ struct DoneMark: View {
 /// The mark in front of a row that adds something.
 struct AddMark: View {
     var body: some View {
-        Image(systemName: "plus")
+        Image(systemName: Look.now == .native ? "plus.circle.fill" : "plus")
             .font(.subheadline.weight(.light))
-            .foregroundStyle(.secondary)
+            // Reminders' add button: the app's tint, in the native look.
+            .foregroundStyle(Look.now == .native ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             // As wide as `DoneMark`, so the words of every row start on one line.
             .frame(width: 20)
             .accessibilityHidden(true)

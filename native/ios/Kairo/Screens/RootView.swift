@@ -78,11 +78,13 @@ struct RootView: View {
                             // A new day is a new editor: the old one saves its note as it goes.
                             .id(timeline.today)
                         ThisMonth()
+                            .lookSection()
                     }
                     .padding(.horizontal, Page.margin)
                     .padding(.top, 8)
                     .padding(.bottom, 32)
                 }
+                .background { LookBackground(colors: timeline.recentColors) }
                 .navigationTitle("Today")
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
