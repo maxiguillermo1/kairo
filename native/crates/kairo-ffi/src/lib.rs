@@ -840,7 +840,7 @@ impl Kairo {
         let mut store = self.store()?;
         let mut filled = 0;
         // A fixed sequence (a linear congruential step), so every run paints the same year.
-        let mut state: u32 = 0x4b41_4952;
+        let mut state: u32 = 0x4b41_4952 ^ (year as u32).wrapping_mul(2_654_435_761);
         for month in kairo_core::year_layout(year) {
             for day_of_month in 1..=month.days {
                 state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);

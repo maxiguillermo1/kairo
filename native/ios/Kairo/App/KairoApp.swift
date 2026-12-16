@@ -61,7 +61,13 @@ struct KairoApp: App {
             )
             if demo {
                 let today = DayKey.key(for: Date())
-                _ = try core.fillDemoYear(year: Int32(DayKey.year(of: today)), throughDay: today)
+                let year = DayKey.year(of: today)
+                _ = try core.fillDemoYear(year: Int32(year), throughDay: today)
+                // `-KairoDemoYears 3`: three whole years before this one too, for looking back.
+                let earlier = UserDefaults.standard.integer(forKey: "KairoDemoYears")
+                for back in stride(from: 1, through: min(earlier, 10), by: 1) {
+                    _ = try core.fillDemoYear(year: Int32(year - back), throughDay: "\(year - back)-12-31")
+                }
             }
             return Timeline(core: core)
         } catch {

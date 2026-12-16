@@ -231,13 +231,31 @@ final class DayTests: XCTestCase {
         let year = app.tabBars.buttons["Year"]
         expect(year, within: 30)
         year.tap()
-        let from = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tuesday, September 1,'")).firstMatch
-        let to = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wednesday, September 30,'")).firstMatch
+        let from = app.buttons.matching(NSPredicate(format: "label CONTAINS ', September 1,'")).firstMatch
+        let to = app.buttons.matching(NSPredicate(format: "label CONTAINS ', September 30,'")).firstMatch
         expect(from, within: 15, "September 1 is not on the year map")
         from.press(forDuration: 0.8, thenDragTo: to)
         sleep(1)
         XCTAssertFalse(app.buttons["More for this day"].exists, "letting go opened a day")
         XCTAssertFalse(app.buttons["Mood B, Good"].exists, "letting go opened a day's editor")
+    }
+
+    /// With three years behind it, today shows the same day in each, nearest first, and a tap
+    /// opens that day.
+    func testOnThisDayShowsEachEarlierYearAndOpensIt() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoDemoYears", "3", "-KairoStore", "years-\(UUID().uuidString).db"]
+        app.launch()
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        let earlier = (1...3).map { back in
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'mood'", ", \(year - back), ")).firstMatch
+        }
+        expect(earlier[0], within: 30, "today shows nothing of last year")
+        XCTAssertTrue(earlier[1].exists && earlier[2].exists, "not every earlier year is shown")
+        XCTAssertLessThan(earlier[0].frame.minX, earlier[2].frame.minX, "the nearest year is not first")
+        earlier[2].tap()
+        let opened = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", String(year - 3))).firstMatch
+        expect(opened, within: 10, "a tap did not open that day")
     }
 
     /// The year goes out as a picture through the system's share sheet, from the year view only.

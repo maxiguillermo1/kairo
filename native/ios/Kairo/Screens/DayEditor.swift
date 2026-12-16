@@ -117,8 +117,8 @@ struct DayEditor: View {
                 if !Task.isCancelled { saveNote() }
             }
 
-            ForEach(timeline.yearsAgo[day] ?? [], id: \.day) { before in
-                YearAgo(entry: before, years: DayKey.year(of: day) - DayKey.year(of: before.day))
+            if let before = timeline.yearsAgo[day], !before.isEmpty {
+                OnThisDay(entries: before)
             }
             ReminderList(day: day)
                 .padding(.top, 4)
@@ -193,44 +193,42 @@ private struct GradeButton: View {
     }
 }
 
-/// "A year ago", "3 years ago": the same day in a year before, its mood and the start of its
-/// note. A tap opens it.
-private struct YearAgo: View {
+/// On this day: the same date in each earlier year with a mood, nearest first, as a row of the
+/// grades' blooms with their years under them. Only colors and years show here; a day's note
+/// waits behind a tap, so looking back is something the person chooses.
+private struct OnThisDay: View {
     @Environment(Timeline.self) private var timeline
-    let entry: DayEntry
-    let years: Int
-
-    private var when: String { years == 1 ? "A year ago" : "\(years) years ago" }
+    @ScaledMetric(relativeTo: .caption) private var dot: CGFloat = 30
+    let entries: [DayEntry]
 
     var body: some View {
-        Button { timeline.pickedDay = entry.day } label: {
-            HStack(alignment: .center, spacing: 10) {
-                Text(entry.mood.letter)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(entry.mood.inkOnBloom)
-                    .frame(width: 22, height: 22)
-                    .background(entry.mood.bloom, in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(when)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    if !entry.note.isEmpty {
-                        Text(entry.note)
-                            .font(.footnote)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("On this day")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(entries, id: \.day) { entry in
+                        Button { timeline.pickedDay = entry.day } label: {
+                            VStack(spacing: 5) {
+                                Text(entry.mood.letter)
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(entry.mood.inkOnBloom)
+                                    .frame(width: dot, height: dot)
+                                    .background(entry.mood.bloom, in: Circle())
+                                Text(String(DayKey.year(of: entry.day)))
+                                    .font(.caption2.weight(.medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel("\(DayKey.title(for: entry.day)), \(String(DayKey.year(of: entry.day))), mood \(entry.mood.letter)")
+                        .accessibilityHint("Opens that day")
                     }
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
-            .frame(minHeight: Page.row)
-            .contentShape(Rectangle())
+            .scrollClipDisabled()
         }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("\(when), \(DayKey.title(for: entry.day)), mood \(entry.mood.letter)\(entry.note.isEmpty ? "" : ", " + entry.note)")
-        .accessibilityHint("Opens that day")
     }
 }
