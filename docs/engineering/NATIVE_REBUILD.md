@@ -171,6 +171,27 @@ Research first (`RESEARCH_MOOD_APPS.md`), then five changes, each with its check
 - **On this day.** The same date in earlier years, as a row of the grades' blooms with the year under each, nearest first. Notes wait behind a tap. A demo with years behind it (`-KairoDemoYears 3`) and a UI test that taps the third year back.
 - **Demo data.** The demo year is now a little better at weekends and in summer, and seeded per year, so insights and three-year history have something real to show.
 
+## The refresh: layers, reach and motion (2026-12-16)
+
+`Screens/Design.swift` (was `Quiet.swift`) is the design system in one file: page sizes, a spacing
+scale, radii, motion, and the three layers Apple's guidance draws. Content (the year, notes,
+photos) stays plain. Controls (mood bar, chips, add rows, the average) take Liquid Glass. Bars and
+sheets are the system's own glass. Glass never sits on glass.
+
+- Touch targets reach 44 points through `reach(from:limit:)`, which widens the hit area and leaves
+  the drawn size and the layout alone. The first try drew things bigger; the independent review
+  measured Today losing a row on the iPhone SE, and it was undone. Chip rows sit 6 points apart,
+  so a chip answers across 36 points: its area meets the next row's halfway and never overlaps.
+- Motion goes through `Motion.unless(lessMotion, ...)`, so Reduce Motion turns it off. The picked
+  grade's bloom slides between letters; the year slides in from the arrow's side.
+- The tab bar does not shrink on scroll. That would change the familiar navigation.
+- Kept from earlier: the habit pattern line lives in Your Year, since the first Kairo's year view
+  had no such line; Settings runs lock, appearance, your data, Clear All last, which is the first
+  Kairo's order (appearance near the top, data and Clear All at the bottom).
+- Press and drag: a Debug probe (`-KairoProbe YES`) records the days a drag looked at, and the UI
+  test asks for the first and last day under the finger. `scripts/record-drag.sh` films the drag
+  in light and dark for looking at the preview itself.
+
 ## What carries over
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.
