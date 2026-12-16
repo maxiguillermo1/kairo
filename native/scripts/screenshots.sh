@@ -66,6 +66,9 @@ if [ -n "$PHONE" ]; then
   shoot "$PHONE" phone-xxl light accessibility-extra-extra-extra-large today year journal
   # What a person who has turned on Differentiate Without Color sees: a letter in each cell.
   EXTRA="-KairoLetters YES" shoot "$PHONE" phone-letters light large year
+  # The picture Share Year sends, in light and dark.
+  EXTRA="-KairoCard YES" shoot "$PHONE" phone-card light large year
+  EXTRA="-KairoCard YES" shoot "$PHONE" phone-card-dark dark large year
   # The calendar's other two views.
   EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year

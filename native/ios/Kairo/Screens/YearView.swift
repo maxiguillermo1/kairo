@@ -20,6 +20,16 @@ struct YearView: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(SpanTitleMenu(on: titleMenu))
         .toolbar {
+            if timeline.span == .year, let map = timeline.yearMaps[timeline.shownYear] {
+                ToolbarItem(placement: .topBarLeading) {
+                    ShareLink(
+                        item: YearPicture(map: map, today: timeline.today, dark: scheme == .dark),
+                        preview: SharePreview("\(String(map.year)) in Kairo", image: Image(systemName: "circle.grid.3x3.fill"))
+                    ) {
+                        Label("Share Year", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { timeline.step(by: -1) } label: {
                     Label("Previous \(spanWord)", systemImage: "chevron.left")
@@ -32,11 +42,24 @@ struct YearView: View {
                 .disabled(timeline.calendarAtToday)
             }
         }
+        #if DEBUG
+        // A screenshot of the share card: a Debug build launched with `-KairoCard YES`.
+        .overlay {
+            if UserDefaults.standard.bool(forKey: "KairoCard"), let map = timeline.yearMaps[timeline.shownYear] {
+                YearCard(map: map, today: timeline.today)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .shadow(radius: 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.black.opacity(0.3))
+            }
+        }
+        #endif
         // A switch of span or a step is a quick cross-fade, not a slide: the place is the same.
         .animation(lessMotion ? nil : .easeInOut(duration: 0.2), value: timeline.span)
     }
 
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @Environment(\.colorScheme) private var scheme
 
     /// "2026", "December 2026" or "Dec 6 – 12, 2026".
     private var title: String {

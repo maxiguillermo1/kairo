@@ -222,6 +222,24 @@ final class DayTests: XCTestCase {
         expect(row, within: 10, "a day from the export is not in the journal")
     }
 
+    /// The year goes out as a picture through the system's share sheet, from the year view only.
+    func testTheYearOpensTheShareSheetAsAPicture() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "share-\(UUID().uuidString).db"]
+        app.launch()
+        let year = app.tabBars.buttons["Year"]
+        expect(year, within: 30)
+        year.tap()
+        let share = app.buttons["Share Year"]
+        expect(share, within: 15, "the year view has no Share Year")
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        let saveImage = app.buttons["Save Image"]
+        waitUntil("the share sheet to open with the year as an image", timeout: 20) {
+            sheet.exists || saveImage.exists
+        }
+    }
+
     /// Export My Data makes a file that reads straight back in as everything already here.
     func testAnExportReadsBackInAsNothingNew() {
         let app = XCUIApplication()
