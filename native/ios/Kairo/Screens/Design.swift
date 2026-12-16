@@ -16,10 +16,11 @@ enum Page {
     /// The compact sizes (Maxi, 2026-12-12: smaller, simpler). A row is a line of text with air
     /// around it; a control is just taller than its letters. Text sizes still follow the
     /// person's own setting, and every size grows with it.
-    static let row: CGFloat = 44
+    static let row: CGFloat = 36
     static let control: CGFloat = 32
     static let chip: CGFloat = 30
     /// The smallest a thing a finger aims at may be, whatever it looks like (HIG, 44 points).
+    /// Reached with `reach`, never by drawing the thing bigger.
     static let target: CGFloat = 44
 }
 
@@ -98,10 +99,6 @@ struct AddMark: View {
 /// The habit chips sit in one, as in the first Kairo.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
-    /// Between rows; less than `spacing` when each view carries its own clear hit area above and
-    /// below, as the habit chips do.
-    var rowSpacing: CGFloat? = nil
-    private var rowGap: CGFloat { rowSpacing ?? spacing }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
@@ -112,7 +109,7 @@ struct FlowLayout: Layout {
         for view in subviews {
             let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if x > 0, x + size.width > width {
-                y += rowHeight + rowGap
+                y += rowHeight + spacing
                 x = 0
                 rowHeight = 0
             }
@@ -130,7 +127,7 @@ struct FlowLayout: Layout {
         for view in subviews {
             let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             if x > bounds.minX, x + size.width > bounds.maxX {
-                y += rowHeight + rowGap
+                y += rowHeight + spacing
                 x = bounds.minX
                 rowHeight = 0
             }
@@ -248,14 +245,14 @@ extension View {
         }
     }
 
-    /// The tab bar steps back while the content scrolls down, and comes back on the way up, so the
-    /// year has the whole screen when it is being read (iOS 26 and later).
-    @ViewBuilder
-    func tabBarStepsBack() -> some View {
-        if #available(iOS 26.0, *) {
-            tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
+    /// Answers a finger across `Page.target` without changing what the eye sees or where anything
+    /// sits: the hit area reaches past the drawn height, above and below, and the layout does not
+    /// move. `limit` caps the reach where a neighbor is closer, so two hit areas meet and never
+    /// overlap.
+    func reach(from height: CGFloat, limit: CGFloat = .infinity) -> some View {
+        let out = min(max(0, (Page.target - height) / 2), limit)
+        return padding(.vertical, out)
+            .contentShape(Rectangle())
+            .padding(.vertical, -out)
     }
 }

@@ -40,8 +40,10 @@ func doneFill(_ hex: UInt32) -> LinearGradient {
     return LinearGradient(colors: [Color(hex: hex), Color(hex: lighter)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
-/// How far a chip's hit area reaches past its look, above and below, to make 44 points.
-let chipReach = (Page.target - Page.chip) / 2
+/// Chip rows sit 6 points apart, so a chip's hit area reaches 3 points past its look and meets
+/// the next row's halfway. A chip answers across 36 points, not 44: 44 would take a taller look
+/// or rows further apart, and both change the familiar strip.
+let chipReach: CGFloat = 3
 
 /// Letters on a done chip.
 let doneInk = Color(hex: 0x1C1C1E)
@@ -60,17 +62,18 @@ struct HabitStrip: View {
             HStack {
                 SectionLabel("Habits")
                 Spacer()
-                Button("Choose") { choosing = true }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: Page.target, minHeight: Page.target, alignment: .trailing)
-                    .contentShape(Rectangle())
+                Button { choosing = true } label: {
+                    Text("Choose")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: Page.target, minHeight: Page.control, alignment: .trailing)
+                        .reach(from: Page.control)
+                }
                     .accessibilityLabel("Choose which habits show")
             }
             // An outline until done, then the habit's own color.
             GlassGroup(spacing: 6) {
-            // Rows sit 6 points apart to the eye; their 44-point hit areas meet in the middle.
-            FlowLayout(spacing: 6, rowSpacing: 6 - 2 * chipReach) {
+            FlowLayout(spacing: 6) {
                 if timeline.steps.shown {
                     StepsChip(day: day)
                 }
@@ -87,7 +90,6 @@ struct HabitStrip: View {
                     .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                 }
             }
-            .padding(.vertical, -chipReach)
             }
             // One tick for a tap, none when a day's habits only arrive from storage.
             .sensoryFeedback(.selection, trigger: taps)
@@ -187,9 +189,7 @@ private struct HabitChip: View {
             }
         }
         .glass(!done, in: Capsule())
-        // Looks 30 points tall, answers a finger across 44, as Apple's guidance asks.
-        .padding(.vertical, chipReach)
-        .contentShape(Rectangle())
+        .reach(from: Page.chip, limit: chipReach)
     }
 }
 
@@ -198,6 +198,7 @@ private struct HabitChip: View {
 private struct StepsChip: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
     let day: String
     @State private var editing = false
 
@@ -221,9 +222,8 @@ private struct StepsChip: View {
                 }
             }
             .glass(!reached, in: Capsule())
-            .padding(.vertical, chipReach)
-            .contentShape(Rectangle())
-            .animation(.snappy(duration: 0.3), value: reached)
+            .reach(from: Page.chip, limit: chipReach)
+            .animation(Motion.unless(lessMotion, Motion.select), value: reached)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Steps")

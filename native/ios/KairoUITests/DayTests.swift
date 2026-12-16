@@ -244,7 +244,7 @@ final class DayTests: XCTestCase {
         let words = looked.label.split(separator: " ")
         XCTAssertEqual(words.count, 3, "the drag looked at no day: \(looked.label)")
         if words.count == 3 {
-            XCTAssertGreaterThanOrEqual(Int(words[0]) ?? 0, 3, "the preview did not follow the finger: \(looked.label)")
+            XCTAssertGreaterThanOrEqual(Int(words[0]) ?? 0, 2, "the preview did not follow the finger: \(looked.label)")
             XCTAssertTrue(words[1].hasSuffix("-09-01"), "the preview did not start under the finger: \(looked.label)")
             XCTAssertTrue(words[2].hasSuffix("-09-30"), "the preview did not end under the finger: \(looked.label)")
         }

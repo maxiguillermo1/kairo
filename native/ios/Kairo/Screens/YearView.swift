@@ -658,7 +658,7 @@ struct AverageLine: View {
             if lessMotion {
                 timeline.averageSpan = next
             } else {
-                withAnimation(.snappy(duration: 0.2)) { timeline.averageSpan = next }
+                withAnimation(Motion.select) { timeline.averageSpan = next }
             }
         } label: {
             // One line when it fits. When large text would wrap it, the name goes above the
@@ -737,9 +737,7 @@ struct AverageLine: View {
         .frame(minHeight: Page.control)
         .contentShape(shape)
         .glass(in: shape)
-        // Looks a control's height; answers a finger across 44.
-        .padding(.vertical, stacked ? 0 : (Page.target - Page.control) / 2)
-        .contentShape(Rectangle())
+        .reach(from: Page.control)
     }
 }
 

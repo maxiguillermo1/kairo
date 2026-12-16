@@ -173,6 +173,7 @@ struct YearPicture: Transferable {
 /// What Share Year opens: the exact picture that will be sent, its shape and its light or dark,
 /// and the system's share button.
 struct ShareYearSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     let map: YearMap
@@ -200,7 +201,7 @@ struct ShareYearSheet: View {
                         .accessibilityLabel("Preview of the \(format.name.lowercased()) picture of \(String(map.year)), \(dark ? "dark" : "light")")
                         .accessibilityIdentifier("share-preview")
                 }
-                .animation(.snappy(duration: 0.25), value: format)
+                .animation(Motion.unless(lessMotion, Motion.settle), value: format)
                 Picker("Shape", selection: $format) {
                     ForEach(CardFormat.allCases) { Text($0.name).tag($0) }
                 }
@@ -218,12 +219,11 @@ struct ShareYearSheet: View {
                         .font(.body.weight(.semibold))
                         // The background's color on a text-colored button: dark on light, light on dark.
                         .foregroundStyle(Color(.systemBackground))
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: 30)
                 }
                 // The one thing this sheet is for: the system's prominent glass, in the text color,
                 // so it reads in light and dark without a color of its own competing with the year.
                 .glassButton(prominent: true, tint: .primary)
-                .controlSize(.large)
             }
             .padding(.horizontal, Page.margin)
             .padding(.bottom, 12)

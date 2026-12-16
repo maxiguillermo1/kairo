@@ -39,20 +39,20 @@ struct DayEditor: View {
                         Image(systemName: "ellipsis")
                             .font(.body.weight(.medium))
                             .foregroundStyle(.secondary)
-                            .frame(minWidth: Page.target, minHeight: Page.target, alignment: .trailing)
-                            .contentShape(Rectangle())
+                            .frame(minWidth: Page.target, minHeight: Page.control, alignment: .trailing)
+                            .reach(from: Page.control)
                     }
                     .accessibilityLabel("More for this day")
                 }
             }
             // As tall with the menu as without, so picking a mood does not push the page down.
-            .frame(minHeight: Page.target)
+            .frame(minHeight: Page.control)
 
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Mood")
                 // Six letters on one glass bar. The picked one is lit with its bloom, and the bloom
                 // slides from the old grade to the new one, so the eye follows the change.
-                LazyVGrid(columns: gradeColumns, spacing: 0) {
+                LazyVGrid(columns: gradeColumns, spacing: 2) {
                     ForEach(MoodGrade.all, id: \.self) { grade in
                         GradeButton(grade: grade, chosen: timeline.shownMood(on: day) == grade, bar: moodBar) {
                             gradeTaps += 1
@@ -60,7 +60,8 @@ struct DayEditor: View {
                         }
                     }
                 }
-                .glass(in: RoundedRectangle(cornerRadius: Page.target / 2, style: .continuous), interactive: false)
+                .padding(3)
+                .glass(in: RoundedRectangle(cornerRadius: textSize.isAccessibilitySize ? 18 : 19, style: .continuous), interactive: false)
                 .animation(Motion.unless(lessMotion, Motion.select), value: timeline.shownMood(on: day))
                 // One tick for the tap. Not one for each button whose look changed, and none when a
                 // day's grade only arrives from storage.
@@ -78,11 +79,15 @@ struct DayEditor: View {
             .lineLimit(2...8)
             .textFieldStyle(.plain)
             .submitLabel(.done)
-            // The note is content, so it is no glass: a quiet well, as Notes and Journal write on.
-            // The whole of it is the place to tap.
+            // The note is content, so it is no glass: the first Kairo's soft well with a hairline
+            // edge. The whole of it is the place to tap.
             .padding(Space.m)
             .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.field, style: .continuous)
+                    .strokeBorder(Color(.separator), lineWidth: 0.5)
+            }
             .contentShape(Rectangle())
             .onTapGesture { noteFocused = true }
             .focused($noteFocused)
@@ -175,17 +180,16 @@ private struct GradeButton: View {
             Text(grade.letter)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(chosen ? grade.inkOnBloom : Color.primary.opacity(0.7))
-                // The whole bar's height is the place to tap; the bloom sits inside it.
-                .frame(maxWidth: .infinity, minHeight: Page.target)
+                .frame(maxWidth: .infinity, minHeight: Page.control)
                 .background {
                     if chosen {
                         Capsule()
                             .fill(grade.bloom)
-                            .padding(4)
                             .matchedGeometryEffect(id: "picked", in: bar)
                     }
                 }
-                .contentShape(Rectangle())
+                // 44 points for a finger: the bar's height and 3 points past it.
+                .reach(from: Page.control)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Mood \(grade.letter), \(grade.meaning)")
