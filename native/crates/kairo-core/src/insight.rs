@@ -23,11 +23,15 @@ pub const INSIGHT_WEEKEND_DAYS: usize = 8;
 pub const INSIGHT_WEEKEND_GAP: u32 = 5;
 /// Graded days each year needs in the stretch compared with last year.
 pub const INSIGHT_YEAR_DAYS: usize = 20;
+/// A change against last year this small is "about the same": a point or two is how much a single
+/// grade moves an average of a few dozen days.
+pub const INSIGHT_SAME_WITHIN: i32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Insight {
-    /// This stretch of the year against the same stretch the year before, in points. For a year
-    /// still going the stretch ends today; for a finished year it is the whole year.
+    /// This stretch of the year against the same stretch the year before, in points, 0 when within
+    /// `INSIGHT_SAME_WITHIN`. For a year still going the stretch ends today; for a finished year
+    /// it is the whole year.
     SinceLastYear { change: i32, whole_year: bool },
     /// The month with the highest average, or the two that share it. Three or more sharing the
     /// top say nothing.
@@ -96,8 +100,13 @@ impl Store {
                     && last.len() >= INSIGHT_YEAR_DAYS
                     && let (Some(now), Some(then)) = (average(&this), average(&last))
                 {
+                    let change = points(now, then);
                     found.push(Insight::SinceLastYear {
-                        change: points(now, then),
+                        change: if change.abs() <= INSIGHT_SAME_WITHIN {
+                            0
+                        } else {
+                            change
+                        },
                         whole_year,
                     });
                 }
@@ -347,6 +356,40 @@ mod tests {
                 .iter()
                 .any(|i| matches!(i, Insight::Weekends { .. }))
         );
+    }
+
+    #[test]
+    fn a_point_or_two_is_about_the_same() {
+        let mut store = Store::open_in_memory().unwrap();
+        // 2025: all B (80). 2026: B with one A+ in thirty days, 80.67, so 81: one point.
+        fill(&mut store, "2025-01-01", "2025-01-30", |_| Some(B));
+        fill(&mut store, "2026-01-01", "2026-01-30", |d| {
+            Some(if d.day_of_month() == 1 { APlus } else { B })
+        });
+        let found = store.insights(2026, day("2026-01-30")).unwrap();
+        assert!(
+            found.contains(&Insight::SinceLastYear {
+                change: 0,
+                whole_year: false
+            }),
+            "{found:?}"
+        );
+        // Three A+ days in thirty: 82, two points, still the same. Six: 84, four points.
+        for (lifted, said) in [(3, 0), (6, 4)] {
+            let mut store = Store::open_in_memory().unwrap();
+            fill(&mut store, "2025-01-01", "2025-01-30", |_| Some(B));
+            fill(&mut store, "2026-01-01", "2026-01-30", |d| {
+                Some(if d.day_of_month() <= lifted { APlus } else { B })
+            });
+            let found = store.insights(2026, day("2026-01-30")).unwrap();
+            assert!(
+                found.contains(&Insight::SinceLastYear {
+                    change: said,
+                    whole_year: false
+                }),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]

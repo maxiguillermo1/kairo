@@ -161,6 +161,16 @@ Cinna read the App Store pages of year-in-pixels apps (Pixels, Daylio, Tintle, N
 
 Considered and left for later: writing each day to Apple Health as State of Mind (HealthKit's API since iOS 18), which needs HealthKit write access and its own privacy review.
 
+## The year, looked back on (2026-12-15)
+
+Research first (`RESEARCH_MOOD_APPS.md`), then five changes, each with its check:
+
+- **Your year.** A quiet "Your 2026 ›" under the average opens a few sentences, each said only when enough graded days hold it up (`kairo-core/src/insight.rs`): this time last year (the same January-to-today stretch of both years, February 29 looking back to the 28th; a finished year compared whole), the highest month (or the two sharing the top; three or more say nothing), the steadiest month (clearly apart from the next), weekends against weekdays (a gap of five points or more). Averages only, so month lengths and missing days don't tilt anything; a day with no grade is left out, never counted as low. Ten unit tests, nine planted breaks, eight caught; the ninth (the "this year ends today" filter) is equivalent while no day after today can hold a grade (reasoned). The habit line moved into the sheet, so the year view keeps only the year, the key and the average.
+- **Hold and drag across the year.** After a 0.3 s hold, the day under the finger is ringed and its date and mood ride above the finger, with a selection tick on each new day. Scrolling stops while looking; letting go opens nothing. VoiceOver keeps its own way: each day is a button read as its date and mood. A UI test drags across September and checks no day opened.
+- **Share Year, with a preview.** The share button opens the exact picture first: square (1080 × 1080, four months a row) or tall (1080 × 1920, three a row, for a story or a lock screen), light or dark. The picture is drawn only when Share is tapped, straight into memory.
+- **On this day.** The same date in earlier years, as a row of the grades' blooms with the year under each, nearest first. Notes wait behind a tap. A demo with years behind it (`-KairoDemoYears 3`) and a UI test that taps the third year back.
+- **Demo data.** The demo year is now a little better at weekends and in summer, and seeded per year, so insights and three-year history have something real to show.
+
 ## What carries over
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.

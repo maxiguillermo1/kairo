@@ -190,6 +190,8 @@ struct ShareYearSheet: View {
                     YearCard(map: map, today: today, format: format)
                         .environment(\.colorScheme, dark ? .dark : .light)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        // A hairline edge, so a dark picture still reads as a picture on a dark sheet.
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.12), lineWidth: 1))
                         .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
                         .scaleEffect(fit)
                         .frame(width: size.width * fit, height: size.height * fit)
@@ -212,12 +214,15 @@ struct ShareYearSheet: View {
                     item: YearPicture(map: map, today: today, format: format, dark: dark),
                     preview: SharePreview("\(String(map.year)) in Kairo", image: Image(systemName: "circle.grid.3x3.fill"))
                 ) {
+                    // The text color on the text-colored capsule: black on white in dark, and back.
                     Text("Share")
                         .font(.body.weight(.semibold))
+                        .foregroundStyle(Color(.systemBackground))
                         .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.primary, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(PressStyle())
             }
             .padding(.horizontal, Page.margin)
             .padding(.bottom, 12)

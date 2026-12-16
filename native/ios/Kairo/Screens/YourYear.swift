@@ -81,10 +81,10 @@ struct YourYear: View {
         switch insight {
         case .sinceLastYear(let change, let wholeYear):
             if wholeYear {
-                return change == 0 ? "This year averaged the same as the year before." :
+                return change == 0 ? "This year averaged about the same as the year before." :
                     "This year averaged \(points(change)) \(change > 0 ? "higher" : "lower") than the year before."
             }
-            return change == 0 ? "Your average is the same as this time last year." :
+            return change == 0 ? "Your average is about the same as this time last year." :
                 "Your average is \(points(change)) \(change > 0 ? "higher" : "lower") than this time last year."
         case .highestMonth(let month, let also, let percent):
             if let also {
