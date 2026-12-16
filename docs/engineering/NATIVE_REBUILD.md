@@ -150,6 +150,15 @@ Maxi chose a local-only 1.0, with accounts and sync in 1.1 (`ACCOUNTS.md`).
 - **Data Protection**: the app's files are "complete unless open", sealed while the phone is locked except files Kairo holds open. The widget file is written readable after first unlock so the Lock Screen widget draws. First done with the app-wide entitlement, which broke the phone build: Xcode's automatic profile carries only the "complete" class (measured on Maxi's Mac). Now set on the Documents folder at launch (`FileSeal.swift`), which new files inherit, with a one-time sweep of what was there. `scripts/check_entitlements.py` (CI, core job) fails on any entitlement the automatic profile is not known to carry; it fails on the entitlement that broke the build (planted, measured).
 - **Lock with Face ID**: Settings switch, asked for to turn on and to turn off; Kairo seals when it goes to the background, the app switcher shows a plain cover, and one ask is made per return. A UI test turns it on, leaves and returns, checks nothing under the cover can be reached, and that a refused unlock stays sealed.
 
+## From apps like Kairo (2026-12-15)
+
+Cinna read the App Store pages of year-in-pixels apps (Pixels, Daylio, Tintle, Nuance, DearMood). Two things nearly all of them have strengthen the timeline itself, so they came first:
+
+- **Share Year.** Pixels and Tintle turn the year into a picture to share; Daylio exports the Year in Pixels as a picture. Kairo's year view has a share button that sends one PNG: the twelve months in their blooms, the year and its average, and nothing else. No note, habit, reminder, goal or photo is drawn. The picture is made only when the person picks where it goes (`YearCard.swift`). A UI test opens the share sheet; the screenshot step shoots the card in light and dark.
+- **Compared with the stretch before.** Pixels' reports compare any period with the one before. The average line now shows the points up or down from the year, month or week before, when both have a mood; VoiceOver says "up 4 from 2025". The core decides it (`compare.rs`): three tests, four planted breaks each caught (measured).
+
+Considered and left for later: writing each day to Apple Health as State of Mind (HealthKit's API since iOS 18), which needs HealthKit write access and its own privacy review; Daylio's On This Day across every past year, where Kairo shows one year ago.
+
 ## What carries over
 
 - The audit (`docs/engineering/AUDIT_2026-11.md`) and the sync design are the list of bugs the core must not have. Each row becomes a core test before its feature counts as done.

@@ -40,6 +40,9 @@ final class Timeline {
     var averageSpan: Span = .year
     /// The average of the week `calendarDay` is in.
     private(set) var weekAverage: Average?
+    /// How the year, month and week `calendarDay` is in compare with the ones before, in points,
+    /// where both have a mood.
+    private(set) var averageChanges: [Span: Int32] = [:]
     /// What the widgets were last handed, so an unchanged month does not redraw them.
     @ObservationIgnored private var lastFed: WidgetSnapshot?
     /// The week `calendarDay` is in, while the calendar shows a week.
@@ -161,10 +164,7 @@ final class Timeline {
         if span == .week {
             await loadWeek()
         }
-        let day = calendarDay
-        if let average = await ask({ try $0.weekAverage(day: day) }) {
-            update(\.weekAverage, to: average)
-        }
+        await loadAverages()
     }
 
     func loadJournal() async {
@@ -344,13 +344,25 @@ final class Timeline {
 
     private func loadCalendar() async {
         await loadYear(shownYear)
+        await loadAverages()
+        if span == .week {
+            await loadWeek()
+        }
+    }
+
+    /// The week's average and how each span compares with the one before.
+    private func loadAverages() async {
         let day = calendarDay
         if let average = await ask({ try $0.weekAverage(day: day) }) {
             update(\.weekAverage, to: average)
         }
-        if span == .week {
-            await loadWeek()
+        var changes: [Span: Int32] = [:]
+        for span in [Span.year, .month, .week] {
+            if let change = await ask({ try $0.averageChange(day: day, span: span) }), let change {
+                changes[span] = change
+            }
         }
+        update(\.averageChanges, to: changes)
     }
 
     private func loadWeek() async {

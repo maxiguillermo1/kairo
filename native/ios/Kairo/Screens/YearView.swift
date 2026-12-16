@@ -530,8 +530,26 @@ struct AverageLine: View {
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
         .sensoryFeedback(.selection, trigger: timeline.averageSpan)
-        .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)" } ?? "\(name) average, no moods yet")
+        .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)\(spokenChange)" } ?? "\(name) average, no moods yet")
         .accessibilityHint("Shows the year's, the month's or the week's average")
+    }
+
+    /// Points up or down from the span before, when both have a mood.
+    private var change: Int32? { timeline.averageChanges[timeline.averageSpan] }
+
+    /// "2025", "last month" or "last week", for VoiceOver.
+    private var before: String {
+        switch timeline.averageSpan {
+        case .year: return String(map.year - 1)
+        case .month: return "last month"
+        case .week: return "last week"
+        }
+    }
+
+    private var spokenChange: String {
+        guard let change else { return "" }
+        if change == 0 { return ", the same as \(before)" }
+        return ", \(change > 0 ? "up" : "down") \(abs(change)) from \(before)"
     }
 
     private func capsule(_ name: String, _ average: Average?, stacked: Bool) -> some View {
@@ -557,6 +575,14 @@ struct AverageLine: View {
                         .foregroundStyle(average.grade.inkOnBloom)
                         .frame(width: badge, height: badge)
                         .background(average.grade.bloom, in: Circle())
+                    if let change, change != 0 {
+                        Text("\(Image(systemName: change > 0 ? "arrow.up" : "arrow.down"))\(abs(change))")
+                            .font(.caption2.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .contentTransition(.numericText())
+                    }
                 }
             } else {
                 Text("No moods yet")

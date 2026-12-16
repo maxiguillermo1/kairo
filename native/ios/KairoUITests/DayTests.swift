@@ -497,5 +497,8 @@ final class DayTests: XCTestCase {
         expect(average, within: 5)
         average.tap()
         waitUntil("the habit line to go with the year's average") { !pattern.exists }
+        // The demo's month is compared with the full month before it.
+        let month = app.buttons.matching(NSPredicate(format: "label CONTAINS 'last month'")).firstMatch
+        expect(month, within: 5, "the month's average says nothing of last month")
     }
 }

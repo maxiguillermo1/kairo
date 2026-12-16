@@ -552,6 +552,12 @@ impl Kairo {
         Ok(Average::of(moods))
     }
 
+    /// The average of the year, month or week `day` is in, less the one before it's, in
+    /// percentage points, when both have a mood.
+    pub fn average_change(&self, day: String, span: Span) -> Result<Option<i32>, KairoError> {
+        Ok(self.store()?.average_change(Day::parse(&day)?, span.into())?)
+    }
+
     /// Makes a goal of showing up on `days` days (30 when 0), and returns the day's goals.
     pub fn add_goal(&self, day: String, title: String, days: u32) -> Result<Vec<DayGoal>, KairoError> {
         let length =

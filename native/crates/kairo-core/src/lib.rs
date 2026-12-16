@@ -5,6 +5,7 @@
 //! time in, and `ChangeClock` turns it into a time later changes can be ordered by.
 
 mod clock;
+mod compare;
 mod day;
 mod error;
 mod export;
