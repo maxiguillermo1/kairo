@@ -29,7 +29,7 @@ fn a_day_view_holds_what_the_four_reads_hold() {
             reminders: vec![],
             photos: vec![],
             goals: vec![],
-            year_ago: None
+            years_ago: Vec::new()
         }
     );
     kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
@@ -572,26 +572,38 @@ fn steps_show_and_keep_their_goal_through_the_boundary() {
 }
 
 #[test]
-fn a_day_view_shows_the_same_day_a_year_before() {
+fn a_day_view_shows_the_same_day_in_each_year_before() {
     let (_dir, kairo) = open();
     kairo.set_mood("2025-12-13".into(), MoodGrade::B).unwrap();
     kairo.set_note("2025-12-13".into(), "Snow".into()).unwrap();
+    kairo.set_mood("2023-12-13".into(), MoodGrade::D).unwrap();
+    kairo.set_mood("2016-12-13".into(), MoodGrade::A).unwrap();
+    kairo.set_mood("2015-12-13".into(), MoodGrade::C).unwrap();
     kairo.set_mood("2027-02-28".into(), MoodGrade::A).unwrap();
-    let ago = kairo.day_view("2026-12-13".into()).unwrap().year_ago.unwrap();
+    let ago = kairo.day_view("2026-12-13".into()).unwrap().years_ago;
+    // The nearest first, a year with no mood skipped, and none more than ten years back.
     assert_eq!(
-        (ago.day.as_str(), ago.mood, ago.note.as_str()),
-        ("2025-12-13", MoodGrade::B, "Snow")
+        ago.iter()
+            .map(|e| (e.day.as_str(), e.mood, e.note.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("2025-12-13", MoodGrade::B, "Snow"),
+            ("2023-12-13", MoodGrade::D, ""),
+            ("2016-12-13", MoodGrade::A, "")
+        ]
     );
-    assert_eq!(kairo.day_view("2026-12-14".into()).unwrap().year_ago, None);
+    assert!(kairo.day_view("2026-12-14".into()).unwrap().years_ago.is_empty());
     assert_eq!(
         kairo
             .day_view("2028-02-29".into())
             .unwrap()
-            .year_ago
-            .map(|entry| entry.day),
-        Some("2027-02-28".into())
+            .years_ago
+            .into_iter()
+            .map(|e| e.day)
+            .collect::<Vec<_>>(),
+        vec!["2027-02-28".to_owned()]
     );
-    assert_eq!(kairo.day_view("0001-06-01".into()).unwrap().year_ago, None);
+    assert!(kairo.day_view("0001-06-01".into()).unwrap().years_ago.is_empty());
 }
 
 #[test]

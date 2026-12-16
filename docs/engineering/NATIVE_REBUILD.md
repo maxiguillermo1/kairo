@@ -157,7 +157,9 @@ Cinna read the App Store pages of year-in-pixels apps (Pixels, Daylio, Tintle, N
 - **Share Year.** Pixels and Tintle turn the year into a picture to share; Daylio exports the Year in Pixels as a picture. Kairo's year view has a share button that sends one PNG: the twelve months in their blooms, the year and its average, and nothing else. No note, habit, reminder, goal or photo is drawn. The picture is made only when the person picks where it goes (`YearCard.swift`). A UI test opens the share sheet; the screenshot step shoots the card in light and dark.
 - **Compared with the stretch before.** Pixels' reports compare any period with the one before. The average line now shows the points up or down from the year, month or week before, when both have a mood; VoiceOver says "up 4 from 2025". The core decides it (`compare.rs`): three tests, four planted breaks each caught (measured).
 
-Considered and left for later: writing each day to Apple Health as State of Mind (HealthKit's API since iOS 18), which needs HealthKit write access and its own privacy review; Daylio's On This Day across every past year, where Kairo shows one year ago.
+- **Every year before.** Daylio's On This Day shows the same date in every year before. The day editor's "A year ago" became one row per earlier year with a mood, nearest first, up to ten years back ("3 years ago"). An FFI test covers skipped years, the ten-year limit and February 29; two planted breaks caught (measured).
+
+Considered and left for later: writing each day to Apple Health as State of Mind (HealthKit's API since iOS 18), which needs HealthKit write access and its own privacy review.
 
 ## What carries over
 

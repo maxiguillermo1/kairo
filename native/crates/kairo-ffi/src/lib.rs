@@ -372,10 +372,13 @@ pub struct DayView {
     pub photos: Vec<String>,
     /// The goals still going, and those done, with where each stands on the day.
     pub goals: Vec<DayGoal>,
-    /// The same day a year before, when it has a mood: what the day editor shows as "A year ago".
-    /// February 29 looks back to February 28.
-    pub year_ago: Option<DayEntry>,
+    /// The same day in each of the ten years before that has a mood, the nearest first: what the
+    /// day editor shows as "A year ago", "2 years ago" and on. February 29 looks back to February 28.
+    pub years_ago: Vec<DayEntry>,
 }
+
+/// How many years back a day looks for the same day.
+const YEARS_AGO: i32 = 10;
 
 /// The open store. Safe to call from any thread; calls take turns.
 #[derive(uniffi::Object)]
@@ -522,9 +525,18 @@ impl Kairo {
             reminders: self.day_reminders(day.clone())?,
             photos: self.day_photos(day.clone())?,
             goals: self.day_goals(day.clone())?,
-            year_ago: match Day::parse(&day)?.step(CoreSpan::Year, -1) {
-                Some(before) => self.store()?.entry(before)?.map(DayEntry::from),
-                None => None,
+            years_ago: {
+                let (day, store) = (Day::parse(&day)?, self.store()?);
+                let mut found = Vec::new();
+                for back in 1..=YEARS_AGO {
+                    let Some(before) = day.step(CoreSpan::Year, -back) else {
+                        break;
+                    };
+                    if let Some(entry) = store.entry(before)? {
+                        found.push(DayEntry::from(entry));
+                    }
+                }
+                found
             },
         })
     }

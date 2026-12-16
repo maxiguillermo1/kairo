@@ -22,7 +22,7 @@ final class Timeline {
     /// day → its goals and where each stands on that day.
     private(set) var goals: [String: [DayGoal]] = [:]
     /// day → the same day a year before, when it had a mood.
-    private(set) var yearAgo: [String: DayEntry] = [:]
+    private(set) var yearsAgo: [String: [DayEntry]] = [:]
     /// day → the paths of its photos, oldest first.
     private(set) var photos: [String: [String]] = [:]
     /// The calendar screen's year. Follows `calendarDay`.
@@ -200,7 +200,7 @@ final class Timeline {
         update(\.habits[day], to: view.habits)
         update(\.reminders[day], to: view.reminders)
         update(\.photos[day], to: view.photos)
-        update(\.yearAgo[day], to: view.yearAgo)
+        update(\.yearsAgo[day], to: view.yearsAgo)
         update(\.goals[day], to: view.goals)
     }
 

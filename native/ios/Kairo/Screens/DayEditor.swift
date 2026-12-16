@@ -117,8 +117,8 @@ struct DayEditor: View {
                 if !Task.isCancelled { saveNote() }
             }
 
-            if let before = timeline.yearAgo[day] {
-                YearAgo(entry: before)
+            ForEach(timeline.yearsAgo[day] ?? [], id: \.day) { before in
+                YearAgo(entry: before, years: DayKey.year(of: day) - DayKey.year(of: before.day))
             }
             ReminderList(day: day)
                 .padding(.top, 4)
@@ -193,10 +193,14 @@ private struct GradeButton: View {
     }
 }
 
-/// "A year ago": the same day last year, its mood and the start of its note. A tap opens it.
+/// "A year ago", "3 years ago": the same day in a year before, its mood and the start of its
+/// note. A tap opens it.
 private struct YearAgo: View {
     @Environment(Timeline.self) private var timeline
     let entry: DayEntry
+    let years: Int
+
+    private var when: String { years == 1 ? "A year ago" : "\(years) years ago" }
 
     var body: some View {
         Button { timeline.pickedDay = entry.day } label: {
@@ -207,7 +211,7 @@ private struct YearAgo: View {
                     .frame(width: 22, height: 22)
                     .background(entry.mood.bloom, in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("A year ago")
+                    Text(when)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     if !entry.note.isEmpty {
@@ -226,7 +230,7 @@ private struct YearAgo: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel("A year ago, \(DayKey.title(for: entry.day)), mood \(entry.mood.letter)\(entry.note.isEmpty ? "" : ", " + entry.note)")
+        .accessibilityLabel("\(when), \(DayKey.title(for: entry.day)), mood \(entry.mood.letter)\(entry.note.isEmpty ? "" : ", " + entry.note)")
         .accessibilityHint("Opens that day")
     }
 }
