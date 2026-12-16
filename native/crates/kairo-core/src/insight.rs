@@ -358,6 +358,36 @@ mod tests {
         );
     }
 
+    /// A day after today can hold a grade: a file read in from a phone whose clock ran ahead, or
+    /// a day graded in a time zone that is already tomorrow here. It is not in "this time last
+    /// year", which ends today.
+    #[test]
+    fn a_day_graded_after_today_is_not_in_this_time_last_year() {
+        let mut store = Store::open_in_memory().unwrap();
+        fill(&mut store, "2025-01-01", "2025-01-30", |_| Some(B));
+        fill(&mut store, "2026-01-01", "2026-01-30", |_| Some(B));
+        // Tomorrow, A+, already in the store.
+        fill(&mut store, "2026-01-31", "2026-01-31", |_| Some(APlus));
+        let found = store.insights(2026, day("2026-01-30")).unwrap();
+        assert!(
+            found.contains(&Insight::SinceLastYear {
+                change: 0,
+                whole_year: false
+            }),
+            "{found:?}"
+        );
+        // Ten such days would lift the average five points if they counted.
+        fill(&mut store, "2026-02-01", "2026-02-10", |_| Some(APlus));
+        let found = store.insights(2026, day("2026-01-30")).unwrap();
+        assert!(
+            found.contains(&Insight::SinceLastYear {
+                change: 0,
+                whole_year: false
+            }),
+            "{found:?}"
+        );
+    }
+
     #[test]
     fn a_point_or_two_is_about_the_same() {
         let mut store = Store::open_in_memory().unwrap();

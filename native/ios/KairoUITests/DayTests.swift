@@ -111,7 +111,7 @@ final class DayTests: XCTestCase {
     func testAReminderIsAddedMarkedDoneAndKept() {
         let store = "uitest-\(UUID().uuidString).db"
         var app = launch(store: store)
-        let field = app.descendants(matching: .any).matching(identifier: "new-reminder").firstMatch
+        let field = app.textFields["new-reminder"]
         expect(field, within: 30, "Today never showed its reminders")
         focus(field)
         field.typeText("Call the bank\n")
@@ -141,7 +141,7 @@ final class DayTests: XCTestCase {
     func testAReminderIsGivenATimeOfDayAndKeepsIt() {
         let store = "uitest-\(UUID().uuidString).db"
         var app = launch(store: store)
-        let field = app.descendants(matching: .any).matching(identifier: "new-reminder").firstMatch
+        let field = app.textFields["new-reminder"]
         expect(field, within: 30, "Today never showed its reminders")
         focus(field)
         field.typeText("Call the bank\n")
@@ -256,6 +256,36 @@ final class DayTests: XCTestCase {
         earlier[2].tap()
         let opened = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", String(year - 3))).firstMatch
         expect(opened, within: 10, "a tap did not open that day")
+    }
+
+    /// Not a check: a slow, held drag across the year for the screen recording (`record-drag.sh`),
+    /// so the preview above the finger can be looked at frame by frame. Skipped in ordinary runs.
+    func testRecordedDragAcrossTheYear() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["KAIRO_RECORD"] != nil, "only for the recording")
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "record-\(UUID().uuidString).db"]
+        app.launch()
+        app.tabBars.buttons["Year"].tap()
+        func day(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", ", \(name),")).firstMatch
+        }
+        // Across a month boundary, slowly, then held, then fast, back the other way.
+        let start = day("September 1")
+        expect(start, within: 20, "the year map never showed")
+        start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.6,
+            thenDragTo: day("October 31").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+            withVelocity: .slow,
+            thenHoldForDuration: 1.5
+        )
+        // The screen's left edge, and the first day of a month at the edge.
+        day("October 1").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.6,
+            thenDragTo: day("July 1").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+            withVelocity: .fast,
+            thenHoldForDuration: 1.5
+        )
+        XCTAssertFalse(app.buttons["More for this day"].exists, "letting go opened a day")
     }
 
     /// The year goes out as a picture through the system's share sheet, from the year view only.
@@ -506,7 +536,7 @@ final class DayTests: XCTestCase {
     func testAGoalIsAddedShownUpForAndKept() {
         let store = "goal-\(UUID().uuidString).db"
         var app = launch(store: store)
-        let field = app.descendants(matching: .any).matching(identifier: "new-goal").firstMatch
+        let field = app.textFields["new-goal"]
         expect(field, within: 30, "Today never showed its goals")
         focus(field)
         field.typeText("Stretch\n")

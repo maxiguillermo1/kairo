@@ -28,11 +28,11 @@ struct YearView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { timeline.step(by: -1) } label: {
+                Button { step(-1) } label: {
                     Label("Previous \(spanWord)", systemImage: "chevron.left")
                 }
                 .accessibilityValue(title)
-                Button { timeline.step(by: 1) } label: {
+                Button { step(1) } label: {
                     Label("Next \(spanWord)", systemImage: "chevron.right")
                 }
                 .accessibilityValue(title)
@@ -67,6 +67,17 @@ struct YearView: View {
     }
 
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    /// Which way the last arrow went, so the next year slides in from that side.
+    @State private var forward = true
+
+    /// An arrow: the next year, month or week slides in from the side it was asked for.
+    private func step(_ by: Int) {
+        forward = by > 0
+        withAnimation(Motion.unless(lessMotion, Motion.settle)) {
+            timeline.step(by: by)
+        }
+    }
+
     /// The year whose picture Share Year is showing.
     @State private var sharing: YearMap?
     /// Press and drag across the year: the day under the finger, and where the finger is. Looking
@@ -103,6 +114,7 @@ struct YearView: View {
         GeometryReader { space in
             ScrollViewReader { scroll in
                 ScrollView {
+                    Group {
                     if let map = timeline.yearMaps[timeline.shownYear] {
                         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
                         LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters), spacing: 22) {
@@ -139,6 +151,13 @@ struct YearView: View {
                     } else {
                         ProgressView().padding(.top, 80)
                     }
+                    }
+                    // A year is a place: the next one comes in from the side the arrow pointed.
+                    .id(timeline.shownYear)
+                    .transition(.asymmetric(
+                        insertion: .push(from: forward ? .trailing : .leading),
+                        removal: .opacity
+                    ))
                 }
                 .scrollDisabled(scrubbed != nil)
                 // This year opens on this month; another year opens at January.
@@ -285,6 +304,10 @@ struct MonthMap: View {
         DayKey.monthName(Int(shape.month))
     }
 
+    private var isThisMonth: Bool {
+        DayKey.year(of: today) == year && DayKey.month(of: today) == Int(shape.month)
+    }
+
     /// Letters in the cells: the setting above, or a Debug build launched with `-KairoLetters YES`
     /// so a screenshot can show them.
     private var letters: Bool {
@@ -297,8 +320,9 @@ struct MonthMap: View {
     var body: some View {
         VStack(alignment: .leading, spacing: large ? 12 : 8) {
             Text(DayKey.monthShort(Int(shape.month)))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                // This month reads first, as Calendar marks it: in full ink, the others quieter.
+                .font(.caption.weight(isThisMonth ? .bold : .semibold))
+                .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .opacity(large ? 0 : 1)
                 .frame(height: large ? 0 : nil)
                 .accessibilityAddTraits(.isHeader)
@@ -690,6 +714,9 @@ struct AverageLine: View {
         .frame(minHeight: Page.control)
         .contentShape(shape)
         .glass(in: shape)
+        // Looks a control's height; answers a finger across 44.
+        .padding(.vertical, stacked ? 0 : (Page.target - Page.control) / 2)
+        .contentShape(Rectangle())
     }
 }
 

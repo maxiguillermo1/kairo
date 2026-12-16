@@ -13,6 +13,8 @@ struct DayEditor: View {
     @State private var gradeTaps = 0
     @State private var confirmingRemoval = false
     @FocusState private var noteFocused: Bool
+    /// The picked grade's bloom is one shape that moves from letter to letter.
+    @Namespace private var moodBar
 
     private var entry: DayEntry? { timeline.entries[day] }
 
@@ -37,29 +39,29 @@ struct DayEditor: View {
                         Image(systemName: "ellipsis")
                             .font(.body.weight(.medium))
                             .foregroundStyle(.secondary)
-                            .frame(minWidth: Page.control, minHeight: Page.control, alignment: .trailing)
+                            .frame(minWidth: Page.target, minHeight: Page.target, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("More for this day")
                 }
             }
             // As tall with the menu as without, so picking a mood does not push the page down.
-            .frame(minHeight: Page.control)
+            .frame(minHeight: Page.target)
 
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel("Mood")
-                // Six letters on one glass bar, the picked one lit with its bloom.
-                LazyVGrid(columns: gradeColumns, spacing: 2) {
+                // Six letters on one glass bar. The picked one is lit with its bloom, and the bloom
+                // slides from the old grade to the new one, so the eye follows the change.
+                LazyVGrid(columns: gradeColumns, spacing: 0) {
                     ForEach(MoodGrade.all, id: \.self) { grade in
-                        GradeButton(grade: grade, chosen: timeline.shownMood(on: day) == grade) {
+                        GradeButton(grade: grade, chosen: timeline.shownMood(on: day) == grade, bar: moodBar) {
                             gradeTaps += 1
                             timeline.setMood(grade, on: day)
                         }
                     }
                 }
-                .padding(3)
-                .glass(in: RoundedRectangle(cornerRadius: textSize.isAccessibilitySize ? 18 : 19, style: .continuous), interactive: false)
-                .animation(lessMotion ? nil : .snappy(duration: 0.2), value: timeline.shownMood(on: day))
+                .glass(in: RoundedRectangle(cornerRadius: Page.target / 2, style: .continuous), interactive: false)
+                .animation(Motion.unless(lessMotion, Motion.select), value: timeline.shownMood(on: day))
                 // One tick for the tap. Not one for each button whose look changed, and none when a
                 // day's grade only arrives from storage.
                 .sensoryFeedback(.selection, trigger: gradeTaps)
@@ -76,15 +78,11 @@ struct DayEditor: View {
             .lineLimit(2...8)
             .textFieldStyle(.plain)
             .submitLabel(.done)
-            // The first Kairo's note well: a soft field with a hairline edge. The whole of it is
-            // the place to tap.
-            .padding(12)
+            // The note is content, so it is no glass: a quiet well, as Notes and Journal write on.
+            // The whole of it is the place to tap.
+            .padding(Space.m)
             .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color(.separator), lineWidth: 0.5)
-            }
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture { noteFocused = true }
             .focused($noteFocused)
@@ -169,6 +167,7 @@ struct DayEditor: View {
 private struct GradeButton: View {
     let grade: MoodGrade
     let chosen: Bool
+    let bar: Namespace.ID
     let action: () -> Void
 
     var body: some View {
@@ -176,12 +175,14 @@ private struct GradeButton: View {
             Text(grade.letter)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(chosen ? grade.inkOnBloom : Color.primary.opacity(0.7))
-                .frame(maxWidth: .infinity, minHeight: Page.control)
+                // The whole bar's height is the place to tap; the bloom sits inside it.
+                .frame(maxWidth: .infinity, minHeight: Page.target)
                 .background {
                     if chosen {
                         Capsule()
                             .fill(grade.bloom)
-                            .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
+                            .padding(4)
+                            .matchedGeometryEffect(id: "picked", in: bar)
                     }
                 }
                 .contentShape(Rectangle())

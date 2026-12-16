@@ -60,6 +60,9 @@ jobs:
       - name: Screenshots into the log
         if: ${{ !cancelled() }}
         run: bash native/scripts/screenshots.sh
+      - name: Hold and drag across the year, recorded, frames into the log
+        if: ${{ !cancelled() }}
+        run: bash native/scripts/record-drag.sh
       # A measurement: it does not fail the job. Compare FLUID lines between revisions.
       - name: How quick Kairo feels (Release, demo year), against the baseline revision
         if: ${{ !cancelled() }}

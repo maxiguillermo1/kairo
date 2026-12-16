@@ -214,15 +214,16 @@ struct ShareYearSheet: View {
                     item: YearPicture(map: map, today: today, format: format, dark: dark),
                     preview: SharePreview("\(String(map.year)) in Kairo", image: Image(systemName: "circle.grid.3x3.fill"))
                 ) {
-                    // The text color on the text-colored capsule: black on white in dark, and back.
                     Text("Share")
                         .font(.body.weight(.semibold))
+                        // The background's color on a text-colored button: dark on light, light on dark.
                         .foregroundStyle(Color(.systemBackground))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color.primary, in: Capsule())
-                        .contentShape(Capsule())
+                        .frame(maxWidth: .infinity, minHeight: 36)
                 }
-                .buttonStyle(PressStyle())
+                // The one thing this sheet is for: the system's prominent glass, in the text color,
+                // so it reads in light and dark without a color of its own competing with the year.
+                .glassButton(prominent: true, tint: .primary)
+                .controlSize(.large)
             }
             .padding(.horizontal, Page.margin)
             .padding(.bottom, 12)

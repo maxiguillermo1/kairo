@@ -107,6 +107,7 @@ struct RootView: View {
             .tabItem { TabLabel("Journal", symbol: "book") }
             .tag(Tab.journal)
         }
+        .tabBarStepsBack()
         .sheet(item: pickedDaySheet) { picked in
             NavigationStack {
                 ScrollView { DayEditor(day: picked.key).padding(.horizontal, Page.margin).padding(.vertical, 16) }

@@ -40,6 +40,9 @@ func doneFill(_ hex: UInt32) -> LinearGradient {
     return LinearGradient(colors: [Color(hex: hex), Color(hex: lighter)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
+/// How far a chip's hit area reaches past its look, above and below, to make 44 points.
+let chipReach = (Page.target - Page.chip) / 2
+
 /// Letters on a done chip.
 let doneInk = Color(hex: 0x1C1C1E)
 
@@ -49,6 +52,7 @@ struct HabitStrip: View {
     let day: String
     @State private var choosing = false
     @State private var taps = 0
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
 
     var body: some View {
         let shown = (timeline.habits[day] ?? []).filter { $0.tracked }
@@ -59,13 +63,14 @@ struct HabitStrip: View {
                 Button("Choose") { choosing = true }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .frame(minWidth: Page.control, minHeight: Page.control, alignment: .trailing)
+                    .frame(minWidth: Page.target, minHeight: Page.target, alignment: .trailing)
                     .contentShape(Rectangle())
                     .accessibilityLabel("Choose which habits show")
             }
             // An outline until done, then the habit's own color.
             GlassGroup(spacing: 6) {
-            FlowLayout(spacing: 6) {
+            // Rows sit 6 points apart to the eye; their 44-point hit areas meet in the middle.
+            FlowLayout(spacing: 6, rowSpacing: 6 - 2 * chipReach) {
                 if timeline.steps.shown {
                     StepsChip(day: day)
                 }
@@ -82,9 +87,11 @@ struct HabitStrip: View {
                     .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                 }
             }
+            .padding(.vertical, -chipReach)
             }
             // One tick for a tap, none when a day's habits only arrive from storage.
             .sensoryFeedback(.selection, trigger: taps)
+            .animation(Motion.unless(lessMotion, Motion.select), value: shown.map(\.checked))
         }
         .sheet(isPresented: $choosing) {
             HabitChooser(day: day)
@@ -180,7 +187,9 @@ private struct HabitChip: View {
             }
         }
         .glass(!done, in: Capsule())
-        .contentShape(Capsule())
+        // Looks 30 points tall, answers a finger across 44, as Apple's guidance asks.
+        .padding(.vertical, chipReach)
+        .contentShape(Rectangle())
     }
 }
 
@@ -212,7 +221,8 @@ private struct StepsChip: View {
                 }
             }
             .glass(!reached, in: Capsule())
-            .contentShape(Capsule())
+            .padding(.vertical, chipReach)
+            .contentShape(Rectangle())
             .animation(.snappy(duration: 0.3), value: reached)
         }
         .buttonStyle(PressStyle())

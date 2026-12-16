@@ -1,8 +1,14 @@
 import SwiftUI
 
-/// Kairo's look in one place, taken from the first Kairo (`src/theme`, `src/components/mood`,
-/// `src/components/habits`): color is the moods' bloom and the habits' own colors, everything else is
-/// the system's own text and fills.
+/// Kairo's design system in one place. Color is the moods' bloom and the habits' own colors;
+/// everything else is the system's own text, fills and Liquid Glass, so the person's days are the
+/// most colorful thing on the screen.
+///
+/// Three layers, as Apple's guidance draws them (HIG, Materials; WWDC25 "Meet Liquid Glass"):
+/// - Content: the year, the month, a note's words, photos. Plain, crisp, never glass.
+/// - Controls: what a finger touches (the mood bar, chips, add rows, the average). Liquid Glass.
+/// - Navigation: tab bar, toolbars, sheets. The system's own glass, left to the system.
+/// Glass never sits on glass; neighbors share one `GlassGroup` so they blend as one surface.
 
 /// One set of page margins, so every screen's edges line up when you move between them.
 enum Page {
@@ -10,9 +16,40 @@ enum Page {
     /// The compact sizes (Maxi, 2026-12-12: smaller, simpler). A row is a line of text with air
     /// around it; a control is just taller than its letters. Text sizes still follow the
     /// person's own setting, and every size grows with it.
-    static let row: CGFloat = 36
+    static let row: CGFloat = 44
     static let control: CGFloat = 32
     static let chip: CGFloat = 30
+    /// The smallest a thing a finger aims at may be, whatever it looks like (HIG, 44 points).
+    static let target: CGFloat = 44
+}
+
+/// The spacing scale. Every gap on a screen is one of these.
+enum Space {
+    static let xs: CGFloat = 4
+    static let s: CGFloat = 8
+    static let m: CGFloat = 12
+    static let l: CGFloat = 16
+    static let xl: CGFloat = 24
+    static let xxl: CGFloat = 32
+}
+
+/// Corner radii. Controls are capsules; a field and a card are rounded rectangles, continuous.
+enum Radius {
+    static let field: CGFloat = 16
+    static let card: CGFloat = 22
+}
+
+/// Kairo's motion: quick, physical, interruptible, and none at all when the person asks for less.
+enum Motion {
+    /// A choice moving from one place to another: the picked grade, a chip turning done.
+    static let select = Animation.snappy(duration: 0.3, extraBounce: 0.06)
+    /// Content settling after a change of place: a year stepping, a sheet's preview resizing.
+    static let settle = Animation.smooth(duration: 0.35)
+
+    /// `animation`, or none when Reduce Motion is on.
+    static func unless(_ reduced: Bool, _ animation: Animation) -> Animation? {
+        reduced ? nil : animation
+    }
 }
 
 /// A section's name in small capitals, as the first Kairo's MOOD, NOTE and HABITS.
@@ -61,6 +98,10 @@ struct AddMark: View {
 /// The habit chips sit in one, as in the first Kairo.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    /// Between rows; less than `spacing` when each view carries its own clear hit area above and
+    /// below, as the habit chips do.
+    var rowSpacing: CGFloat? = nil
+    private var rowGap: CGFloat { rowSpacing ?? spacing }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
@@ -71,7 +112,7 @@ struct FlowLayout: Layout {
         for view in subviews {
             let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if x > 0, x + size.width > width {
-                y += rowHeight + spacing
+                y += rowHeight + rowGap
                 x = 0
                 rowHeight = 0
             }
@@ -89,7 +130,7 @@ struct FlowLayout: Layout {
         for view in subviews {
             let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             if x > bounds.minX, x + size.width > bounds.maxX {
-                y += rowHeight + spacing
+                y += rowHeight + rowGap
                 x = bounds.minX
                 rowHeight = 0
             }
@@ -135,6 +176,8 @@ struct AppearanceToggle: View {
         } label: {
             Image(systemName: dark ? "sun.max" : "moon")
                 .font(.footnote.weight(.medium))
+                // The sun becomes the moon in place, as the system's own symbols change.
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: Page.control, height: Page.control)
                 .contentShape(Rectangle())
         }
@@ -180,6 +223,39 @@ struct GlassGroup<Content: View>: View {
             GlassEffectContainer(spacing: spacing) { content }
         } else {
             content
+        }
+    }
+}
+
+extension View {
+    /// A button in Liquid Glass (iOS 26 and later), the system's own: it lights where it is touched
+    /// and morphs with its neighbors. `prominent` fills it with `tint`, for the one action a
+    /// screen is for. Before iOS 26, the system's bordered buttons.
+    @ViewBuilder
+    func glassButton(prominent: Bool = false, tint: Color? = nil) -> some View {
+        if #available(iOS 26.0, *) {
+            if prominent {
+                buttonStyle(.glassProminent).tint(tint)
+            } else {
+                buttonStyle(.glass).tint(tint)
+            }
+        } else {
+            if prominent {
+                buttonStyle(.borderedProminent).tint(tint)
+            } else {
+                buttonStyle(.bordered).tint(tint)
+            }
+        }
+    }
+
+    /// The tab bar steps back while the content scrolls down, and comes back on the way up, so the
+    /// year has the whole screen when it is being read (iOS 26 and later).
+    @ViewBuilder
+    func tabBarStepsBack() -> some View {
+        if #available(iOS 26.0, *) {
+            tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
         }
     }
 }

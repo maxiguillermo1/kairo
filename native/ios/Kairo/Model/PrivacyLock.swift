@@ -125,12 +125,10 @@ struct LockCover: View {
             } label: {
                 Text("Unlock Kairo")
                     .font(.body.weight(.medium))
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 44)
-                    .contentShape(Capsule())
+                    .padding(.horizontal, Space.s)
             }
-            .buttonStyle(.plain)
-            .glass(in: Capsule(), interactive: true)
+            .glassButton()
+            .controlSize(.large)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
