@@ -69,10 +69,10 @@ struct HabitStrip: View {
                         .frame(minWidth: Page.target, minHeight: Page.control, alignment: .trailing)
                         .reach(from: Page.control)
                 }
-                    .accessibilityLabel("Choose which habits show")
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose which habits show")
             }
-            // An outline until done, then the habit's own color.
-            GlassGroup(spacing: 6) {
+            // A faint fill until done, then the habit's own color.
             FlowLayout(spacing: 6) {
                 if timeline.steps.shown {
                     StepsChip(day: day)
@@ -89,7 +89,6 @@ struct HabitStrip: View {
                     .accessibilityValue(state.checked ? "Done" : "Not done")
                     .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                 }
-            }
             }
             // One tick for a tap, none when a day's habits only arrive from storage.
             .sensoryFeedback(.selection, trigger: taps)
@@ -245,22 +244,14 @@ private struct StepsChip: View {
     }
 }
 
-/// A chip not yet done, as each look draws it: glass, an outline, or a faint fill.
+/// A chip not yet done: a faint fill on the page. Chips are many and small, so they stay plain and
+/// the glass is kept for the mood drops.
 private struct OpenChip: ViewModifier {
     let open: Bool
 
     func body(content: Content) -> some View {
-        switch Look.now {
-        case .current, .glass:
-            content.glass(open, in: Capsule())
-        case .native:
-            content.overlay {
-                if open { Capsule().strokeBorder(Color(.separator), lineWidth: 1) }
-            }
-        case .signature:
-            content.background {
-                if open { Capsule().fill(Color.primary.opacity(0.06)) }
-            }
+        content.background {
+            if open { Capsule().fill(Color.primary.opacity(0.06)) }
         }
     }
 }

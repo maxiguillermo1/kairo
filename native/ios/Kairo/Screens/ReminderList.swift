@@ -66,7 +66,7 @@ struct ReminderList: View {
                     .accessibilityIdentifier("new-reminder")
                     .onSubmit { add() }
             }
-            .lookAddRow()
+            .addRow()
             .padding(.top, 2)
 
         }

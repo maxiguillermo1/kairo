@@ -23,11 +23,11 @@ struct DayPhoto: View {
                         AddMark()
                         // The same grey as the reminder and goal rows' empty fields beside it.
                         Text(saving ? "Saving…" : "Add photos")
-                            .foregroundStyle(Color(uiColor: .placeholderText))
+                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
                     .contentShape(Rectangle())
-                    .lookAddRow()
+                    .addRow()
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -80,6 +80,8 @@ struct DayPhoto: View {
         PhotosPicker(selection: $picked, maxSelectionCount: 12, selectionBehavior: .ordered, matching: .images) {
             label()
         }
+        // The label's own grays, not the app's tint.
+        .buttonStyle(.plain)
         .disabled(saving)
     }
 }

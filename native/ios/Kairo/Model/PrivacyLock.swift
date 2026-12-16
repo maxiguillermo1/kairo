@@ -124,7 +124,7 @@ struct LockCover: View {
                 Task { await lock.unlock() }
             } label: {
                 Text("Unlock Kairo")
-                    .font(.body.weight(.medium))
+                    .font(Typeface.title(.body, weight: .medium))
                     .padding(.horizontal, Space.s)
             }
             .glassButton()

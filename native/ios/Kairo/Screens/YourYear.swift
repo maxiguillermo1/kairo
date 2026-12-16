@@ -10,6 +10,7 @@ struct YourYearButton: View {
         Button { open = true } label: {
             HStack(spacing: 3) {
                 Text("Your \(String(map.year))")
+                    .font(.system(.footnote, design: .serif).weight(.medium).italic())
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .accessibilityHidden(true)
@@ -45,14 +46,16 @@ struct YourYear: View {
             List {
                 Section {
                     ForEach(Array(sentences.enumerated()), id: \.offset) { _, line in
+                        // A sentence about the person's own year, in the serif their notes are in.
                         Text(line)
-                            .font(.body)
+                            .font(Typeface.words)
                             .padding(.vertical, 4)
                     }
                     if let pattern = map.pattern {
                         // It went together with better days, which is not the same as causing them.
                         let icon = Text(Image(systemName: pattern.habit.symbol)).foregroundStyle(Color(hex: pattern.habit.vivid))
                         Text("\(icon) \(pattern.label) days averaged \(pattern.with)%, other days \(pattern.without)%.")
+                            .font(Typeface.words)
                             .padding(.vertical, 4)
                             .accessibilityLabel("\(pattern.label) days averaged \(pattern.with) percent, other days \(pattern.without) percent")
                             .accessibilityIdentifier("habit-pattern")

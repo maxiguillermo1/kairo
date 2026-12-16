@@ -27,25 +27,16 @@ struct YearView: View {
                     }
                 }
             }
-            if Look.now != .glass {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { step(-1) } label: {
-                        Label("Previous \(spanWord)", systemImage: "chevron.left")
-                    }
-                    .accessibilityValue(title)
-                    Button { step(1) } label: {
-                        Label("Next \(spanWord)", systemImage: "chevron.right")
-                    }
-                    .accessibilityValue(title)
-                    .disabled(timeline.calendarAtToday)
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { step(-1) } label: {
+                    Label("Previous \(spanWord)", systemImage: "chevron.left")
                 }
-            }
-        }
-        // The glass look: the year's arrows float over the bottom of the year, in reach of a thumb.
-        .safeAreaInset(edge: .bottom) {
-            if Look.now == .glass {
-                FloatingStepper(title: title, spanWord: spanWord, atToday: timeline.calendarAtToday) { step($0) }
-                    .padding(.bottom, 8)
+                .accessibilityValue(title)
+                Button { step(1) } label: {
+                    Label("Next \(spanWord)", systemImage: "chevron.right")
+                }
+                .accessibilityValue(title)
+                .disabled(timeline.calendarAtToday)
             }
         }
         #if DEBUG
@@ -147,7 +138,9 @@ struct YearView: View {
                         }
                         .coordinateSpace(.named(YearView.grid))
                         .simultaneousGesture(scrub(map))
-                        .overlay(alignment: .topLeading) { scrubLabel(map) }
+                        .overlay {
+                            GeometryReader { grid in scrubLabel(map, width: grid.size.width) }
+                        }
                         .overlay(alignment: .bottomTrailing) { probe }
                         #if DEBUG
                         .task(id: monthFrames.count) {
@@ -181,7 +174,6 @@ struct YearView: View {
                     ))
                 }
                 .scrollDisabled(scrubbed != nil)
-                .background { LookBackground(colors: timeline.recentColors, page: true) }
                 // This year opens on this month; another year opens at January.
                 .task(id: timeline.yearMaps[timeline.shownYear]?.year) {
                     guard timeline.yearMaps[timeline.shownYear] != nil, timeline.shownYear == DayKey.year(of: timeline.today) else { return }
@@ -257,7 +249,7 @@ struct YearView: View {
     }
 
     @ViewBuilder
-    private func scrubLabel(_ map: YearMap) -> some View {
+    private func scrubLabel(_ map: YearMap, width: CGFloat) -> some View {
         if let key = scrubbed {
             let mood = map.days.first { $0.day == key }?.mood
             HStack(spacing: 8) {
@@ -278,9 +270,12 @@ struct YearView: View {
             .frame(minHeight: 40)
             .glass(in: Capsule())
             .fixedSize()
-            // Above the finger, so the finger never covers it.
-            .alignmentGuide(.leading) { $0.width / 2 - finger.x }
-            .alignmentGuide(.top) { $0.height + 44 - finger.y }
+            // Its middle 64 points above the finger, so the finger never covers it. Placed by
+            // `position` in the grid's own space, the space the finger is measured in. (Alignment
+            // guides placed it at the top of the screen: seen in the held-preview screenshot.)
+            // Kept 90 points in from the grid's sides, so at the first and last columns the whole
+            // label stays on the screen.
+            .position(x: min(max(finger.x, 90), max(90, width - 90)), y: finger.y - 64)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .transition(.opacity)
@@ -380,8 +375,9 @@ struct MonthMap: View {
         VStack(alignment: .leading, spacing: large ? 12 : 8) {
             Text(DayKey.monthShort(Int(shape.month)))
                 // This month reads first, as Calendar marks it: in full ink, the others quieter.
-                .font(Look.now.serif ? Font.system(.subheadline, design: .serif).weight(isThisMonth ? .bold : .regular) : Font.caption.weight(isThisMonth ? .bold : .semibold))
-                .foregroundStyle(isThisMonth ? (Look.now == .native ? AnyShapeStyle(.red) : AnyShapeStyle(.primary)) : AnyShapeStyle(.secondary))
+                // The month's name in the serif; this month reads first, in full ink and bold.
+                .font(Typeface.title(.subheadline, weight: isThisMonth ? .bold : .regular))
+                .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .opacity(large ? 0 : 1)
                 .frame(height: large ? 0 : nil)
                 .accessibilityAddTraits(.isHeader)
@@ -391,8 +387,8 @@ struct MonthMap: View {
                 HStack(spacing: gap) {
                     ForEach(Array(MonthMap.weekdays.enumerated()), id: \.offset) { _, letter in
                         Text(letter)
-                            .font(.system(size: large ? 12 : 8, weight: .medium))
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: large ? 12 : 8, weight: .semibold))
+                            .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -442,7 +438,7 @@ struct MonthMap: View {
                         if let ring {
                             context.stroke(
                                 Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
-                                with: .color(key == picked || key == looking ? Color.primary : (Look.now == .native ? Color.red : Color.primary.opacity(0.55))),
+                                with: .color(.primary.opacity(key == picked || key == looking ? 1 : 0.55)),
                                 lineWidth: ring
                             )
                         }
@@ -584,11 +580,11 @@ struct WeekList: View {
                     WeekBadge(mood: day.entry?.mood)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(DayKey.weekdayAndDay(for: day.day))
-                            .font(.subheadline.weight(day.day == timeline.today ? .bold : .semibold))
+                            .font(Typeface.title(.subheadline, weight: day.day == timeline.today ? .bold : .semibold))
                             .foregroundStyle(.primary)
                         if let note = day.entry?.note, !note.isEmpty {
                             Text(note)
-                                .font(.subheadline)
+                                .font(.system(.subheadline, design: .serif))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
@@ -767,66 +763,14 @@ struct AverageLine: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        .font(Look.now.serif ? Font.system(.footnote, design: .serif) : Font.footnote)
+        .font(.footnote)
         .padding(.horizontal, 14)
         .padding(.vertical, stacked ? 10 : 0)
-        .frame(minHeight: Look.now == .glass ? 44 : Page.control)
+        .frame(minHeight: Page.control)
         .contentShape(shape)
-        .modifier(AverageSurface(shape: shape, tint: average?.grade.color))
+        // Glass, faintly the average grade's color: a control, like the mood drops.
+        .glass(in: shape, tint: average?.grade.color.opacity(0.22))
         .reach(from: Page.control)
-    }
-}
-
-/// The average's surface: glass where controls are glass, none where the look keeps the page plain.
-private struct AverageSurface<S: Shape>: ViewModifier {
-    let shape: S
-    let tint: Color?
-
-    func body(content: Content) -> some View {
-        switch Look.now {
-        case .current: content.glass(in: shape)
-        case .glass: content.glass(in: shape, tint: tint?.opacity(0.3))
-        case .native, .signature: content
-        }
-    }
-}
-
-/// The glass look's year arrows: two drops of glass and the year between them, over the content.
-private struct FloatingStepper: View {
-    let title: String
-    let spanWord: String
-    let atToday: Bool
-    let step: (Int) -> Void
-
-    var body: some View {
-        GlassGroup(spacing: 10) {
-            HStack(spacing: 10) {
-                arrow("chevron.left", "Previous \(spanWord)", by: -1)
-                Text(title)
-                    .font(.headline)
-                    .monospacedDigit()
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 50)
-                    .glass(in: Capsule(), interactive: false)
-                    .accessibilityHidden(true)
-                arrow("chevron.right", "Next \(spanWord)", by: 1)
-                    .disabled(atToday)
-                    .opacity(atToday ? 0.4 : 1)
-            }
-        }
-    }
-
-    private func arrow(_ symbol: String, _ name: String, by: Int) -> some View {
-        Button { step(by) } label: {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .frame(width: 50, height: 50)
-                .glass(in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityValue(title)
     }
 }
 

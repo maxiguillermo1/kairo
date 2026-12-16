@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Kairo's design system in one place. Color is the moods' bloom and the habits' own colors;
-/// everything else is the system's own text, fills and Liquid Glass, so the person's days are the
-/// most colorful thing on the screen.
+/// Kairo's design system in one place (the 2026-12 redesign, `docs/engineering/REDESIGN_2026-12.md`).
+/// Color is the moods' bloom and the habits' own colors; everything else is the system's own text,
+/// fills and Liquid Glass, so the person's days are the most colorful thing on the screen.
 ///
-/// Three layers, as Apple's guidance draws them (HIG, Materials; WWDC25 "Meet Liquid Glass"):
-/// - Content: the year, the month, a note's words, photos. Plain, crisp, never glass.
-/// - Controls: what a finger touches (the mood bar, chips, add rows, the average). Liquid Glass.
+/// - Type: New York, the system serif, for what is the person's own (dates, month names, titles,
+///   their notes and their year's sentences); SF for controls and numbers.
+/// - Content: the year, the month, a note's words, photos. Plain, crisp, never glass, never a card.
+/// - Controls: the six mood drops and the average are Liquid Glass, tinted by their grades. Rows
+///   and chips are plain, so the glass that is there is noticed.
 /// - Navigation: tab bar, toolbars, sheets. The system's own glass, left to the system.
 /// Glass never sits on glass; neighbors share one `GlassGroup` so they blend as one surface.
 
@@ -22,6 +24,29 @@ enum Page {
     /// The smallest a thing a finger aims at may be, whatever it looks like (HIG, 44 points).
     /// Reached with `reach`, never by drawing the thing bigger.
     static let target: CGFloat = 44
+}
+
+/// Kairo's type: New York for the person's own words and days, SF for the rest.
+enum Typeface {
+    /// A date, a month's name or a title, in the serif.
+    static func title(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
+        .system(style, design: .serif, weight: weight)
+    }
+
+    /// The person's own writing: a note, a sentence about their year.
+    static let words = Font.system(.body, design: .serif)
+
+    /// The navigation bars' titles in the serif. Called once, before the first bar draws.
+    static func styleBars() {
+        func serif(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle) -> UIFont {
+            let plain = UIFont.systemFont(ofSize: size, weight: weight)
+            let font = plain.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? plain
+            return UIFontMetrics(forTextStyle: style).scaledFont(for: font)
+        }
+        let bar = UINavigationBar.appearance()
+        bar.largeTitleTextAttributes = [.font: serif(34, .bold, .largeTitle)]
+        bar.titleTextAttributes = [.font: serif(17, .semibold, .headline)]
+    }
 }
 
 /// The spacing scale. Every gap on a screen is one of these.
@@ -53,7 +78,7 @@ enum Motion {
     }
 }
 
-/// A section's name in small capitals, as the first Kairo's MOOD, NOTE and HABITS.
+/// A section's name: Mood, Note, Habits.
 struct SectionLabel: View {
     let text: String
 
@@ -62,25 +87,12 @@ struct SectionLabel: View {
     }
 
     var body: some View {
-        Group {
-            switch Look.now {
-            case .current, .glass:
-                Text(text.uppercased())
-                    .font(.caption.weight(.medium))
-                    .tracking(0.6)
-                    .foregroundStyle(.secondary)
-            case .native:
-                // Health's section names: the words, in bold, no capitals shouted.
-                Text(text)
-                    .font(.headline)
-            case .signature:
-                Text(text)
-                    .font(.system(.subheadline, design: .serif).italic())
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityLabel(text)
-        .accessibilityAddTraits(.isHeader)
+        // In the serif's italic, as a margin note names what follows; medium, so it still reads
+        // when small and gray.
+        Text(text)
+            .font(.system(.subheadline, design: .serif).weight(.medium).italic())
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -99,10 +111,9 @@ struct DoneMark: View {
 /// The mark in front of a row that adds something.
 struct AddMark: View {
     var body: some View {
-        Image(systemName: Look.now == .native ? "plus.circle.fill" : "plus")
+        Image(systemName: "plus")
             .font(.subheadline.weight(.light))
-            // Reminders' add button: the app's tint, in the native look.
-            .foregroundStyle(Look.now == .native ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .foregroundStyle(.secondary)
             // As wide as `DoneMark`, so the words of every row start on one line.
             .frame(width: 20)
             .accessibilityHidden(true)
@@ -259,6 +270,13 @@ extension View {
         }
     }
 
+    /// A row that adds something: on the page, with a hairline under it, no container.
+    func addRow() -> some View {
+        overlay(alignment: .bottom) {
+            Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5)
+        }
+    }
+
     /// Answers a finger across `Page.target` without changing what the eye sees or where anything
     /// sits: the hit area reaches past the drawn height, above and below, and the layout does not
     /// move. `limit` caps the reach where a neighbor is closer, so two hit areas meet and never
@@ -268,5 +286,49 @@ extension View {
         return padding(.vertical, out)
             .contentShape(Rectangle())
             .padding(.vertical, -out)
+    }
+}
+
+/// Behind Today: the latest days' moods, softly, at the top of the page, fading into it. A few
+/// gradients drawn once; no blur and no per-frame work. Off with Reduce Transparency.
+struct TodayAura: View {
+    /// The latest days' colors, latest first.
+    let colors: [Color]
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var plain
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color(.systemBackground)
+            if !plain {
+                GeometryReader { space in
+                    ForEach(Array(colors.prefix(5).enumerated()), id: \.offset) { place, color in
+                        Circle()
+                            .fill(RadialGradient(colors: [color.opacity(scheme == .dark ? 0.2 : 0.16), .clear], center: .center, startRadius: 0, endRadius: 170))
+                            .frame(width: 340, height: 340)
+                            .position(x: space.size.width * TodayAura.across[place], y: TodayAura.down[place])
+                    }
+                }
+                .frame(height: 360)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    private static let across: [CGFloat] = [0.12, 0.85, 0.45, 0.05, 0.7]
+    private static let down: [CGFloat] = [20, 60, -30, 160, 190]
+}
+
+extension Timeline {
+    /// The colors of the latest five days with a mood this year, latest first, for Today's aura.
+    var recentColors: [Color] {
+        guard let days = yearMaps[DayKey.year(of: today)]?.days else { return [] }
+        var out: [Color] = []
+        for day in days.reversed() where day.day <= today {
+            out.append(day.mood.color)
+            if out.count == 5 { break }
+        }
+        return out
     }
 }

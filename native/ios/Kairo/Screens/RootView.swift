@@ -78,13 +78,12 @@ struct RootView: View {
                             // A new day is a new editor: the old one saves its note as it goes.
                             .id(timeline.today)
                         ThisMonth()
-                            .lookSection()
                     }
                     .padding(.horizontal, Page.margin)
                     .padding(.top, 8)
                     .padding(.bottom, 32)
                 }
-                .background { LookBackground(colors: timeline.recentColors) }
+                .background { TodayAura(colors: timeline.recentColors) }
                 .navigationTitle("Today")
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -152,7 +151,7 @@ struct RootView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         Text(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
-                            .font(.largeTitle.weight(.bold))
+                            .font(Typeface.title(.largeTitle, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
                         DayEditor(day: shownDay)
                             // Another day is another editor: the one being left saves its note as it

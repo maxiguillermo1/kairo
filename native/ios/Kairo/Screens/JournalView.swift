@@ -11,7 +11,7 @@ struct JournalView: View {
             } else {
                 List {
                     ForEach(months, id: \.title) { month in
-                        Section(month.title) {
+                        Section {
                             ForEach(month.entries, id: \.day) { entry in
                                 JournalRow(entry: entry)
                                     .task {
@@ -21,6 +21,12 @@ struct JournalView: View {
                                     }
                                     .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
                             }
+                        } header: {
+                            // The month in the serif, as the year's month names are.
+                            Text(month.title)
+                                .font(Typeface.title(.headline))
+                                .foregroundStyle(.primary)
+                                .textCase(nil)
                         }
                     }
                 }
@@ -70,12 +76,13 @@ private struct JournalRow: View {
                     .background(entry.mood.bloom, in: Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DayKey.weekdayAndDay(for: entry.day))
-                        .font(.subheadline.weight(.semibold))
+                        .font(Typeface.title(.subheadline))
                         .foregroundStyle(.primary)
                     if !entry.note.isEmpty {
-                        // The person's own words are the content here, so they are not grayed.
+                        // The person's own words are the content here, so they are not grayed, and
+                        // they are in the serif, as they are where they were written.
                         Text(entry.note)
-                            .font(.subheadline)
+                            .font(.system(.subheadline, design: .serif))
                             .foregroundStyle(.primary)
                             .multilineTextAlignment(.leading)
                             .lineLimit(3)
