@@ -78,6 +78,12 @@ enum DayKey {
         return (start..<end).formatted(style)
     }
 
+    /// "Fri, Dec 11" above a finger dragging across the year.
+    static func glance(for key: String) -> String {
+        guard let date = date(for: key) else { return key }
+        return date.formatted(words.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
     /// "Dec 11, 2026" for a journal row.
     static func short(for key: String) -> String {
         guard let date = date(for: key) else { return key }

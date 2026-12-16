@@ -222,6 +222,24 @@ final class DayTests: XCTestCase {
         expect(row, within: 10, "a day from the export is not in the journal")
     }
 
+    /// Holding a day and dragging across the year only looks: letting go opens no day, so a
+    /// look can't become an edit.
+    func testPressAndDragAcrossTheYearOpensNothing() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "scrub-\(UUID().uuidString).db"]
+        app.launch()
+        let year = app.tabBars.buttons["Year"]
+        expect(year, within: 30)
+        year.tap()
+        let from = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tuesday, September 1,'")).firstMatch
+        let to = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wednesday, September 30,'")).firstMatch
+        expect(from, within: 15, "September 1 is not on the year map")
+        from.press(forDuration: 0.8, thenDragTo: to)
+        sleep(1)
+        XCTAssertFalse(app.buttons["More for this day"].exists, "letting go opened a day")
+        XCTAssertFalse(app.buttons["Mood B, Good"].exists, "letting go opened a day's editor")
+    }
+
     /// The year goes out as a picture through the system's share sheet, from the year view only.
     func testTheYearOpensTheShareSheetAsAPicture() {
         let app = XCUIApplication()

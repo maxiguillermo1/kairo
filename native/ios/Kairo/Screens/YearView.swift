@@ -61,6 +61,12 @@ struct YearView: View {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     /// The year whose picture Share Year is showing.
     @State private var sharing: YearMap?
+    /// Press and drag across the year: the day under the finger, and where the finger is. Looking
+    /// only: letting go changes and opens nothing.
+    @State private var scrubbed: String?
+    @State private var finger: CGPoint = .zero
+    /// month → where its days are drawn, in the year grid's space.
+    @State private var monthFrames: [Int: CGRect] = [:]
 
     /// "2026", "December 2026" or "Dec 6 – 12, 2026".
     private var title: String {
@@ -98,13 +104,19 @@ struct YearView: View {
                                     shape: month,
                                     days: moods[Int(month.month)] ?? [],
                                     today: timeline.today,
-                                    picked: timeline.pickedDay
+                                    picked: timeline.pickedDay,
+                                    looking: scrubbed,
+                                    drawn: { monthFrames[Int(month.month)] = $0 }
                                 ) { key in
                                     timeline.pickedDay = key
                                 }
                                 .id(Int(month.month))
                             }
                         }
+                        .coordinateSpace(.named(YearView.grid))
+                        .simultaneousGesture(scrub(map))
+                        .overlay(alignment: .topLeading) { scrubLabel(map) }
+                        .sensoryFeedback(.selection, trigger: scrubbed) { _, now in now != nil }
                         .padding(.horizontal, Page.margin)
                         .padding(.top, 12)
                         Legend()
@@ -120,12 +132,72 @@ struct YearView: View {
                         ProgressView().padding(.top, 80)
                     }
                 }
+                .scrollDisabled(scrubbed != nil)
                 // This year opens on this month; another year opens at January.
                 .task(id: timeline.yearMaps[timeline.shownYear]?.year) {
                     guard timeline.yearMaps[timeline.shownYear] != nil, timeline.shownYear == DayKey.year(of: timeline.today) else { return }
                     scroll.scrollTo(DayKey.month(of: timeline.today), anchor: .center)
                 }
             }
+        }
+    }
+
+    static let grid = "yearGrid"
+
+    /// Hold a moment, then drag: each day under the finger shows its date and mood above it.
+    private func scrub(_ map: YearMap) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.3)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(YearView.grid)))
+            .onChanged { value in
+                guard case .second(true, let drag) = value, let drag else { return }
+                finger = drag.location
+                if let key = day(at: drag.location), key <= timeline.today, key != scrubbed {
+                    scrubbed = key
+                }
+            }
+            .onEnded { _ in scrubbed = nil }
+    }
+
+    /// The day under a point of the year grid, from where each month drew its days.
+    private func day(at point: CGPoint) -> String? {
+        for (month, frame) in monthFrames where frame.contains(point) {
+            guard let shape = timeline.yearMaps[timeline.shownYear]?.months.first(where: { Int($0.month) == month }) else { continue }
+            let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
+            if let day = MonthMap.day(at: local, width: frame.width, gap: MonthMap.smallGap, shape: shape) {
+                return DayKey.key(year: timeline.shownYear, month: month, day: day)
+            }
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private func scrubLabel(_ map: YearMap) -> some View {
+        if let key = scrubbed {
+            let mood = map.days.first { $0.day == key }?.mood
+            HStack(spacing: 8) {
+                if let mood {
+                    Text(mood.letter)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(mood.inkOnBloom)
+                        .frame(width: 22, height: 22)
+                        .background(mood.bloom, in: Circle())
+                }
+                Text(DayKey.glance(for: key))
+                    .font(.subheadline.weight(.semibold))
+                if mood == nil {
+                    Text("No mood").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 40)
+            .glass(in: Capsule())
+            .fixedSize()
+            // Above the finger, so the finger never covers it.
+            .alignmentGuide(.leading) { $0.width / 2 - finger.x }
+            .alignmentGuide(.top) { $0.height + 44 - finger.y }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .transition(.opacity)
         }
     }
 
@@ -184,6 +256,10 @@ struct MonthMap: View {
     let days: [DayMood]
     let today: String
     let picked: String?
+    /// The day under a press-and-drag, ringed like the picked one.
+    var looking: String? = nil
+    /// Told where the days are drawn, in the year grid's space, for press-and-drag.
+    var drawn: ((CGRect) -> Void)? = nil
     /// The Month view: one month across the screen, more space between days, no small name.
     var large = false
     let pick: (String) -> Void
@@ -192,7 +268,8 @@ struct MonthMap: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var gap: CGFloat { large ? 8 : 3 }
+    static let smallGap: CGFloat = 3
+    private var gap: CGFloat { large ? 8 : MonthMap.smallGap }
     /// Sunday first, as the core lays the weeks out.
     private static let weekdays = ["S", "M", "T", "W", "T", "F", "S"]
 
@@ -241,7 +318,7 @@ struct MonthMap: View {
                         // Today and the picked day wear a ring. It is drawn inside the day's own
                         // square, with the day shrunk inside it, so a day on the month's edge keeps a
                         // whole circle and the ring never touches its neighbours.
-                        let ring: CGFloat? = key == picked ? max(2, cell * 0.06) : (key == today ? max(1.5, cell * 0.045) : nil)
+                        let ring: CGFloat? = key == picked || key == looking ? max(2, cell * 0.06) : (key == today ? max(1.5, cell * 0.045) : nil)
                         let rect = ring.map { cellRect.insetBy(dx: $0 + max(1, cell * 0.07), dy: $0 + max(1, cell * 0.07)) } ?? cellRect
                         // The first Kairo's days: a circle, in the grade's bloom.
                         let path = Path(ellipseIn: rect)
@@ -274,7 +351,7 @@ struct MonthMap: View {
                         if let ring {
                             context.stroke(
                                 Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
-                                with: .color(.primary.opacity(key == picked ? 1 : 0.55)),
+                                with: .color(.primary.opacity(key == picked || key == looking ? 1 : 0.55)),
                                 lineWidth: ring
                             )
                         }
@@ -312,6 +389,7 @@ struct MonthMap: View {
                 }
             }
             .aspectRatio(7.0 / CGFloat(rows), contentMode: .fit)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(YearView.grid)) } action: { drawn?($0) }
         }
         .accessibilityElement(children: .contain)
     }
@@ -334,7 +412,15 @@ struct MonthMap: View {
     }
 
     private func day(at point: CGPoint, cell: CGFloat) -> Int? {
-        let step = cell + gap
+        MonthMap.day(at: point, step: cell + gap, shape: shape)
+    }
+
+    /// The day of `shape` at a point of its drawing `width` wide, the days `gap` apart.
+    static func day(at point: CGPoint, width: CGFloat, gap: CGFloat, shape: MonthShape) -> Int? {
+        day(at: point, step: (width - gap * 6) / 7 + gap, shape: shape)
+    }
+
+    private static func day(at point: CGPoint, step: CGFloat, shape: MonthShape) -> Int? {
         guard step > 0, point.x >= 0, point.y >= 0 else { return nil }
         let slot = Int(point.y / step) * 7 + min(Int(point.x / step), 6)
         let day = slot - Int(shape.firstWeekday) + 1
