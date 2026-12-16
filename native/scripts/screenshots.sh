@@ -73,6 +73,7 @@ if [ -n "$PHONE" ]; then
   # Your year and Share Year as they open, over three years of days.
   EXTRA="-KairoDemoYears 3 -KairoOpen yourYear" shoot "$PHONE" phone-yours light large year
   EXTRA="-KairoOpen share" shoot "$PHONE" phone-share dark large year
+  EXTRA="-KairoOpen settings" shoot "$PHONE" phone-settings light large today
   EXTRA="-KairoDemoYears 3" shoot "$PHONE" phone-years light large today
   # A person on their first day: nothing graded yet.
   DEMO=NO EXTRA="-KairoStore first-day.db" shoot "$PHONE" phone-new light large today year

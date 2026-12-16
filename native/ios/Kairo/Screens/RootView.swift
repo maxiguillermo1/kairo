@@ -53,6 +53,10 @@ struct RootView: View {
         .showsProblems()
         .onAppear { LaunchLog.todayDrawn() }
         .sheet(isPresented: $settingsShown) { SettingsView() }
+        #if DEBUG
+        // A screenshot of Settings: a Debug build launched with `-KairoOpen settings`.
+        .task { if UserDefaults.standard.string(forKey: "KairoOpen") == "settings" { settingsShown = true } }
+        #endif
     }
 
     private var settingsButton: some View {
