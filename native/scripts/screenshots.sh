@@ -83,6 +83,11 @@ if [ -n "$PHONE" ]; then
 fi
 # The smallest iPhone the app runs on, where the year is tightest.
 SMALL=$(device "iPhone SE" || device "iPhone 16e" || true)
+if [ -z "$SMALL" ]; then
+  # Not installed on this Mac: make one from Xcode's own device types, with the newest iOS here.
+  RUNTIME=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys; r=[x["identifier"] for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS"]; print(r[-1] if r else "")')
+  SMALL=$(xcrun simctl create "Kairo Small" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME" 2>/dev/null || true)
+fi
 if [ -n "$SMALL" ]; then
   start "$SMALL"
   shoot "$SMALL" small light large today year
