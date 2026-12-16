@@ -6,6 +6,7 @@ struct DayEditor: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @Environment(\.colorScheme) private var scheme
     let day: String
 
     @State private var note = ""
@@ -23,7 +24,8 @@ struct DayEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center) {
+            // The menu stays by the date's first line when large text wraps it.
+            HStack(alignment: .firstTextBaseline) {
                 DayHeading(day: day)
                 Spacer()
                 if entry != nil {
@@ -61,9 +63,10 @@ struct DayEditor: View {
                 TextField(
                     "Note",
                     text: $note,
-                    prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a short note").foregroundStyle(.secondary),
+                    prompt: Text(""),
                     axis: .vertical
                 )
+                .hint(entry == nil ? "Pick a mood, then add a note" : "Add a short note", shown: note.isEmpty, alignment: .topLeading)
                 .lineLimit(2...8)
                 .textFieldStyle(.plain)
                 .submitLabel(.done)
@@ -163,7 +166,8 @@ struct DayEditor: View {
                             .font(.headline)
                             .foregroundStyle(Color.primary)
                             .frame(maxWidth: .infinity, minHeight: Page.target + 4)
-                            .glass(in: Capsule(), tint: grade.color.opacity(chosen ? 0.75 : 0.14))
+                            // Fainter on black, where a low tint of a dark color turns muddy.
+                            .glass(in: Capsule(), tint: grade.color.opacity(chosen ? 0.75 : (scheme == .dark ? 0.09 : 0.14)))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)

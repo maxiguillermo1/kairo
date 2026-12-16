@@ -49,8 +49,9 @@ struct GoalList: View {
             }
             HStack(spacing: 12) {
                 AddMark()
-                TextField("Goal", text: $draft, prompt: Text("Add a goal, 30 days").foregroundStyle(.secondary))
+                TextField("Goal", text: $draft, prompt: Text(""))
                     .textFieldStyle(.plain)
+                    .hint("Add a goal, 30 days", shown: draft.isEmpty)
                     .submitLabel(.done)
                     .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
                     .contentShape(Rectangle())

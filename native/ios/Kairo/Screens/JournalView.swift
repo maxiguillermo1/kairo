@@ -20,6 +20,8 @@ struct JournalView: View {
                                         }
                                     }
                                     .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
+                                    // The line starts under the words, as the week's does.
+                                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 42 }
                             }
                         } header: {
                             // The month in the serif, as the year's month names are.
@@ -65,10 +67,13 @@ private struct JournalRow: View {
     let entry: DayEntry
     /// Grows with the text, so "A+" set very large still sits inside its badge.
     @ScaledMetric(relativeTo: .subheadline) private var badge: CGFloat = 30
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Button { timeline.pickedDay = entry.day } label: {
-            HStack(alignment: .top, spacing: 12) {
+            // At very large text the badge sits over the words, so a note keeps the width to read.
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
                 Text(entry.mood.letter)
                     .font(.caption.weight(.bold))
                     .foregroundStyle(entry.mood.inkOnBloom)

@@ -208,10 +208,10 @@ struct AppearanceToggle: View {
     }
 }
 
-/// Liquid Glass for Kairo's controls (iOS 26 and later): the switch, the mood bar, chips, the
-/// add rows and the average. Content (the year, the month, the note's words, photos) stays plain,
-/// as Apple's guidance asks: glass is the layer you touch, not what you read. Before iOS 26 the
-/// same shapes take a quiet system fill.
+/// Liquid Glass for Kairo's controls (iOS 26 and later): the mood drops, the average, Your year,
+/// the open Duo's switch, the add-photo tile. Content (the year, the month, the note's words,
+/// photos) stays plain, as Apple's guidance asks: glass is the layer you touch, not what you read.
+/// Before iOS 26 the same shapes take a quiet system fill.
 extension View {
     @ViewBuilder
     func glass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = true) -> some View {
@@ -266,6 +266,21 @@ extension View {
                 buttonStyle(.borderedProminent).tint(tint)
             } else {
                 buttonStyle(.bordered).tint(tint)
+            }
+        }
+    }
+
+    /// The words an empty field shows, in the secondary gray. A field's own prompt is drawn in the
+    /// system's lighter placeholder gray whatever style it is given (seen in the screenshots), too
+    /// faint beside "Add photos". Hidden from VoiceOver, which reads the field's label.
+    func hint(_ words: String, shown: Bool, alignment: Alignment = .leading) -> some View {
+        background(alignment: alignment) {
+            if shown {
+                Text(words)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
     }

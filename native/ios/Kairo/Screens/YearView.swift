@@ -155,12 +155,23 @@ struct YearView: View {
                         .padding(.top, 12)
                         Legend()
                             .padding(.top, 28)
-                        AverageLine(map: map)
-                            .padding(.top, 12)
-                        if map.pattern != nil || !(timeline.insights[timeline.shownYear] ?? []).isEmpty {
-                            YourYearButton(map: map)
-                                .padding(.top, 6)
+                        // The year's two controls, the average and Your year, as glass side by side
+                        // that blend where they meet; one over the other when text is large.
+                        let reflects = map.pattern != nil || !(timeline.insights[timeline.shownYear] ?? []).isEmpty
+                        GlassGroup(spacing: 8) {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 8) {
+                                    AverageLine(map: map, spread: false)
+                                    if reflects { YourYearButton(map: map) }
+                                }
+                                VStack(spacing: 8) {
+                                    AverageLine(map: map)
+                                    if reflects { YourYearButton(map: map) }
+                                }
+                            }
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 16)
                         Spacer().frame(height: 32)
                     } else {
                         ProgressView().padding(.top, 80)
@@ -665,6 +676,8 @@ struct AverageLine: View {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     @ScaledMetric(relativeTo: .caption2) private var badge: CGFloat = 20
     let map: YearMap
+    /// Takes the screen's width, centered. Off beside Your year.
+    var spread = true
 
     private var showing: (name: String, average: Average?) {
         switch timeline.averageSpan {
@@ -701,7 +714,7 @@ struct AverageLine: View {
             }
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: spread ? .infinity : nil)
         .sensoryFeedback(.selection, trigger: timeline.averageSpan)
         .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)\(spokenChange)" } ?? "\(name) average, no moods yet")
         .accessibilityHint("Shows the year's, the month's or the week's average")

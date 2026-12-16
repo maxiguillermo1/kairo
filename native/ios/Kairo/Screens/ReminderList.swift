@@ -55,8 +55,11 @@ struct ReminderList: View {
 
             HStack(spacing: 12) {
                 AddMark()
-                TextField("Reminder", text: $draft, prompt: Text("Add a reminder").foregroundStyle(.secondary))
+                // An empty prompt: the hint behind the field is the words shown, so the field's
+                // own title is never drawn over them.
+                TextField("Reminder", text: $draft, prompt: Text(""))
                     .textFieldStyle(.plain)
+                    .hint("Add a reminder", shown: draft.isEmpty)
                     .submitLabel(.done)
                     // The field is the whole row's width and height, so any tap on the row is a
                     // tap on the field itself; no second gesture competes with it.

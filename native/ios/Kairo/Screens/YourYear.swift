@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// "Your year": the quiet way into what can fairly be said about a year. One line under the
-/// average; the sentences wait behind it, so the year itself stays the whole screen.
+/// "Your year": the quiet way into what can fairly be said about a year. A glass capsule beside
+/// the average; the sentences wait behind it, so the year itself stays the whole screen.
 struct YourYearButton: View {
     @State private var open = false
     let map: YearMap
@@ -16,9 +16,12 @@ struct YourYearButton: View {
                     .accessibilityHidden(true)
             }
             .font(.footnote.weight(.medium))
-            .foregroundStyle(.secondary)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Page.control)
+            .contentShape(Capsule())
+            .glass(in: Capsule())
+            .reach(from: Page.control)
         }
         .buttonStyle(.plain)
         .accessibilityHint("A few things your days say about \(String(map.year))")
