@@ -87,3 +87,31 @@ Both scorings put C first and B's mood drops as the best single control. The shi
 
 The `-KairoLook` switch and the two other directions are deleted. Their screenshots stay in the
 report.
+
+## e/acc's review of the built redesign, and what was done about it
+
+Verdict at `0378104`: PARTIAL. Today read as new; Year, Journal and Settings read as the old screens
+in a new type. Fixed in `04899da`:
+
+- The empty fields' hints were the system's paler placeholder gray. They are now drawn in the
+  secondary gray behind fields with an empty prompt, so nothing is drawn twice (seen at `04899da`).
+- The Year's average and Your year are glass side by side, blending where they meet.
+- Unpicked drops are fainter on black (0.09 instead of 0.14), where the tint turned muddy.
+- At very large text a journal note takes the row's width; its line starts under the words.
+- The open Duo's Today has the aura; the day's menu stays by the date's first line.
+
+Not done: the Year's grid itself is unchanged apart from the serif month names, by choice (the map
+is the content and stays plain).
+
+## Measured on the final build (`04899da`, CI run 49903211192, Release, iPhone Simulator)
+
+| | baseline `b2c7dc7` | `04899da` | change |
+|---|---|---|---|
+| Opening (AppLaunch), 10 runs | 3.322 s (2.845 to 4.122) | 3.162 s (2.830 to 3.699) | -4.8 %, ranges overlap |
+| Picking moods, 16 runs | 11.606 s | 4.831 s | -58.4 % |
+| Switching tabs, 16 runs | 8.784 s | 9.714 s | +10.6 % |
+| Scrolling the journal, 10 runs | | 2.584 s dragging and deceleration | no baseline |
+
+Switching tabs was already +9.7 % at `2356234`, before the redesign, so the redesign did not add it
+(two runs, inferred). Its cause is not found yet; it sits somewhere in the 53 native commits since
+the baseline.
