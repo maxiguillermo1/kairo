@@ -34,7 +34,7 @@ shoot() {
   for tab in "$@"; do
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null || true
     # shellcheck disable=SC2086
-    xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo YES -KairoTab "$tab" ${EXTRA:-} > /dev/null
+    xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo "${DEMO:-YES}" -KairoTab "$tab" ${EXTRA:-} > /dev/null
     sleep 7
     xcrun simctl io "$udid" screenshot "$OUT/$label-$tab.png" > /dev/null
     sips -Z 1000 -s format jpeg -s formatOptions 45 "$OUT/$label-$tab.png" --out "$OUT/$label-$tab.jpg" > /dev/null
@@ -70,11 +70,28 @@ if [ -n "$PHONE" ]; then
   EXTRA="-KairoCard YES" shoot "$PHONE" phone-card light large year
   EXTRA="-KairoCard YES" shoot "$PHONE" phone-card-dark dark large year
   EXTRA="-KairoCard YES -KairoCardFormat tall" shoot "$PHONE" phone-card-tall light large year
+  # Your year and Share Year as they open, over three years of days.
+  EXTRA="-KairoDemoYears 3 -KairoOpen yourYear" shoot "$PHONE" phone-yours light large year
+  EXTRA="-KairoOpen share" shoot "$PHONE" phone-share dark large year
+  EXTRA="-KairoDemoYears 3" shoot "$PHONE" phone-years light large today
+  # A person on their first day: nothing graded yet.
+  DEMO=NO EXTRA="-KairoStore first-day.db" shoot "$PHONE" phone-new light large today year
   # The calendar's other two views.
   EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year
   finish "$PHONE"
 fi
+# The smallest iPhone the app runs on, where the year is tightest.
+SMALL=$(device "iPhone SE" || device "iPhone 16e" || true)
+if [ -n "$SMALL" ]; then
+  start "$SMALL"
+  shoot "$SMALL" small light large today year
+  shoot "$SMALL" small-dark dark large year
+  finish "$SMALL"
+else
+  echo "No small iPhone Simulator here: the tightest layout was not photographed."
+fi
+
 # The App Store's required set: a 6.9-inch iPhone, full size, with Apple's clean status bar. They
 # go into the reports artifact (build/reports/appstore), not the log.
 MAX=$(device "iPhone 17 Pro Max" || true)

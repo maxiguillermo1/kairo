@@ -51,6 +51,14 @@ struct YearView: View {
             }
         }
         #endif
+        #if DEBUG
+        // A screenshot of Share Year: a Debug build launched with `-KairoOpen share`.
+        .task(id: timeline.yearMaps[timeline.shownYear]?.year) {
+            if UserDefaults.standard.string(forKey: "KairoOpen") == "share", sharing == nil {
+                sharing = timeline.yearMaps[timeline.shownYear]
+            }
+        }
+        #endif
         .sheet(item: $sharing) { map in
             ShareYearSheet(map: map, today: timeline.today)
         }

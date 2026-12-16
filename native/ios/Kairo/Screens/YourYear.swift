@@ -21,6 +21,10 @@ struct YourYearButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("A few things your days say about \(String(map.year))")
+        #if DEBUG
+        // A screenshot of Your year: a Debug build launched with `-KairoOpen yourYear`.
+        .task { if UserDefaults.standard.string(forKey: "KairoOpen") == "yourYear" { open = true } }
+        #endif
         .sheet(isPresented: $open) {
             YourYear(map: map)
                 .presentationDetents([.medium, .large])
