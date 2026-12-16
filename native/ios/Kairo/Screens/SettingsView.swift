@@ -31,56 +31,12 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Your days, reminders, habits and photos are kept on this iPhone. Kairo sends nothing anywhere. Steps, if you turn them on, are read from Health on this iPhone and never kept.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } header: {
-                    Text("Your data")
-                }
-
-                Section {
-                    Button {
-                        makeExport()
-                    } label: {
-                        HStack {
-                            Text("Export My Data")
-                            Spacer()
-                            if making { ProgressView() }
-                        }
-                    }
-                    .disabled(making || reading)
-                } footer: {
-                    Text("A file of your days, habits, reminders and goals, to keep wherever you choose. Any Kairo can read it back in. Photos stay on this iPhone.")
-                }
-
-                Section {
-                    Button {
-                        chooseFile()
-                    } label: {
-                        HStack {
-                            Text("Bring In a Kairo Export")
-                            Spacer()
-                            if reading { ProgressView() }
-                        }
-                    }
-                    .disabled(reading)
-                } footer: {
-                    Text("In the old Kairo, open Settings, tap Export My Data and save the file. Then choose it here. Its days, habits and reminders are added to what is here. Where both have the same day, the newer change is kept. Goals are not read in yet.")
-                }
-
-                Section {
-                    Button("Clear All Data", role: .destructive) { confirming = true }
-                } footer: {
-                    Text("Removes every day, reminder, habit and photo from Kairo on this iPhone. Your photo library is not changed.")
-                }
-
-                Section {
                     Toggle("Lock with \(lock.method)", isOn: Binding(
                         get: { lock.enabled },
                         set: { on in
                             Task {
                                 if let failure = await lock.set(on) {
-                                    outcome = Outcome(read: false, words: failure, title: "Kairo was not locked")
+                                    outcome = Outcome(read: false, words: failure, title: on ? "Kairo was not locked" : "The lock is still on")
                                 }
                             }
                         }
@@ -95,6 +51,39 @@ struct SettingsView: View {
                             Text(choice.name).tag(choice)
                         }
                     }
+                }
+
+                Section {
+                    Button {
+                        makeExport()
+                    } label: {
+                        HStack {
+                            Text("Export My Data")
+                            Spacer()
+                            if making { ProgressView() }
+                        }
+                    }
+                    .disabled(making || reading)
+                    Button {
+                        chooseFile()
+                    } label: {
+                        HStack {
+                            Text("Bring In a Kairo Export")
+                            Spacer()
+                            if reading { ProgressView() }
+                        }
+                    }
+                    .disabled(reading)
+                } header: {
+                    Text("Your data")
+                } footer: {
+                    Text("Everything stays on this iPhone, and Kairo sends nothing anywhere. An export is a file of your days, habits, reminders and goals that any Kairo can read back; photos stay here. Bringing one in adds its days, and where both have the same day the newer change is kept. Steps, if you turn them on, are read from Health and never kept.")
+                }
+
+                Section {
+                    Button("Clear All Data", role: .destructive) { confirming = true }
+                } footer: {
+                    Text("Removes every day, reminder, habit, goal and photo from Kairo on this iPhone. Your photo library is not changed.")
                 }
 
                 Section {
