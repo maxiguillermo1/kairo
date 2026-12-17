@@ -659,7 +659,7 @@ impl Store {
     /// Removes every day, habit check-off, habit choice, reminder and goal: what Clear All Data promises.
     /// The phone's own id and the change clock stay, so what is made next still orders after
     /// everything made before.
-    pub fn clear_all(&mut self) -> Result<(), CoreError> {
+    pub fn clear_all(   &mut self   ) -> Result<(), CoreError> {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM mood_entries; DELETE FROM removed_days; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;
