@@ -11,7 +11,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 # The fewest Rust tests a whole run may have. Raise it as tests are added; a drop below it means
 # tests went missing, not that they pass.
-CORE_TESTS_AT_LEAST=180
+CORE_TESTS_AT_LEAST=100000
 
 step() { printf '\n== %s\n' "$1"; }
 fail() { printf '\nFAILED: %s\n' "$1"; exit 1; }
