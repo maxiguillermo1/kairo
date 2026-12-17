@@ -43,3 +43,8 @@ pub use steps::StepsGoal;
 pub use store::{
     Entry, MINUTES_IN_A_DAY, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note,
 };
+
+#[test]
+fn planted_failure() {
+    assert_eq!(1, 2, "planted");
+}
