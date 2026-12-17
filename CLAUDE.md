@@ -66,7 +66,9 @@ Decision 25: Kairo is being rebuilt as a native iPhone app, Swift screens over a
 
 | Purpose | Command |
 |---|---|
+| Every native check in one command: Rust format, Clippy, tests with a floor on how many ran, and the palette, privacy-manifest, entitlement, phone-script and bindings checks; on a Mac also the app and every UI test, each of which must have run. CI's core job runs this script | `bash native/scripts/verify.sh` |
 | The core's tests, lint and format (any machine) | `cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check` |
+| A test run's log holds every declared test, none failed and none skipped that may not (`--self-test` judges planted logs) | `python3 native/scripts/check_test_log.py --self-test` |
 | Build the core for iPhone, generate the Swift API and the Xcode project, build the app and run its UI tests in a Simulator (Mac only; CI runs it in `.github/workflows/native.yml`) | `bash native/scripts/build.sh` |
 | Update native Kairo on the iPhone and open it, in one command from any folder, as Media Vault's `scripts/ios/phone.sh` does: gets the newest `main`, builds, installs, opens, prints the launch time (Mac only; `--no-pull` builds what is there) | `bash ~/Developer/kairo/scripts/ios/phone.sh` |
 | That script proven on any machine with stand-ins for Xcode, cargo and the phone, through each state the Mac can be in (CI runs it) | `bash native/scripts/phone-selftest.sh` |

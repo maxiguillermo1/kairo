@@ -8,6 +8,8 @@ struct DayEditor: View {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     @Environment(\.colorScheme) private var scheme
     @Namespace private var pickedMood
+    /// How long a note may be, in Unicode scalars, as the core counts. Asked of the core once.
+    static let noteLimit = Int(noteMaxChars())
     let day: String
 
     @State private var note = ""
@@ -78,7 +80,7 @@ struct DayEditor: View {
                 .disabled(entry == nil)
                 .accessibilityLabel("Note")
                 .accessibilityIdentifier("day-note")
-                .accessibilityHint(entry == nil ? "Pick a mood first" : "Up to \(noteMaxChars()) characters")
+                .accessibilityHint(entry == nil ? "Pick a mood first" : "Up to \(DayEditor.noteLimit) characters")
                 .onChange(of: note) { _, text in
                     // A note is one short paragraph, and the core keeps it as one. Return ends the note
                     // here, so a line break is never typed and then silently taken out.
@@ -89,11 +91,16 @@ struct DayEditor: View {
                     }
                     // The core counts the same way and cuts there. Stopping here, on a whole character,
                     // means it never has to cut one in half.
-                    var kept = text
-                    while kept.unicodeScalars.count > Int(noteMaxChars()) {
-                        kept.removeLast()
+                    // One pass over the characters, so a long paste costs its length once.
+                    guard text.unicodeScalars.count > DayEditor.noteLimit else { return }
+                    var count = 0
+                    var end = text.startIndex
+                    for character in text {
+                        count += character.unicodeScalars.count
+                        if count > DayEditor.noteLimit { break }
+                        end = text.index(after: end)
                     }
-                    if kept != text { note = kept }
+                    note = String(text[..<end])
                 }
                 .onChange(of: noteFocused) { _, focused in
                     if !focused { saveNote() }
@@ -174,9 +181,10 @@ struct DayEditor: View {
                 let chosen = shown == grade
                 Button { pick(grade) } label: {
                     Text(grade.letter)
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(chosen ? grade.inkOnBloom : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: Page.target)
+                        .frame(maxWidth: .infinity, minHeight: Page.control + 4)
+                        .reach(from: Page.control + 4)
                         .background {
                             if chosen {
                                 Capsule().fill(grade.color).matchedGeometryEffect(id: "picked", in: pickedMood)
@@ -200,12 +208,12 @@ struct DayEditor: View {
                     let chosen = shown == grade
                     Button { pick(grade) } label: {
                         Text(grade.letter)
-                            .font(.headline)
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.primary)
-                            .frame(maxWidth: .infinity, minHeight: Page.target + 4)
+                            .frame(maxWidth: .infinity, minHeight: Page.control + 6)
                             // Fainter on black, where a low tint of a dark color turns muddy.
                             .glass(in: Capsule(), tint: grade.color.opacity(chosen ? 0.75 : (scheme == .dark ? 0.09 : 0.14)))
-                            .contentShape(Capsule())
+                            .reach(from: Page.control + 6)
                     }
                     .buttonStyle(.plain)
                     .gradeSpoken(grade, chosen: chosen)
@@ -235,19 +243,8 @@ private struct DayHeading: View {
 
     var body: some View {
         let title = DayKey.title(for: day)
-        let parts = title.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-        let weekday = parts.first ?? title
-        let date = parts.count > 1 ? parts[1] : ""
-        // The date in the serif, the weekday under it in italic, as a page of a journal is headed.
-        VStack(alignment: .leading, spacing: 0) {
-            Text(date.isEmpty ? title : date)
-                .font(Typeface.title(.title2))
-            if !date.isEmpty {
-                Text(weekday)
-                    .font(.system(.subheadline, design: .serif).italic())
-                    .foregroundStyle(.secondary)
-            }
-        }
+        Text(title)
+            .font(.headline)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isHeader)
@@ -262,7 +259,7 @@ private struct NoteSurface: ViewModifier {
     func body(content: Content) -> some View {
         // Written on the page, beside a line in the day's own color: no box, no glass.
         content
-            .font(Typeface.words)
+            .font(.callout)
             .padding(.leading, Space.m)
             .padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)

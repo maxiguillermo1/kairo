@@ -24,10 +24,9 @@ struct JournalView: View {
                                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 42 }
                             }
                         } header: {
-                            // The month in the serif, as the year's month names are.
                             Text(month.title)
-                                .font(Typeface.title(.headline))
-                                .foregroundStyle(.primary)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
                                 .textCase(nil)
                         }
                     }
@@ -81,13 +80,12 @@ private struct JournalRow: View {
                     .background(entry.mood.bloom, in: Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DayKey.weekdayAndDay(for: entry.day))
-                        .font(Typeface.title(.subheadline))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     if !entry.note.isEmpty {
-                        // The person's own words are the content here, so they are not grayed, and
-                        // they are in the serif, as they are where they were written.
+                        // The person's own words are the content here, so they are not grayed.
                         Text(entry.note)
-                            .font(.system(.subheadline, design: .serif))
+                            .font(.subheadline)
                             .foregroundStyle(.primary)
                             .multilineTextAlignment(.leading)
                             .lineLimit(3)

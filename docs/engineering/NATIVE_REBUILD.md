@@ -89,7 +89,7 @@ Maxi's calls on 2026-12-12: the layout stays; the colors and icons must feel lik
 
 Goals come over in their simplest form first (Maxi did not answer decision 14 in time; the working choice is "simple first"): show up on enough days. "Add a goal" makes one of 30 days; a tap marks the day shown up for or not; a ring fills toward the length, with the streak beside it; holding a goal removes it. The core's goals engine (ported from the React Native app with its own answers as the spec) does the counting (`day_goals`, `add_goal`, `set_goal_done`, `remove_goal`, a boundary test); the other kinds wait.
 
-Liquid Glass (iOS 26) on the layer you touch, never on what you read, as Apple's guidance asks: the mood bar, the open habit and step chips (blended in one container so neighbours flow together), the add rows for reminders, goals and photos, the photo add tile, the Duo's Year and Journal switch, and the average. System bars, tab bars and toolbar buttons are glass by themselves. Before iOS 26 the same shapes take a quiet system fill (`glass(in:)` in `Quiet.swift`).
+Liquid Glass (iOS 26) on the layer you touch, never on what you read, as Apple's guidance asks. Where it is now is set by the 2026-12 redesign (`docs/engineering/REDESIGN_2026-12.md`): the mood drops, the average and Your year, the photo add tile and the Duo's Year and Journal switch; chips and add rows are plain. System bars, tab bars and toolbar buttons are glass by themselves. Before iOS 26 the same shapes take a quiet system fill (`glass(in:)` in `Screens/Design.swift`).
 
 ## Toward shipping (2026-12-13)
 

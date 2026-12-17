@@ -226,11 +226,14 @@ final class DayTests: XCTestCase {
     /// look can't become an edit.
     func testPressAndDragAcrossTheYearOpensNothing() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoDemo", "YES", "-KairoProbe", "YES", "-KairoStore", "scrub-\(UUID().uuidString).db"]
+        // Last year's September: every one of its days has passed whatever today's date is, so the
+        // test holds in January too.
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoProbe", "YES", "-KairoStore", "scrub-\(UUID().uuidString).db"]
         app.launch()
         let year = app.tabBars.buttons["Year"]
         expect(year, within: 30)
         year.tap()
+        app.buttons["Previous year"].tap()
         let from = app.buttons.matching(NSPredicate(format: "label CONTAINS ', September 1,'")).firstMatch
         let to = app.buttons.matching(NSPredicate(format: "label CONTAINS ', September 30,'")).firstMatch
         expect(from, within: 15, "September 1 is not on the year map")
@@ -273,9 +276,10 @@ final class DayTests: XCTestCase {
     func testRecordedDragAcrossTheYear() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["KAIRO_RECORD"] != nil, "only for the recording")
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "record-\(UUID().uuidString).db"]
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoStore", "record-\(UUID().uuidString).db"]
         app.launch()
         app.tabBars.buttons["Year"].tap()
+        app.buttons["Previous year"].tap()
         func day(_ name: String) -> XCUIElement {
             app.buttons.matching(NSPredicate(format: "label CONTAINS %@", ", \(name),")).firstMatch
         }
@@ -371,6 +375,30 @@ final class DayTests: XCTestCase {
         sleep(2)
         XCTAssertTrue(unlock.exists, "a refused unlock opened Kairo")
         XCTAssertFalse(good.exists && good.isHittable)
+    }
+
+    /// A sheet left open when Kairo goes away is under the lock too: the app switcher's picture and
+    /// the screen on return show the cover, not the sheet (e/acc's review, 2026-12-16).
+    func testTheLockCoversASheetLeftOpen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "lock-sheet-\(UUID().uuidString).db"]
+        app.launchEnvironment["KAIRO_LOCK_ANSWERS"] = "yes,no"
+        app.launch()
+        expect(app.buttons["Mood B, Good"], within: 30)
+
+        app.buttons["Settings"].tap()
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Lock with'")).firstMatch
+        expect(toggle, within: 10)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        waitUntil("the lock to be on once the iPhone said yes") { toggle.value as? String == "1" }
+
+        // Settings stays open: it is a sheet, drawn above the app's own view.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        let unlock = app.buttons["Unlock Kairo"]
+        expect(unlock, within: 15, "Kairo came back without its lock")
+        XCTAssertTrue(unlock.isHittable, "the lock is under the open sheet")
+        XCTAssertFalse(toggle.exists && toggle.isHittable, "the open sheet could be reached under the lock")
     }
 
     func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {
@@ -567,11 +595,13 @@ final class DayTests: XCTestCase {
     /// them, and closes again; the month's average is compared with the month before.
     func testYourYearSaysWhatTheDaysHoldUp() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "pattern-\(UUID().uuidString).db"]
+        // Last year, whole whatever today's date is, so its highest month is there in January too.
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoStore", "pattern-\(UUID().uuidString).db"]
         app.launch()
         let year = app.tabBars.buttons["Year"]
         expect(year, within: 30)
         year.tap()
+        app.buttons["Previous year"].tap()
         let yours = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Your 2'")).firstMatch
         expect(yours, within: 15, "the year has no Your year")
         yours.tap()
@@ -582,6 +612,7 @@ final class DayTests: XCTestCase {
         expect(highest, within: 5, "a full demo year names no highest month")
         app.buttons["Done"].tap()
         waitUntil("Your year to close") { !pattern.exists }
+        app.buttons["Next year"].tap()
 
         let average = app.buttons.matching(NSPredicate(format: "label CONTAINS ' average, '")).firstMatch
         expect(average, within: 5)

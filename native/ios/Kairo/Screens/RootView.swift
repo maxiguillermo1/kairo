@@ -151,7 +151,7 @@ struct RootView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         Text(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
-                            .font(Typeface.title(.largeTitle, weight: .bold))
+                            .font(.largeTitle.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
                         DayEditor(day: shownDay)
                             // Another day is another editor: the one being left saves its note as it

@@ -51,6 +51,7 @@ struct GoalList: View {
                 AddMark()
                 TextField("Goal", text: $draft, prompt: Text(""))
                     .textFieldStyle(.plain)
+                    .font(.callout)
                     .hint("Add a goal, 30 days", shown: draft.isEmpty)
                     .submitLabel(.done)
                     .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)

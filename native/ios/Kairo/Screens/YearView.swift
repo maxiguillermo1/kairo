@@ -386,8 +386,8 @@ struct MonthMap: View {
         VStack(alignment: .leading, spacing: large ? 12 : 8) {
             Text(DayKey.monthShort(Int(shape.month)))
                 // This month reads first, as Calendar marks it: in full ink, the others quieter.
-                // The month's name in the serif; this month reads first, in full ink and bold.
-                .font(Typeface.title(.subheadline, weight: isThisMonth ? .bold : .regular))
+                // This month reads first, in full ink and bold.
+                .font(.caption.weight(isThisMonth ? .bold : .semibold))
                 .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .opacity(large ? 0 : 1)
                 .frame(height: large ? 0 : nil)
@@ -591,11 +591,11 @@ struct WeekList: View {
                     WeekBadge(mood: day.entry?.mood)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(DayKey.weekdayAndDay(for: day.day))
-                            .font(Typeface.title(.subheadline, weight: day.day == timeline.today ? .bold : .semibold))
+                            .font(.subheadline.weight(day.day == timeline.today ? .bold : .semibold))
                             .foregroundStyle(.primary)
                         if let note = day.entry?.note, !note.isEmpty {
                             Text(note)
-                                .font(.system(.subheadline, design: .serif))
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }

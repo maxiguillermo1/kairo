@@ -145,6 +145,10 @@ if ! grep -q "TEST SUCCEEDED" "$LOG"; then
        /^Test Case .* failed \(/ { printf "%s", block }' "$LOG" | grep -E "^Test Case|^ *t = |SCREEN: |error:" | cut -c1-240 | head -300
   fail "UI tests, see native/$LOG"
 fi
+# "TEST SUCCEEDED" also comes from a run that ran nothing. Every declared test must have run; only
+# the filmed drag, which needs the screen recorder, may skip.
+python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests \
+  --skip-suite FluidityTests --may-skip testRecordedDragAcrossTheYear || fail "UI tests, see native/$LOG"
 pass "UI tests"
 
 step "A launch writes the launch log"

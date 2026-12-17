@@ -4,8 +4,8 @@ import SwiftUI
 /// Color is the moods' bloom and the habits' own colors; everything else is the system's own text,
 /// fills and Liquid Glass, so the person's days are the most colorful thing on the screen.
 ///
-/// - Type: New York, the system serif, for what is the person's own (dates, month names, titles,
-///   their notes and their year's sentences); SF for controls and numbers.
+/// - Type: San Francisco, the system's own, at the system's text styles and no larger, so Kairo
+///   reads as an iPhone app and follows Dynamic Type.
 /// - Content: the year, the month, a note's words, photos. Plain, crisp, never glass, never a card.
 /// - Controls: the six mood drops and the average are Liquid Glass, tinted by their grades. Rows
 ///   and chips are plain, so the glass that is there is noticed.
@@ -26,30 +26,8 @@ enum Page {
     static let target: CGFloat = 44
 }
 
-/// Kairo's type: New York for the person's own words and days, SF for the rest.
-enum Typeface {
-    /// A date, a month's name or a title, in the serif.
-    static func title(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
-        .system(style, design: .serif, weight: weight)
-    }
-
-    /// The person's own writing: a note, a sentence about their year.
-    static let words = Font.system(.body, design: .serif)
-
-    /// The navigation bars' titles in the serif. Called once, before the first bar draws.
-    static func styleBars() {
-        func serif(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle) -> UIFont {
-            let plain = UIFont.systemFont(ofSize: size, weight: weight)
-            let font = plain.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? plain
-            return UIFontMetrics(forTextStyle: style).scaledFont(for: font)
-        }
-        let bar = UINavigationBar.appearance()
-        bar.largeTitleTextAttributes = [.font: serif(34, .bold, .largeTitle)]
-        bar.titleTextAttributes = [.font: serif(17, .semibold, .headline)]
-    }
-}
-
-/// The spacing scale. Every gap on a screen is one of these.
+/// The spacing scale, for new layout. Older views still carry literal spacings (e/acc counted about
+/// a hundred); move one onto the scale when you touch it, not all at once.
 enum Space {
     static let xs: CGFloat = 4
     static let s: CGFloat = 8
@@ -57,12 +35,6 @@ enum Space {
     static let l: CGFloat = 16
     static let xl: CGFloat = 24
     static let xxl: CGFloat = 32
-}
-
-/// Corner radii. Controls are capsules; a field and a card are rounded rectangles, continuous.
-enum Radius {
-    static let field: CGFloat = 16
-    static let card: CGFloat = 22
 }
 
 /// Kairo's motion: quick, physical, interruptible, and none at all when the person asks for less.
@@ -87,11 +59,11 @@ struct SectionLabel: View {
     }
 
     var body: some View {
-        // In the serif's italic, as a margin note names what follows; medium, so it still reads
-        // when small and gray.
-        Text(text)
-            .font(.system(.subheadline, design: .serif).weight(.medium).italic())
+        Text(text.uppercased())
+            .font(.caption.weight(.medium))
+            .tracking(0.6)
             .foregroundStyle(.secondary)
+            .accessibilityLabel(text)
             .accessibilityAddTraits(.isHeader)
     }
 }

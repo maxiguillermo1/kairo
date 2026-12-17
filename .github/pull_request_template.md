@@ -4,6 +4,15 @@
 
 ## Quality gates (required)
 
+Native app (`native/`):
+
+- [ ] `bash native/scripts/verify.sh` passed (on a Mac: with the app and every UI test)
+- [ ] A bug fix has a test that failed before the fix; a new check fails on a planted break
+- [ ] UI changes: screenshots before and after, light and dark, or "not checked on a device"
+- [ ] An independent review of the diff, and what it found
+
+React Native app:
+
 - [ ] `npm run lint`
 - [ ] `npm test`
 - [ ] `npm run doctor` and `npm run export:bundles-check` when changing Metro/bundler-critical deps or native entry wiring

@@ -59,6 +59,7 @@ struct ReminderList: View {
                 // own title is never drawn over them.
                 TextField("Reminder", text: $draft, prompt: Text(""))
                     .textFieldStyle(.plain)
+                    .font(.callout)
                     .hint("Add a reminder", shown: draft.isEmpty)
                     .submitLabel(.done)
                     // The field is the whole row's width and height, so any tap on the row is a

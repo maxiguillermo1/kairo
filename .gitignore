@@ -75,3 +75,6 @@ coverage/
 /native/ios/Local.xcconfig
 /native/ios/Info.plist
 /native/ios/KairoWidgets-Info.plist
+
+# Python bytecode from the native scripts
+__pycache__/

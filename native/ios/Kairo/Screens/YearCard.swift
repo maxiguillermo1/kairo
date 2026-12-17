@@ -50,8 +50,7 @@ struct YearCard: View {
             }
             Spacer(minLength: tall ? 28 : 10)
             Text("Kairo")
-                .font(.system(size: tall ? 12 : 10, weight: .semibold, design: .serif))
-                .italic()
+                .font(.system(size: tall ? 12 : 10, weight: .semibold))
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: tall ? .center : .trailing)
         }
@@ -63,7 +62,7 @@ struct YearCard: View {
     @ViewBuilder
     private func header(tall: Bool) -> some View {
         let year = Text(String(map.year))
-            .font(.system(size: tall ? 44 : 28, weight: .bold, design: .serif))
+            .font(.system(size: tall ? 40 : 26, weight: .bold))
         if tall {
             VStack(alignment: .leading, spacing: 6) {
                 year
@@ -107,7 +106,7 @@ private struct CardMonth: View {
     var body: some View {
         VStack(alignment: .leading, spacing: tall ? 6 : 4) {
             Text(DayKey.monthShort(Int(shape.month)))
-                .font(.system(size: tall ? 11 : 9, weight: .regular, design: .serif))
+                .font(.system(size: tall ? 11 : 9, weight: .semibold))
                 .foregroundStyle(.secondary)
             Canvas { context, size in
                 let gap = size.width * 0.03

@@ -115,3 +115,21 @@ is the content and stays plain).
 Switching tabs was already +9.7 % at `2356234`, before the redesign, so the redesign did not add it
 (two runs, inferred). Its cause is not found yet; it sits somewhere in the 53 native commits since
 the baseline.
+
+## Back to San Francisco (Maxi, 2026-12-16 21:40)
+
+"Change back to the apple font and the font is too big ... the app doesn't feel like an iOS
+mobile Apple designed app anymore." New York is gone everywhere, `Typeface` with it, and the
+navigation bars are the system's own again. Sizes come down to the system's text styles: the day's
+date is one `headline` line, section names are small capitals again, notes and add rows are
+`callout`, mood letters `subheadline` semibold in 38-point drops (44 to a finger through `reach`),
+journal and week rows `subheadline`, month names `caption`. The glass, the note's line in the
+day's color and the plain rows stay.
+
+## The color study (`5c46115`, Debug only, `-KairoPalette`)
+
+Rendered on Today, Year, Journal and Share Year, light and dark: 1 current, 2 the same hues with no
+gradient, no aura and one neutral glass bar for the mood, 3 Refined Natural, 4 Nordic, 5
+Contemporary Apple. The three new palettes were set in OKLCH and pass `check_palette.py`'s rules
+as solid colors: typical-vision pairs 14.4 or more apart, color-blind pairs 7.0 or more, letters
+4.5 to 1 or better. Waiting on Maxi's pick; the switch and the losers are deleted after it.

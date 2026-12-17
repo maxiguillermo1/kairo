@@ -23,6 +23,7 @@ struct DayPhoto: View {
                         AddMark()
                         // The same grey as the reminder and goal rows' empty fields beside it.
                         Text(saving ? "Saving…" : "Add photos")
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)

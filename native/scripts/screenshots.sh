@@ -69,10 +69,10 @@ if [ -n "$PHONE" ]; then
     EXTRA="-KairoPalette $swatch -KairoOpen share" shoot "$PHONE" "swatch-$swatch-share-dark" dark large year
   done
   # The press-and-drag preview held over one day with no finger, light and dark.
-  EXTRA="-KairoScrub 2026-09-15" shoot "$PHONE" phone-scrub light large year
-  EXTRA="-KairoScrub 2026-09-15" shoot "$PHONE" phone-scrub-dark dark large year
+  EXTRA="-KairoScrub $(date +%Y)-09-15" shoot "$PHONE" phone-scrub light large year
+  EXTRA="-KairoScrub $(date +%Y)-09-15" shoot "$PHONE" phone-scrub-dark dark large year
   # At the grid's left edge, where a centred label would run off the screen.
-  EXTRA="-KairoScrub 2026-10-04" shoot "$PHONE" phone-scrub-edge light large year
+  EXTRA="-KairoScrub $(date +%Y)-10-04" shoot "$PHONE" phone-scrub-edge light large year
   shoot "$PHONE" phone light large today year journal
   # Polish is judged where it is hardest: on black, and at the largest text a person can set.
   shoot "$PHONE" phone-dark dark large today year journal

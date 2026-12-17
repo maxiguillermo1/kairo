@@ -35,7 +35,8 @@ build() {
     || { echo "measure-fluid: $label did not build, see native/build/reports/fluid/build-$label.log"; tail -20 "$OUT/build-$label.log"; return 1; }
   xcodebuild -project "$tree/native/ios/Kairo.xcodeproj" -scheme Kairo -configuration Release \
     -destination "id=$DEVICE" -derivedDataPath "$OUT/derived-$label" \
-    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build-for-testing >> "$OUT/build-$label.log" 2>&1 \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) KAIRO_MEASURE' build-for-testing >> "$OUT/build-$label.log" 2>&1 \
     || { echo "measure-fluid: $label did not build for testing"; grep -E "error:" "$OUT/build-$label.log" | head -20; return 1; }
 }
 

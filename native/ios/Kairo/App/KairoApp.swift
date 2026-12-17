@@ -9,7 +9,6 @@ struct KairoApp: App {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     init() {
-        Typeface.styleBars()
         _timeline = State(initialValue: KairoApp.openTimeline())
     }
 
@@ -18,9 +17,13 @@ struct KairoApp: App {
             let covered = lock.enabled && (lock.sealed || scenePhase != .active)
             RootView()
                 .accessibilityHidden(covered)
-                .overlay {
-                    if covered { LockCover() }
+                // The cover is its own window above every sheet; an overlay here would sit under
+                // any sheet left open, and the app switcher's picture would show that sheet.
+                .onChange(of: covered, initial: true) { _, now in
+                    CoverWindow.shared.show(now, lock: lock)
                 }
+                // Turning the lock on or off rewrites the widgets: no moods in them while it is on.
+                .onChange(of: lock.enabled) { _, _ in timeline.feedWidgets() }
                 .environment(timeline)
                 .environment(lock)
                 .preferredColorScheme(appearance.scheme)
@@ -42,10 +45,16 @@ struct KairoApp: App {
     }
 
     /// Opens the store in the app's Documents folder. `-KairoDemo YES` opens a separate demo file
-    /// and paints its year, so the year map can be seen full without touching the real days.
+    /// and paints its year, so the year map can be seen full without touching the real days. It is
+    /// in Debug builds and the Release build `measure-fluid.sh` makes (`KAIRO_MEASURE`), never in
+    /// the build that ships.
     @MainActor
     private static func openTimeline() -> Timeline {
+        #if DEBUG || KAIRO_MEASURE
         let demo = UserDefaults.standard.bool(forKey: "KairoDemo")
+        #else
+        let demo = false
+        #endif
         var file = demo ? "demo.db" : "kairo.db"
         #if DEBUG
         // UI tests name their own file, so each run starts empty and never sees the person's days.
