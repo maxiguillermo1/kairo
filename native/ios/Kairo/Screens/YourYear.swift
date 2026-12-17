@@ -20,7 +20,7 @@ struct YourYearButton: View {
             .padding(.horizontal, 14)
             .frame(minHeight: Page.control)
             .contentShape(Capsule())
-            .glass(in: Capsule())
+            .glass(!Swatch.now.plainer, in: Capsule())
             .reach(from: Page.control)
         }
         .buttonStyle(.plain)

@@ -224,11 +224,11 @@ extension View {
 }
 
 extension View {
-    /// Glass only when `on`: a done chip is its own color, an open one is glass.
+    /// Glass only when `on`.
     @ViewBuilder
-    func glass<S: Shape>(_ on: Bool, in shape: S) -> some View {
+    func glass<S: Shape>(_ on: Bool, in shape: S, tint: Color? = nil) -> some View {
         if on {
-            glass(in: shape)
+            glass(in: shape, tint: tint)
         } else {
             self
         }
@@ -315,7 +315,7 @@ struct TodayAura: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color(.systemBackground)
-            if !plain {
+            if !plain && !Swatch.now.plainer {
                 GeometryReader { space in
                     ForEach(Array(colors.prefix(5).enumerated()), id: \.offset) { place, color in
                         Circle()

@@ -7,6 +7,7 @@ struct DayEditor: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     @Environment(\.colorScheme) private var scheme
+    @Namespace private var pickedMood
     let day: String
 
     @State private var note = ""
@@ -155,7 +156,43 @@ struct DayEditor: View {
     /// The six grades as drops of Liquid Glass that blend where they meet, each faintly its
     /// grade's color, so the palette is always in view. The picked one fills with its color. The
     /// letters never fade: dimming is in the glass only.
+    @ViewBuilder
     private var moodPicker: some View {
+        if Swatch.now.plainer {
+            unifiedPicker
+        } else {
+            dropsPicker
+        }
+    }
+
+    /// The color study's selector: one neutral glass bar; the picked grade's solid color is one
+    /// shape that slides from letter to letter. Unpicked letters are plain.
+    private var unifiedPicker: some View {
+        let shown = timeline.shownMood(on: day)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: gradeColumns.count), spacing: 2) {
+            ForEach(MoodGrade.all, id: \.self) { grade in
+                let chosen = shown == grade
+                Button { pick(grade) } label: {
+                    Text(grade.letter)
+                        .font(.headline)
+                        .foregroundStyle(chosen ? grade.inkOnBloom : Color.primary)
+                        .frame(maxWidth: .infinity, minHeight: Page.target)
+                        .background {
+                            if chosen {
+                                Capsule().fill(grade.color).matchedGeometryEffect(id: "picked", in: pickedMood)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .gradeSpoken(grade, chosen: chosen)
+            }
+        }
+        .padding(3)
+        .glass(in: Capsule(), interactive: false)
+    }
+
+    private var dropsPicker: some View {
         let shown = timeline.shownMood(on: day)
         return GlassGroup(spacing: 6) {
             LazyVGrid(columns: gradeColumns, spacing: 6) {

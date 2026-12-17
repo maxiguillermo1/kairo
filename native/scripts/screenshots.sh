@@ -60,6 +60,14 @@ finish() {
 PHONE=$(device "iPhone" "iPhone Duo")
 if [ -n "$PHONE" ]; then
   start "$PHONE"
+  # The color study (Debug only, -KairoPalette): the shipping look, the same without decoration,
+  # then three palettes, over the same demo year, first so they arrive early in the log.
+  for swatch in current plain natural nordic apple; do
+    EXTRA="-KairoPalette $swatch" shoot "$PHONE" "swatch-$swatch" light large today year journal
+    EXTRA="-KairoPalette $swatch" shoot "$PHONE" "swatch-$swatch-dark" dark large today year journal
+    EXTRA="-KairoPalette $swatch -KairoOpen share" shoot "$PHONE" "swatch-$swatch-share" light large year
+    EXTRA="-KairoPalette $swatch -KairoOpen share" shoot "$PHONE" "swatch-$swatch-share-dark" dark large year
+  done
   # The press-and-drag preview held over one day with no finger, light and dark.
   EXTRA="-KairoScrub 2026-09-15" shoot "$PHONE" phone-scrub light large year
   EXTRA="-KairoScrub 2026-09-15" shoot "$PHONE" phone-scrub-dark dark large year

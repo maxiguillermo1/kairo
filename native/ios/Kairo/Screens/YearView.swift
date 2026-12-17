@@ -782,7 +782,7 @@ struct AverageLine: View {
         .frame(minHeight: Page.control)
         .contentShape(shape)
         // Glass, faintly the average grade's color: a control, like the mood drops.
-        .glass(in: shape, tint: average?.grade.color.opacity(0.22))
+        .glass(!Swatch.now.plainer, in: shape, tint: average?.grade.color.opacity(0.22))
         .reach(from: Page.control)
     }
 }
