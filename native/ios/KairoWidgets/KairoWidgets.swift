@@ -142,6 +142,8 @@ struct MonthWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "KairoMonth", provider: SnapshotProvider()) { entry in
             MonthWidgetView(entry: entry)
+                // Hidden on a locked iPhone (Lock Screen, StandBy): moods are private.
+                .privacySensitive()
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("This month")
@@ -194,6 +196,7 @@ struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "KairoToday", provider: SnapshotProvider()) { entry in
             TodayWidgetView(entry: entry)
+                .privacySensitive()
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Today")

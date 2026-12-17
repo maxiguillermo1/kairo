@@ -446,12 +446,15 @@ final class Timeline {
     }
 
     /// Hands the widgets this month as it now is, and asks them to draw again when it changed.
-    private func feedWidgets() {
+    /// Writes what the widgets show. With Lock with Face ID on, they get the month's shape and no
+    /// moods, so a widget never shows what the lock keeps.
+    func feedWidgets() {
+        let locked = UserDefaults.standard.bool(forKey: PrivacyLock.key)
         let year = DayKey.year(of: today)
         let month = DayKey.month(of: today)
         guard let map = yearMaps[year], let shape = map.months.first(where: { Int($0.month) == month }) else { return }
         var days: [Int: WidgetSnapshot.Paint] = [:]
-        for day in map.days where Int(day.month) == month {
+        for day in map.days where Int(day.month) == month && !locked {
             days[Int(day.dayOfMonth)] = day.mood.widgetPaint
         }
         let snapshot = WidgetSnapshot(
@@ -461,8 +464,8 @@ final class Timeline {
             firstWeekday: Int(shape.firstWeekday),
             days: days,
             today: Int(today.suffix(2)) ?? 1,
-            average: shape.average.map { "\($0.percent)%" },
-            averageLetter: shape.average.map { $0.grade.letter }
+            average: locked ? nil : shape.average.map { "\($0.percent)%" },
+            averageLetter: locked ? nil : shape.average.map { $0.grade.letter }
         )
         guard snapshot != lastFed else { return }
         lastFed = snapshot

@@ -1,6 +1,34 @@
 import LocalAuthentication
 import Observation
 import SwiftUI
+import UIKit
+
+/// The lock's cover in a window of its own, above the app's window and every sheet in it, so
+/// nothing of the person's days shows while Kairo is sealed or away from the screen.
+@MainActor
+final class CoverWindow {
+    static let shared = CoverWindow()
+    private var window: UIWindow?
+
+    func show(_ shown: Bool, lock: PrivacyLock) {
+        guard shown else {
+            window?.isHidden = true
+            window = nil
+            return
+        }
+        guard window == nil else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
+        let cover = UIWindow(windowScene: scene)
+        cover.windowLevel = .alert + 1
+        cover.backgroundColor = .systemBackground
+        let host = UIHostingController(rootView: LockCover().environment(lock))
+        host.view.backgroundColor = .clear
+        cover.rootViewController = host
+        cover.isHidden = false
+        window = cover
+    }
+}
 
 /// Lock with Face ID: when it is on, Kairo opens sealed and seals again whenever it leaves the
 /// screen, and the picture iOS keeps for the app switcher shows nothing of the person's days.
@@ -124,7 +152,7 @@ struct LockCover: View {
                 Task { await lock.unlock() }
             } label: {
                 Text("Unlock Kairo")
-                    .font(Typeface.title(.body, weight: .medium))
+                    .font(.body.weight(.medium))
                     .padding(.horizontal, Space.s)
             }
             .glassButton()

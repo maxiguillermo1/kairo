@@ -130,6 +130,8 @@ impl Store {
         let conn = Connection::open(path)?;
         // Write-ahead log: a kill mid-write leaves the last committed change, and reads don't wait on a write.
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // A deleted row is overwritten with zeros, so a removed note is not left in free pages.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         Store::prepare(conn)
     }
 
@@ -499,6 +501,7 @@ impl Store {
             params![day.key(), at],
         )?;
         tx.commit()?;
+        self.forget_old_pages()?;
         Ok(true)
     }
 
@@ -663,6 +666,15 @@ impl Store {
              DELETE FROM goals; DELETE FROM goal_progress;",
         )?;
         tx.commit()?;
+        self.forget_old_pages()
+    }
+
+    /// Folds the write-ahead log into the file and empties it, so text just deleted is not still
+    /// sitting in the log's older copies of its pages. With `secure_delete` the file's own pages
+    /// are already zeroed.
+    fn forget_old_pages(&self) -> Result<(), CoreError> {
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 
@@ -987,6 +999,44 @@ mod tests {
         assert_eq!(store.entry(d).unwrap(), Some(saved));
         // The clock came back with it: a change on a clock set back still orders after the last one.
         assert_eq!(store.set_mood(d, Mood::A, 5).unwrap().mood_at_ms, 8_001);
+    }
+
+    /// Clear All Data and removing a day leave no trace of a note in the file: not in SQLite's free
+    /// pages, not in the write-ahead log (e/acc's review, 2026-12-16).
+    #[test]
+    fn a_cleared_note_leaves_nothing_in_the_files() {
+        let words = "ZEBRA-QUIET-7719 a note that must not outlive Clear All";
+        for clear in ["all", "day"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            let mut store = Store::open(&path).unwrap();
+            for n in 1..=20 {
+                let d = day(&format!("2026-03-{n:02}"));
+                store.set_mood(d, Mood::B, 1_000 + n).unwrap();
+                store.set_note(d, words, 2_000 + n).unwrap();
+            }
+            if clear == "all" {
+                store.clear_all().unwrap();
+            } else {
+                for n in 1..=20 {
+                    store
+                        .delete_day(day(&format!("2026-03-{n:02}")), 9_000 + n)
+                        .unwrap();
+                }
+            }
+            let mut found = Vec::new();
+            for entry in std::fs::read_dir(dir.path()).unwrap() {
+                let file = entry.unwrap().path();
+                let bytes = std::fs::read(&file).unwrap();
+                if bytes.windows(16).any(|w| w == &words.as_bytes()[..16]) {
+                    found.push(file.file_name().unwrap().to_string_lossy().into_owned());
+                }
+            }
+            assert!(
+                found.is_empty(),
+                "after clearing {clear}, the note is still in {found:?}"
+            );
+        }
     }
 
     #[test]
