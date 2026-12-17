@@ -85,7 +85,7 @@ extension MoodGrade {
 
 /// The color study of 2026-12-16 (`docs/engineering/REDESIGN_2026-12.md`): a Debug build launched
 /// with `-KairoPalette plain`, `natural`, `nordic` or `apple` draws every mood as one solid color,
-/// with no bloom, no aura and neutral glass. `plain` keeps today's hues; the other three are
+/// with no bloom and neutral glass. `plain` keeps today's hues; the other three are
 /// palettes designed in OKLCH and held to `check_palette.py`'s rules as solid colors. A Release
 /// build is always `current`. Deleted once Maxi picks.
 enum Swatch: String {
@@ -100,7 +100,7 @@ enum Swatch: String {
         return .current
     }()
 
-    /// Decoration off: solid moods, no aura, neutral glass.
+    /// Decoration off: solid moods, neutral glass.
     var plainer: Bool { self != .current }
 
     private static let dark: UInt32 = 0x1C1C1E

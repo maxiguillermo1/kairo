@@ -83,7 +83,6 @@ struct RootView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 32)
                 }
-                .background { TodayAura(colors: timeline.recentColors) }
                 .navigationTitle("Today")
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -162,7 +161,6 @@ struct RootView: View {
                     .padding(24)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .background { TodayAura(colors: shownDay == timeline.today ? timeline.recentColors : []) }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {

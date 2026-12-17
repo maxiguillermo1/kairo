@@ -133,3 +133,5 @@ gradient, no aura and one neutral glass bar for the mood, 3 Refined Natural, 4 N
 Contemporary Apple. The three new palettes were set in OKLCH and pass `check_palette.py`'s rules
 as solid colors: typical-vision pairs 14.4 or more apart, color-blind pairs 7.0 or more, letters
 4.5 to 1 or better. Waiting on Maxi's pick; the switch and the losers are deleted after it.
+
+The five-day color wash behind Today is removed (Maxi, 2026-12-16: "Remove the five-day mood color wash from Today").
