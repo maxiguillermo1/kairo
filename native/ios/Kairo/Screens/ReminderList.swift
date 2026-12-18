@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The day's reminders: things to remember, in the order they were written. A tap marks one done.
+/// The day's reminders, as a section in the way Reminders lists them: a circle to tap done, a
+/// New Reminder row at the end, a swipe to delete or set a time.
 struct ReminderList: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.dynamicTypeSize) private var textSize
@@ -11,10 +12,7 @@ struct ReminderList: View {
     @State private var timing: DayReminder?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // An empty section is only its add row, which names itself.
-            if !(timeline.reminders[day] ?? []).isEmpty { SectionLabel("Reminders") }
-
+        Section("Reminders") {
             ForEach(timeline.reminders[day] ?? [], id: \.id) { reminder in
                 Button {
                     doneTaps += 1
@@ -35,15 +33,19 @@ struct ReminderList: View {
                             time(reminder)
                         }
                     }
-                    .frame(minHeight: Page.row)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle())
                 .accessibilityLabel(reminder.title)
                 .accessibilityValue(spoken(reminder))
                 .accessibilityAction(named: "Set a Time") { timing = reminder }
                 .accessibilityAction(named: "Delete") {
                     timeline.deleteReminder(reminder.id, on: day)
+                }
+                .swipeActions {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        timeline.deleteReminder(reminder.id, on: day)
+                    }
+                    Button("Time", systemImage: "clock") { timing = reminder }
                 }
                 .contextMenu {
                     Button("Set a Time", systemImage: "clock") { timing = reminder }
@@ -53,34 +55,24 @@ struct ReminderList: View {
                 }
             }
 
+            // Reminders' own "New Reminder" row: the mark and the words in the app's tint.
             HStack(spacing: 12) {
                 AddMark()
-                // An empty prompt: the hint behind the field is the words shown, so the field's
-                // own title is never drawn over them.
-                TextField("Reminder", text: $draft, prompt: Text(""))
-                    .textFieldStyle(.plain)
-                    .font(.callout)
-                    .hint("Add a reminder", shown: draft.isEmpty)
+                TextField("Reminder", text: $draft, prompt: Text("New Reminder").foregroundStyle(.tint))
                     .submitLabel(.done)
-                    // The field is the whole row's width and height, so any tap on the row is a
-                    // tap on the field itself; no second gesture competes with it.
-                    .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
-                    .contentShape(Rectangle())
                     .accessibilityLabel("Add a reminder")
                     .accessibilityIdentifier("new-reminder")
                     .onSubmit { add() }
             }
-            .addRow()
-            .padding(.top, 2)
-
-        }
-        // One tick for a tap, none when a day's reminders only arrive from storage.
-        .sensoryFeedback(.selection, trigger: doneTaps)
-        .sheet(item: $timing) { reminder in
-            ReminderTimeSheet(reminder: reminder) { minutes in
-                timeline.setReminder(reminder.id, time: minutes, on: day)
+            // On this one row, not the section: a section's modifiers land on every row in it.
+            // One tick for a tap, none when a day's reminders only arrive from storage.
+            .sensoryFeedback(.selection, trigger: doneTaps)
+            .sheet(item: $timing) { reminder in
+                ReminderTimeSheet(reminder: reminder) { minutes in
+                    timeline.setReminder(reminder.id, time: minutes, on: day)
+                }
+                .showsProblems()
             }
-            .showsProblems()
         }
     }
 

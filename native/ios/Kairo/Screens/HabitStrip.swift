@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Each habit's outline symbol and its own vivid color.
+/// Each habit's outline symbol.
 extension HabitKind {
     var symbol: String {
         switch self {
@@ -13,40 +13,12 @@ extension HabitKind {
         case .noJunkFood: return "carrot"
         }
     }
-
-    /// The habit's own vivid color once done (Maxi, 2026-12-13: more vibrant). The dark letters
-    /// on it are at least 5.3 to 1 (measured with check_palette's contrast).
-    var vivid: UInt32 {
-        switch self {
-        case .workout: return 0xFF4D73
-        case .readBook: return 0x5EA8FF
-        case .meditate: return 0xB98CFF
-        case .drinkWater: return 0x3CCCE6
-        case .journaling: return 0xFFCC33
-        case .earlyWake: return 0xFF9A3D
-        case .noJunkFood: return 0x3DDC84
-        }
-    }
-}
-
-/// A done chip's fill: the color at the top left, a little lighter at the bottom right, the same
-/// light-catching gradient the moods have. The same in light and dark.
-func doneFill(_ hex: UInt32) -> LinearGradient {
-    // Each channel a third of the way to white.
-    let lighter = [16, 8, 0].reduce(UInt32(0)) { sum, shift in
-        let channel = (hex >> UInt32(shift)) & 0xFF
-        return sum | ((channel + (0xFF - channel) * 3 / 10) << UInt32(shift))
-    }
-    return LinearGradient(colors: [Color(hex: hex), Color(hex: lighter)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 /// Chip rows sit 6 points apart, so a chip's hit area reaches 3 points past its look and meets
 /// the next row's halfway. A chip answers across 36 points, not 44: 44 would take a taller look
 /// or rows further apart, and both change the familiar strip.
 let chipReach: CGFloat = 3
-
-/// Letters on a done chip.
-let doneInk = Color(hex: 0x1C1C1E)
 
 /// The day's habits: a tap checks one off or clears it. Context for the day's color, not a score.
 struct HabitStrip: View {
@@ -58,21 +30,9 @@ struct HabitStrip: View {
 
     var body: some View {
         let shown = (timeline.habits[day] ?? []).filter { $0.tracked }
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                SectionLabel("Habits")
-                Spacer()
-                Button { choosing = true } label: {
-                    Text("Choose")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: Page.target, minHeight: Page.control, alignment: .trailing)
-                        .reach(from: Page.control)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Choose which habits show")
-            }
-            // A faint fill until done, then the habit's own color.
+        Section {
+            // A faint gray until done, then the app's tint: one color for every habit, so the
+            // moods stay the only colors on the day.
             FlowLayout(spacing: 6) {
                 if timeline.steps.shown {
                     StepsChip(day: day)
@@ -90,14 +50,24 @@ struct HabitStrip: View {
                     .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                 }
             }
+            .padding(.vertical, 4)
             // One tick for a tap, none when a day's habits only arrive from storage.
             .sensoryFeedback(.selection, trigger: taps)
             .animation(Motion.unless(lessMotion, Motion.select), value: shown.map(\.checked))
-        }
-        .sheet(isPresented: $choosing) {
-            HabitChooser(day: day)
-                .presentationDetents([.medium, .large])
-                .showsProblems()
+            .sheet(isPresented: $choosing) {
+                HabitChooser(day: day)
+                    .presentationDetents([.medium, .large])
+                    .showsProblems()
+            }
+        } header: {
+            HStack {
+                Text("Habits")
+                Spacer()
+                Button("Choose") { choosing = true }
+                    .font(.subheadline)
+                    .textCase(nil)
+                    .accessibilityLabel("Choose which habits show")
+            }
         }
     }
 }
@@ -173,21 +143,16 @@ private struct HabitChip: View {
         HStack(spacing: 5) {
             Image(systemName: habit.symbol)
                 .font(.caption.weight(done ? .semibold : .regular))
-                .foregroundStyle(done ? doneInk : Color.secondary)
+                .foregroundStyle(done ? Color.white : Color.secondary)
                 .accessibilityHidden(true)
             Text(label)
                 .font(.footnote.weight(done ? .semibold : .medium))
-                .foregroundStyle(done ? doneInk : Color.primary)
+                .foregroundStyle(done ? Color.white : Color.primary)
                 .multilineTextAlignment(.leading)
         }
         .padding(.horizontal, 12)
         .frame(minHeight: Page.chip)
-        .background {
-            if done {
-                Capsule().fill(doneFill(habit.vivid))
-            }
-        }
-        .modifier(OpenChip(open: !done))
+        .background(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
         .reach(from: Page.chip, limit: chipReach)
     }
 }
@@ -212,15 +177,10 @@ private struct StepsChip: View {
                     .font(.footnote.weight(.medium))
                     .monospacedDigit()
             }
-            .foregroundStyle(reached ? doneInk : Color.primary)
+            .foregroundStyle(reached ? Color.white : Color.primary)
             .padding(.horizontal, 12)
             .frame(minHeight: Page.chip)
-            .background {
-                if reached {
-                    Capsule().fill(doneFill(Steps.vivid))
-                }
-            }
-            .modifier(OpenChip(open: !reached))
+            .background(reached ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
             .reach(from: Page.chip, limit: chipReach)
             .animation(Motion.unless(lessMotion, Motion.select), value: reached)
         }
@@ -242,23 +202,6 @@ private struct StepsChip: View {
                 .presentationDetents([.height(280)])
         }
     }
-}
-
-/// A chip not yet done: a faint fill on the page. Chips are many and small, so they stay plain and
-/// the glass is kept for the mood drops.
-private struct OpenChip: ViewModifier {
-    let open: Bool
-
-    func body(content: Content) -> some View {
-        content.background {
-            if open { Capsule().fill(Color.primary.opacity(0.06)) }
-        }
-    }
-}
-
-extension Steps {
-    /// Mint: steps are a habit, not a mood.
-    static let vivid: UInt32 = 0x4EE0B5
 }
 
 /// The daily step goal, in steps of 500, and a way to hide Steps.

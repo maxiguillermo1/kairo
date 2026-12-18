@@ -1,16 +1,15 @@
 import SwiftUI
 
-/// One day: its grade and its note. Each change saves as it is made; there is no Save button.
-struct DayEditor: View {
+/// One day, as an inset grouped list in the way Settings and Reminders are set: its grade and its
+/// note first, then its reminders, habits, goals and photos, each a section. Each change saves as
+/// it is made; there is no Save button. A host adds its own sections after the day's (`more`).
+struct DayEditor<More: View>: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.accessibilityReduceMotion) private var lessMotion
-    @Environment(\.colorScheme) private var scheme
-    @Namespace private var pickedMood
-    /// How long a note may be, in Unicode scalars, as the core counts. Asked of the core once.
-    static let noteLimit = Int(noteMaxChars())
+    /// How long a note may be, in Unicode scalars, as the core counts.
+    static var noteLimit: Int { noteLengthLimit }
     let day: String
+    @ViewBuilder var more: () -> More
 
     @State private var note = ""
     @State private var noteLoadedFor: String?
@@ -20,107 +19,30 @@ struct DayEditor: View {
 
     private var entry: DayEntry? { timeline.entries[day] }
 
-    /// Six across, or three and three when the letters are set very large and "A+" would not fit.
-    private var gradeColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 3 : 6)
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // The menu stays by the date's first line when large text wraps it.
-            HStack(alignment: .firstTextBaseline) {
-                DayHeading(day: day)
-                Spacer()
-                if entry != nil {
-                    Menu {
-                        Button("Remove Mood and Note", systemImage: "trash", role: .destructive) {
-                            confirmingRemoval = true
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: Page.target, minHeight: Page.control, alignment: .trailing)
-                            .reach(from: Page.control)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("More for this day")
-                }
-            }
-            // As tall with the menu as without, so picking a mood does not push the page down.
-            .frame(minHeight: Page.control)
-
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionLabel("Mood")
-                    moodPicker
-                        .animation(Motion.unless(lessMotion, Motion.select), value: timeline.shownMood(on: day))
-                        // One tick for the tap. Not one for each button whose look changed, and none
-                        // when a day's grade only arrives from storage.
-                        .sensoryFeedback(.selection, trigger: gradeTaps)
-                }
-
-                SectionLabel("Note")
-                    .padding(.bottom, -10)
-                TextField(
-                    "Note",
-                    text: $note,
-                    prompt: Text(""),
-                    axis: .vertical
-                )
-                .hint(entry == nil ? "Pick a mood, then add a note" : "Add a short note", shown: note.isEmpty, alignment: .topLeading)
-                .lineLimit(2...8)
-                .textFieldStyle(.plain)
-                .submitLabel(.done)
-                .modifier(NoteSurface(accent: timeline.shownMood(on: day)?.color))
-                .contentShape(Rectangle())
-                .onTapGesture { noteFocused = true }
-                .focused($noteFocused)
-                .disabled(entry == nil)
-                .accessibilityLabel("Note")
-                .accessibilityIdentifier("day-note")
-                .accessibilityHint(entry == nil ? "Pick a mood first" : "Up to \(DayEditor.noteLimit) characters")
-                .onChange(of: note) { _, text in
-                    // A note is one short paragraph, and the core keeps it as one. Return ends the note
-                    // here, so a line break is never typed and then silently taken out.
-                    if text.contains(where: \.isNewline) {
-                        note = text.filter { !$0.isNewline }
-                        noteFocused = false
-                        return
-                    }
-                    // The core counts the same way and cuts there. Stopping here, on a whole character,
-                    // means it never has to cut one in half.
-                    // One pass over the characters, so a long paste costs its length once.
-                    guard text.unicodeScalars.count > DayEditor.noteLimit else { return }
-                    var count = 0
-                    var end = text.startIndex
-                    for character in text {
-                        count += character.unicodeScalars.count
-                        if count > DayEditor.noteLimit { break }
-                        end = text.index(after: end)
-                    }
-                    note = String(text[..<end])
-                }
-                .onChange(of: noteFocused) { _, focused in
-                    if !focused { saveNote() }
-                }
-                // Saved a moment after the typing stops, so closing the app mid-note loses nothing.
-                .task(id: note) {
-                    try? await Task.sleep(for: .milliseconds(800))
-                    if !Task.isCancelled { saveNote() }
-                }
+        List {
+            Section {
+                moodPicker
+                noteField
+            } header: {
+                dayHeader
             }
 
             if let before = timeline.yearsAgo[day], !before.isEmpty {
-                OnThisDay(entries: before)
+                Section("On This Day") {
+                    OnThisDay(entries: before)
+                }
             }
             ReminderList(day: day)
-                .padding(.top, 4)
             HabitStrip(day: day)
             GoalList(day: day)
             DayPhoto(day: day)
+            more()
         }
+        .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.interactively)
+        // One tick for a tap on a grade, none when a day's grade only arrives from storage.
+        .sensoryFeedback(.selection, trigger: gradeTaps)
         .task(id: day) {
             await timeline.load(day: day)
             note = timeline.entries[day]?.note ?? ""
@@ -155,71 +77,97 @@ struct DayEditor: View {
         }
     }
 
+    /// The day's date over its first section, with the day's menu at its end.
+    private var dayHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(DayKey.title(for: day))
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if entry != nil {
+                Menu {
+                    Button("Remove Mood and Note", systemImage: "trash", role: .destructive) {
+                        confirmingRemoval = true
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.body)
+                        .frame(minWidth: Page.target, minHeight: Page.target, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More for this day")
+            }
+        }
+        .textCase(nil)
+    }
+
+    /// The six grades as the system's segmented control. Each segment is named the way VoiceOver
+    /// and Voice Control know a grade, "Mood B, Good".
+    private var moodPicker: some View {
+        Picker("Mood", selection: Binding(
+            get: { timeline.shownMood(on: day) },
+            set: { grade in if let grade { pick(grade) } }
+        )) {
+            ForEach(MoodGrade.all, id: \.self) { grade in
+                Text(grade.letter)
+                    .accessibilityLabel("Mood \(grade.letter), \(grade.meaning)")
+                    .tag(Optional(grade))
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityIdentifier("mood")
+        .padding(.vertical, 4)
+    }
+
+    private var noteField: some View {
+        TextField(
+            "Note",
+            text: $note,
+            prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a note"),
+            axis: .vertical
+        )
+        .lineLimit(2...8)
+        .submitLabel(.done)
+        .focused($noteFocused)
+        .disabled(entry == nil)
+        .accessibilityLabel("Note")
+        .accessibilityIdentifier("day-note")
+        .accessibilityHint(entry == nil ? "Pick a mood first" : "Up to \(DayEditor.noteLimit) characters")
+        .onChange(of: note) { _, text in
+            // A note is one short paragraph, and the core keeps it as one. Return ends the note
+            // here, so a line break is never typed and then silently taken out.
+            if text.contains(where: \.isNewline) {
+                note = text.filter { !$0.isNewline }
+                noteFocused = false
+                return
+            }
+            // The core counts the same way and cuts there. Stopping here, on a whole character,
+            // means it never has to cut one in half. One pass, so a long paste costs its length once.
+            guard text.unicodeScalars.count > DayEditor.noteLimit else { return }
+            var count = 0
+            var end = text.startIndex
+            for character in text {
+                count += character.unicodeScalars.count
+                if count > DayEditor.noteLimit { break }
+                end = text.index(after: end)
+            }
+            note = String(text[..<end])
+        }
+        .onChange(of: noteFocused) { _, focused in
+            if !focused { saveNote() }
+        }
+        // Saved a moment after the typing stops, so closing the app mid-note loses nothing.
+        .task(id: note) {
+            try? await Task.sleep(for: .milliseconds(800))
+            if !Task.isCancelled { saveNote() }
+        }
+    }
+
     private func pick(_ grade: MoodGrade) {
         gradeTaps += 1
         timeline.setMood(grade, on: day)
-    }
-
-    /// The six grades as drops of Liquid Glass that blend where they meet, each faintly its
-    /// grade's color, so the palette is always in view. The picked one fills with its color. The
-    /// letters never fade: dimming is in the glass only.
-    @ViewBuilder
-    private var moodPicker: some View {
-        if Swatch.now.plainer {
-            unifiedPicker
-        } else {
-            dropsPicker
-        }
-    }
-
-    /// The color study's selector: one neutral glass bar; the picked grade's solid color is one
-    /// shape that slides from letter to letter. Unpicked letters are plain.
-    private var unifiedPicker: some View {
-        let shown = timeline.shownMood(on: day)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: gradeColumns.count), spacing: 2) {
-            ForEach(MoodGrade.all, id: \.self) { grade in
-                let chosen = shown == grade
-                Button { pick(grade) } label: {
-                    Text(grade.letter)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(chosen ? grade.inkOnBloom : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: Page.control + 4)
-                        .reach(from: Page.control + 4)
-                        .background {
-                            if chosen {
-                                Capsule().fill(grade.color).matchedGeometryEffect(id: "picked", in: pickedMood)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .gradeSpoken(grade, chosen: chosen)
-            }
-        }
-        .padding(3)
-        .glass(in: Capsule(), interactive: false)
-    }
-
-    private var dropsPicker: some View {
-        let shown = timeline.shownMood(on: day)
-        return GlassGroup(spacing: 6) {
-            LazyVGrid(columns: gradeColumns, spacing: 6) {
-                ForEach(MoodGrade.all, id: \.self) { grade in
-                    let chosen = shown == grade
-                    Button { pick(grade) } label: {
-                        Text(grade.letter)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                            .frame(maxWidth: .infinity, minHeight: Page.control + 6)
-                            // Fainter on black, where a low tint of a dark color turns muddy.
-                            .glass(in: Capsule(), tint: grade.color.opacity(chosen ? 0.75 : (scheme == .dark ? 0.09 : 0.14)))
-                            .reach(from: Page.control + 6)
-                    }
-                    .buttonStyle(.plain)
-                    .gradeSpoken(grade, chosen: chosen)
-                }
-            }
-        }
     }
 
     private func saveNote() {
@@ -228,46 +176,6 @@ struct DayEditor: View {
     }
 }
 
-extension View {
-    /// A grade button as VoiceOver and Voice Control know it.
-    func gradeSpoken(_ grade: MoodGrade, chosen: Bool) -> some View {
-        accessibilityLabel("Mood \(grade.letter), \(grade.meaning)")
-            .accessibilityInputLabels([grade.letter, grade.meaning])
-            .accessibilityAddTraits(chosen ? [.isSelected] : [])
-    }
-}
-
-/// The day's date: one header to VoiceOver.
-private struct DayHeading: View {
-    let day: String
-
-    var body: some View {
-        let title = DayKey.title(for: day)
-        Text(title)
-            .font(.headline)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// Where the note is written.
-private struct NoteSurface: ViewModifier {
-    /// The day's mood color, for the line beside the note.
-    let accent: Color?
-
-    func body(content: Content) -> some View {
-        // Written on the page, beside a line in the day's own color: no box, no glass.
-        content
-            .font(.callout)
-            .padding(.leading, Space.m)
-            .padding(.vertical, Space.xs)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-            .overlay(alignment: .leading) {
-                Capsule().fill(accent ?? Color.primary.opacity(0.15)).frame(width: 3)
-            }
-    }
-}
 
 /// On this day: the same date in each earlier year with a mood, nearest first, as a row of the
 /// grades' blooms with their years under them. Only colors and years show here; a day's note
@@ -278,9 +186,7 @@ private struct OnThisDay: View {
     let entries: [DayEntry]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("On this day")
-            ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
                     ForEach(entries, id: \.day) { entry in
                         Button { timeline.pickedDay = entry.day } label: {
@@ -305,6 +211,15 @@ private struct OnThisDay: View {
                 }
             }
             .scrollClipDisabled()
-        }
     }
 }
+
+extension DayEditor where More == EmptyView {
+    init(day: String) {
+        self.init(day: day) { EmptyView() }
+    }
+}
+
+/// How long a note may be, in Unicode scalars, asked of the core once. (A generic type can't hold
+/// a static stored property.)
+private let noteLengthLimit = Int(noteMaxChars())

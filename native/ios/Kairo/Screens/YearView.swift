@@ -155,23 +155,18 @@ struct YearView: View {
                         .padding(.top, 12)
                         Legend()
                             .padding(.top, 28)
-                        // The year's two controls, the average and Your year, as glass side by side
-                        // that blend where they meet; one over the other when text is large.
+                        // The average and Your year as two rows of one grouped section, as Settings
+                        // sets rows.
                         let reflects = map.pattern != nil || !(timeline.insights[timeline.shownYear] ?? []).isEmpty
-                        GlassGroup(spacing: 8) {
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 8) {
-                                    AverageLine(map: map, spread: false)
-                                    if reflects { YourYearButton(map: map) }
-                                }
-                                VStack(spacing: 8) {
-                                    AverageLine(map: map)
-                                    if reflects { YourYearButton(map: map) }
-                                }
+                        RowGroup {
+                            AverageLine(map: map)
+                            if reflects {
+                                Divider().padding(.leading, 16)
+                                YourYearButton(map: map)
                             }
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 16)
+                        .padding(.horizontal, Page.margin)
+                        .padding(.top, 20)
                         Spacer().frame(height: 32)
                     } else {
                         ProgressView().padding(.top, 80)
@@ -314,8 +309,9 @@ struct YearView: View {
                 .frame(maxWidth: .infinity)
                 Legend()
                     .padding(.top, 28)
-                AverageLine(map: map)
-                    .padding(.top, 12)
+                RowGroup { AverageLine(map: map) }
+                    .padding(.horizontal, Page.margin)
+                    .padding(.top, 16)
                     .padding(.bottom, 32)
             } else {
                 ProgressView().padding(.top, 80)
@@ -676,8 +672,6 @@ struct AverageLine: View {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     @ScaledMetric(relativeTo: .caption2) private var badge: CGFloat = 20
     let map: YearMap
-    /// Takes the screen's width, centered. Off beside Your year.
-    var spread = true
 
     private var showing: (name: String, average: Average?) {
         switch timeline.averageSpan {
@@ -709,12 +703,11 @@ struct AverageLine: View {
             // One line when it fits. When large text would wrap it, the name goes above the
             // number, so neither is cut or overlapped.
             ViewThatFits(in: .horizontal) {
-                capsule(name, average, stacked: false)
-                capsule(name, average, stacked: true)
+                row(name, average, stacked: false)
+                row(name, average, stacked: true)
             }
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: spread ? .infinity : nil)
         .sensoryFeedback(.selection, trigger: timeline.averageSpan)
         .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)\(spokenChange)" } ?? "\(name) average, no moods yet")
         .accessibilityHint("Shows the year's, the month's or the week's average")
@@ -738,55 +731,59 @@ struct AverageLine: View {
         return ", \(change > 0 ? "up" : "down") \(abs(change)) from \(before)"
     }
 
-    private func capsule(_ name: String, _ average: Average?, stacked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
-        let shape = RoundedRectangle(cornerRadius: stacked ? 22 : Page.control / 2, style: .continuous)
+    /// A row: the span's name on the leading side, its average and grade on the trailing side.
+    private func row(_ name: String, _ average: Average?, stacked: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            Text("\(name) average")
-                .multilineTextAlignment(.center)
+            Text("\(name) Average")
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: !stacked, vertical: false)
-                .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
+            if !stacked { Spacer(minLength: 8) }
             if let average {
                 HStack(spacing: 6) {
                     Text("\(average.percent)%")
-                        .fontWeight(.semibold)
                         .monospacedDigit()
-                        .fixedSize()
+                        .foregroundStyle(.secondary)
                         .contentTransition(.numericText())
                     Text(average.grade.letter)
                         .font(.caption2.weight(.bold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(average.grade.inkOnBloom)
                         .frame(width: badge, height: badge)
                         .background(average.grade.bloom, in: Circle())
-                    if let change, change != 0 {
-                        Text("\(Image(systemName: change > 0 ? "arrow.up" : "arrow.down"))\(abs(change))")
-                            .font(.caption2.weight(.semibold))
+                    if let change {
+                        Text(change == 0 ? "same as \(before)" : "\(change > 0 ? "▲" : "▼") \(abs(change))")
+                            .font(.footnote)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                             .fixedSize()
                             .contentTransition(.numericText())
+                            .accessibilityHidden(true)
                     }
                 }
             } else {
-                Text("No moods yet")
-                    .fixedSize(horizontal: !stacked, vertical: false)
-                    .foregroundStyle(.tertiary)
+                Text("No moods yet").foregroundStyle(.secondary)
             }
         }
-        .font(.footnote)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .padding(.vertical, stacked ? 10 : 0)
-        .frame(minHeight: Page.control)
-        .contentShape(shape)
-        // Glass, faintly the average grade's color: a control, like the mood drops.
-        .glass(!Swatch.now.plainer, in: shape, tint: average?.grade.color.opacity(0.22))
-        .reach(from: Page.control)
+        .frame(maxWidth: .infinity, minHeight: Page.target, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
 extension YearMap: Identifiable {
     public var id: Int32 { year }
+}
+
+/// Rows on one rounded surface, as an inset grouped section is set, for a page that is not a list.
+struct RowGroup<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
 }

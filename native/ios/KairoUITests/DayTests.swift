@@ -37,9 +37,20 @@ final class DayTests: XCTestCase {
         XCTFail("the field never took the keyboard", line: line)
     }
 
-    /// Waits for `element`, and on failure says what was there instead.
+    /// Waits for `element`, and on failure says what was there instead. A day is a list, which makes
+    /// only the rows on screen, so after a short wait it scrolls the list down to find one below.
     private func expect(_ element: XCUIElement, within timeout: TimeInterval, _ message: String = "", line: UInt = #line) {
-        if element.waitForExistence(timeout: timeout) { return }
+        if element.waitForExistence(timeout: min(timeout, 3)) { return }
+        let deadline = Date().addingTimeInterval(max(0, timeout - 3))
+        var swipes = 0
+        while Date() < deadline {
+            let list = XCUIApplication().collectionViews.firstMatch
+            if swipes < 8, list.exists, list.isHittable {
+                list.swipeUp(velocity: .slow)
+                swipes += 1
+            }
+            if element.waitForExistence(timeout: 1.5) { return }
+        }
         printScreen()
         XCTFail(message.isEmpty ? "\(element) never showed" : message, line: line)
     }

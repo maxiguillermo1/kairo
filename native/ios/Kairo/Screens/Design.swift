@@ -1,16 +1,17 @@
 import SwiftUI
 
-/// Kairo's design system in one place (the 2026-12 redesign, `docs/engineering/REDESIGN_2026-12.md`).
-/// Color is the moods' bloom and the habits' own colors; everything else is the system's own text,
-/// fills and Liquid Glass, so the person's days are the most colorful thing on the screen.
+/// Kairo's design system in one place. Kairo is built from the system's own parts, so it reads as
+/// an iPhone app (Maxi, 2026-12-17: closest to Settings and Reminders):
 ///
-/// - Type: San Francisco, the system's own, at the system's text styles and no larger, so Kairo
-///   reads as an iPhone app and follows Dynamic Type.
-/// - Content: the year, the month, a note's words, photos. Plain, crisp, never glass, never a card.
-/// - Controls: the six mood drops and the average are Liquid Glass, tinted by their grades. Rows
-///   and chips are plain, so the glass that is there is noticed.
-/// - Navigation: tab bar, toolbars, sheets. The system's own glass, left to the system.
-/// Glass never sits on glass; neighbors share one `GlassGroup` so they blend as one surface.
+/// - Type: San Francisco at the system's text styles, following Dynamic Type.
+/// - Structure: a day is an inset grouped `List` (`DayEditor`); a page that is not a list sets its
+///   rows on one rounded surface (`RowGroup`).
+/// - Controls: the system's own. The mood is a segmented control; reminders take Reminders' circle
+///   and New Reminder row; everything tappable takes the app's tint.
+/// - Color: the moods' colors are the only color in the content, so the year carries it. Habits
+///   done, goals' rings and add rows use the one tint.
+/// - Glass: what the system draws (tab bar, toolbars, sheets, segmented control), plus the
+///   press-and-drag preview, which floats over the year.
 
 /// One set of page margins, so every screen's edges line up when you move between them.
 enum Page {
@@ -50,32 +51,15 @@ enum Motion {
     }
 }
 
-/// A section's name: Mood, Note, Habits.
-struct SectionLabel: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.caption.weight(.medium))
-            .tracking(0.6)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel(text)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 /// The one mark for done: a ring, filled once the thing is done.
 struct DoneMark: View {
     let done: Bool
 
     var body: some View {
+        // Reminders' own circle: hollow until done, then filled in the app's tint.
         Image(systemName: done ? "checkmark.circle.fill" : "circle")
-            .font(.body.weight(done ? .regular : .light))
-            .foregroundStyle(done ? Color.primary : Color.secondary)
+            .font(.title3.weight(.light))
+            .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiaryLabel)))
             .accessibilityHidden(true)
     }
 }
@@ -83,11 +67,10 @@ struct DoneMark: View {
 /// The mark in front of a row that adds something.
 struct AddMark: View {
     var body: some View {
-        Image(systemName: "plus")
-            .font(.subheadline.weight(.light))
-            .foregroundStyle(.secondary)
-            // As wide as `DoneMark`, so the words of every row start on one line.
-            .frame(width: 20)
+        // Reminders' New Reminder mark, in the app's tint.
+        Image(systemName: "plus.circle.fill")
+            .font(.title3)
+            .foregroundStyle(.tint)
             .accessibilityHidden(true)
     }
 }
@@ -196,29 +179,6 @@ extension View {
 }
 
 extension View {
-    /// Glass only when `on`.
-    @ViewBuilder
-    func glass<S: Shape>(_ on: Bool, in shape: S, tint: Color? = nil) -> some View {
-        if on {
-            glass(in: shape, tint: tint)
-        } else {
-            self
-        }
-    }
-}
-
-/// Glass shapes near each other blend and morph as one, the way the system's own controls do.
-struct GlassGroup<Content: View>: View {
-    var spacing: CGFloat = 8
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
-    }
 }
 
 extension View {
@@ -239,28 +199,6 @@ extension View {
             } else {
                 buttonStyle(.bordered).tint(tint)
             }
-        }
-    }
-
-    /// The words an empty field shows, in the secondary gray. A field's own prompt is drawn in the
-    /// system's lighter placeholder gray whatever style it is given (seen in the screenshots), too
-    /// faint beside "Add photos". Hidden from VoiceOver, which reads the field's label.
-    func hint(_ words: String, shown: Bool, alignment: Alignment = .leading) -> some View {
-        background(alignment: alignment) {
-            if shown {
-                Text(words)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-    }
-
-    /// A row that adds something: on the page, with a hairline under it, no container.
-    func addRow() -> some View {
-        overlay(alignment: .bottom) {
-            Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5)
         }
     }
 

@@ -2,8 +2,8 @@ import PhotosUI
 import SwiftUI
 
 /// The day's photos, picked with the system picker, which needs no permission and hands over only
-/// the photos chosen. The copies stay on this iPhone and are never synced. A row of tiles that
-/// scrolls sideways, then a tile to add more; hold a photo to remove it.
+/// the photos chosen. The copies stay on this iPhone and are never synced. A section with an Add
+/// Photos row, then a row of tiles that scrolls sideways; hold a photo to remove it.
 struct DayPhoto: View {
     @Environment(Timeline.self) private var timeline
     let day: String
@@ -14,24 +14,20 @@ struct DayPhoto: View {
     private var paths: [String] { timeline.photos[day] ?? [] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !paths.isEmpty { SectionLabel(paths.count > 1 ? "Photos" : "Photo") }
-
+        Section(paths.count > 1 ? "Photos" : "Photo") {
+            // The save runs from one row only: a section's modifiers land on every row in it.
             if paths.isEmpty {
-                picker {
+                saves(picker {
                     HStack(spacing: 12) {
                         AddMark()
-                        // The same grey as the reminder and goal rows' empty fields beside it.
-                        Text(saving ? "Saving…" : "Add photos")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                        Text(saving ? "Saving…" : "Add Photos")
+                            .foregroundStyle(.tint)
                     }
-                    .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .addRow()
-                }
+                })
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
+                saves(ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(Array(paths.enumerated()), id: \.element) { place, path in
                             PhotoTile(path: path)
@@ -45,43 +41,50 @@ struct DayPhoto: View {
                         }
                         picker {
                             Image(systemName: saving ? "hourglass" : "plus")
-                                .font(.title3.weight(.light))
-                                .foregroundStyle(.secondary)
+                                .font(.title3)
+                                .foregroundStyle(.tint)
                                 .frame(width: PhotoTile.side, height: PhotoTile.side)
-                                .glass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .accessibilityLabel(saving ? "Saving" : "Add photos")
                     }
                     .padding(.vertical, 4)
                 }
-                .scrollClipDisabled()
+                .scrollClipDisabled())
             }
         }
-        .onChange(of: picked) { _, items in
-            guard !items.isEmpty else { return }
-            saving = true
-            Task {
-                var pictures: [Data] = []
-                for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        pictures.append(data)
+    }
+
+    /// The one row that saves what the picker hands over.
+    private func saves(_ row: some View) -> some View {
+        row
+            .onChange(of: picked) { _, items in
+                guard !items.isEmpty else { return }
+                saving = true
+                Task {
+                    // One photo read, prepared and saved at a time, so a dozen large originals are
+                    // never in memory together (e/acc's review, 2026-12-16).
+                    var unread = 0
+                    for item in items {
+                        if let data = try? await item.loadTransferable(type: Data.self) {
+                            await timeline.addPhotos(from: [data], on: day)
+                        } else {
+                            unread += 1
+                        }
                     }
+                    if unread > 0 {
+                        timeline.problem = "Kairo could not read one of those photos."
+                    }
+                    picked = []
+                    saving = false
                 }
-                if pictures.count < items.count {
-                    timeline.problem = "Kairo could not read one of those photos."
-                }
-                await timeline.addPhotos(from: pictures, on: day)
-                picked = []
-                saving = false
             }
-        }
     }
 
     private func picker<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         PhotosPicker(selection: $picked, maxSelectionCount: 12, selectionBehavior: .ordered, matching: .images) {
             label()
         }
-        // The label's own grays, not the app's tint.
         .buttonStyle(.plain)
         .disabled(saving)
     }

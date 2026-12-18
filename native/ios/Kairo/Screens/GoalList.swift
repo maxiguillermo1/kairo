@@ -12,8 +12,7 @@ struct GoalList: View {
     private var goals: [DayGoal] { timeline.goals[day] ?? [] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !goals.isEmpty { SectionLabel("Goals") }
+        Section("Goals") {
             ForEach(goals, id: \.id) { goal in
                 Button {
                     taps += 1
@@ -32,14 +31,17 @@ struct GoalList: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .frame(minHeight: Page.row)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle())
                 .disabled(goal.completed)
                 .accessibilityLabel(goal.title)
                 .accessibilityValue("\(goal.done ? "Done today" : "Not done today"), \(standing(goal))")
                 .accessibilityAddTraits(goal.done ? [.isSelected] : [])
+                .swipeActions {
+                    Button("Remove", systemImage: "trash", role: .destructive) {
+                        timeline.removeGoal(goal.id, on: day)
+                    }
+                }
                 .contextMenu {
                     Button("Remove Goal", systemImage: "trash", role: .destructive) {
                         timeline.removeGoal(goal.id, on: day)
@@ -49,21 +51,15 @@ struct GoalList: View {
             }
             HStack(spacing: 12) {
                 AddMark()
-                TextField("Goal", text: $draft, prompt: Text(""))
-                    .textFieldStyle(.plain)
-                    .font(.callout)
-                    .hint("Add a goal, 30 days", shown: draft.isEmpty)
+                TextField("Goal", text: $draft, prompt: Text("New Goal, 30 Days").foregroundStyle(.tint))
                     .submitLabel(.done)
-                    .frame(maxWidth: .infinity, minHeight: Page.row, alignment: .leading)
-                    .contentShape(Rectangle())
                     .accessibilityLabel("Add a goal")
                     .accessibilityIdentifier("new-goal")
                     .onSubmit { add() }
             }
-            .addRow()
-            .padding(.top, 2)
+            // On this one row: a section's modifiers land on every row in it.
+            .sensoryFeedback(.selection, trigger: taps)
         }
-        .sensoryFeedback(.selection, trigger: taps)
     }
 
     /// "Day 3 of 30 · 2 in a row", or "Done, 30 of 30".
@@ -100,12 +96,12 @@ private struct GoalRing: View {
             Circle().stroke(Color.primary.opacity(0.12), lineWidth: 2.5)
             Circle()
                 .trim(from: 0, to: min(1, max(0, percent / 100)))
-                .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             if done || completed {
                 Image(systemName: "checkmark")
                     .font(.system(size: size * 0.42, weight: .bold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.accentColor)
             }
         }
         .frame(width: size, height: size)

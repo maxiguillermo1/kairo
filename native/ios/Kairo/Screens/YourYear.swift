@@ -1,26 +1,25 @@
 import SwiftUI
 
-/// "Your year": the quiet way into what can fairly be said about a year. A glass capsule beside
-/// the average; the sentences wait behind it, so the year itself stays the whole screen.
+/// "Your year": the quiet way into what can fairly be said about a year. A row under the average;
+/// the sentences wait behind it, so the year itself stays the whole screen.
 struct YourYearButton: View {
     @State private var open = false
     let map: YearMap
 
     var body: some View {
         Button { open = true } label: {
-            HStack(spacing: 3) {
+            HStack {
                 Text("Your \(String(map.year))")
+                    .foregroundStyle(.primary)
+                Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Page.control)
-            .contentShape(Capsule())
-            .glass(!Swatch.now.plainer, in: Capsule())
-            .reach(from: Page.control)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: Page.target)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityHint("A few things your days say about \(String(map.year))")
@@ -54,7 +53,7 @@ struct YourYear: View {
                     }
                     if let pattern = map.pattern {
                         // It went together with better days, which is not the same as causing them.
-                        let icon = Text(Image(systemName: pattern.habit.symbol)).foregroundStyle(Color(hex: pattern.habit.vivid))
+                        let icon = Text(Image(systemName: pattern.habit.symbol)).foregroundStyle(.tint)
                         Text("\(icon) \(pattern.label) days averaged \(pattern.with)%, other days \(pattern.without)%.")
                             .font(.callout)
                             .padding(.vertical, 4)

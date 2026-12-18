@@ -100,9 +100,6 @@ enum Swatch: String {
         return .current
     }()
 
-    /// Decoration off: solid moods, neutral glass.
-    var plainer: Bool { self != .current }
-
     private static let dark: UInt32 = 0x1C1C1E
     private static let light: UInt32 = 0xFFFFFF
 

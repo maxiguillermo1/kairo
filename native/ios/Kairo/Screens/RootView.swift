@@ -72,17 +72,15 @@ struct RootView: View {
     private var narrow: some View {
         TabView(selection: $tab) {
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        DayEditor(day: timeline.today)
-                            // A new day is a new editor: the old one saves its note as it goes.
-                            .id(timeline.today)
+                DayEditor(day: timeline.today) {
+                    Section(DayKey.monthName(DayKey.month(of: timeline.today))) {
                         ThisMonth()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
                     }
-                    .padding(.horizontal, Page.margin)
-                    .padding(.top, 8)
-                    .padding(.bottom, 32)
                 }
+                // A new day is a new editor: the old one saves its note as it goes.
+                .id(timeline.today)
                 .navigationTitle("Today")
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -109,7 +107,7 @@ struct RootView: View {
         }
         .sheet(item: pickedDaySheet) { picked in
             NavigationStack {
-                ScrollView { DayEditor(day: picked.key).padding(.horizontal, Page.margin).padding(.vertical, 16) }
+                DayEditor(day: picked.key)
                     .navigationTitle(DayKey.short(for: picked.key))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -147,21 +145,11 @@ struct RootView: View {
             // The day's bar holds its buttons, so on the iPhone Duo the system sets them in the side
             // column with the clock and Wi-Fi, as it does other apps' bar buttons.
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        Text(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
-                            .font(.largeTitle.weight(.bold))
-                            .accessibilityAddTraits(.isHeader)
-                        DayEditor(day: shownDay)
-                            // Another day is another editor: the one being left saves its note as it
-                            // goes, and nothing typed for one day lands on the next.
-                            .id(shownDay)
-                    }
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .navigationBarTitleDisplayMode(.inline)
+                DayEditor(day: shownDay)
+                    // Another day is another editor: the one being left saves its note as it goes,
+                    // and nothing typed for one day lands on the next.
+                    .id(shownDay)
+                    .navigationTitle(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if shownDay != timeline.today {
