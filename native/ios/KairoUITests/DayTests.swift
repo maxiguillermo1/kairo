@@ -442,7 +442,7 @@ final class DayTests: XCTestCase {
         today.tap()
         let done = app.buttons["Done"].firstMatch
         expect(done, within: 10, "opening today from the year map did not show the day")
-        waitUntil("the opened day to show its mood") { mood(app, "B").firstMatch.isSelected }
+        waitUntil("the opened day to show its mood") { self.mood(app, "B").firstMatch.isSelected }
     }
 
     func testANoteStillBeingTypedIsKeptWhenTheAppIsClosed() {
@@ -557,7 +557,7 @@ final class DayTests: XCTestCase {
         expect(todayRow, within: 10, "stepping forward did not come back to this week")
 
         todayRow.tap()
-        waitUntil("the day to open from the week") { mood(app, "B").firstMatch.isSelected && app.buttons["Done"].exists }
+        waitUntil("the day to open from the week") { self.mood(app, "B").firstMatch.isSelected && app.buttons["Done"].exists }
     }
 
     /// Tapping the average under the color key moves it from the year's to the month's to the
