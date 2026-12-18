@@ -37,6 +37,12 @@ final class DayTests: XCTestCase {
         XCTFail("the field never took the keyboard", line: line)
     }
 
+    /// A grade's segment in the day's mood control (the system's segmented control, whose
+    /// segments are named by their letters).
+    private func mood(_ app: XCUIApplication, _ letter: String) -> XCUIElement {
+        app.segmentedControls["mood"].buttons[letter]
+    }
+
     /// Waits for `element`, and on failure says what was there instead. A day is a list, which makes
     /// only the rows on screen, so after a short wait it scrolls the list down to find one below.
     private func expect(_ element: XCUIElement, within timeout: TimeInterval, _ message: String = "", line: UInt = #line) {
@@ -69,7 +75,7 @@ final class DayTests: XCTestCase {
         let store = "uitest-\(UUID().uuidString).db"
         var app = launch(store: store)
 
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 30, "Today never showed its mood buttons")
         XCTAssertFalse(good.isSelected)
         good.tap()
@@ -96,7 +102,7 @@ final class DayTests: XCTestCase {
 
         app.terminate()
         app = launch(store: store)
-        let goodAgain = app.buttons["Mood B, Good"]
+        let goodAgain = mood(app, "B")
         expect(goodAgain, within: 30)
         waitUntil("the mood to come back after a relaunch") { goodAgain.isSelected }
         let noteAgain = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
@@ -189,7 +195,7 @@ final class DayTests: XCTestCase {
 
     func testClearAllDataRemovesTheDayAfterAsking() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 30)
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
@@ -251,7 +257,7 @@ final class DayTests: XCTestCase {
         from.press(forDuration: 0.8, thenDragTo: to)
         sleep(1)
         XCTAssertFalse(app.buttons["More for this day"].exists, "letting go opened a day")
-        XCTAssertFalse(app.buttons["Mood B, Good"].exists, "letting go opened a day's editor")
+        XCTAssertFalse(mood(app, "B").exists, "letting go opened a day's editor")
         // The preview showed the days the finger crossed, from the first to the last.
         let looked = app.staticTexts["scrub-looked"]
         expect(looked, within: 5, "the year has no probe")
@@ -259,7 +265,9 @@ final class DayTests: XCTestCase {
         XCTAssertEqual(words.count, 3, "the drag looked at no day: \(looked.label)")
         if words.count == 3 {
             XCTAssertGreaterThanOrEqual(Int(words[0]) ?? 0, 2, "the preview did not follow the finger: \(looked.label)")
-            XCTAssertTrue(words[1].hasSuffix("-09-01"), "the preview did not start under the finger: \(looked.label)")
+            // The first day looked at is the first the finger reached once the hold became a
+            // drag, so somewhere in the September it started in.
+            XCTAssertTrue(words[1].contains("-09-"), "the preview did not start under the finger: \(looked.label)")
             XCTAssertTrue(words[2].hasSuffix("-09-30"), "the preview did not end under the finger: \(looked.label)")
         }
     }
@@ -343,7 +351,7 @@ final class DayTests: XCTestCase {
         app.launchArguments = ["-KairoStore", "uitest-\(UUID().uuidString).db"]
         app.launchEnvironment["KAIRO_EXPORT_READ_BACK"] = "1"
         app.launch()
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 30)
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
@@ -365,7 +373,7 @@ final class DayTests: XCTestCase {
         app.launchArguments = ["-KairoStore", "lock-\(UUID().uuidString).db"]
         app.launchEnvironment["KAIRO_LOCK_ANSWERS"] = "yes,no"
         app.launch()
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 30)
 
         app.buttons["Settings"].tap()
@@ -395,7 +403,7 @@ final class DayTests: XCTestCase {
         app.launchArguments = ["-KairoStore", "lock-sheet-\(UUID().uuidString).db"]
         app.launchEnvironment["KAIRO_LOCK_ANSWERS"] = "yes,no"
         app.launch()
-        expect(app.buttons["Mood B, Good"], within: 30)
+        expect(mood(app, "B"), within: 30)
 
         app.buttons["Settings"].tap()
         let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Lock with'")).firstMatch
@@ -414,7 +422,7 @@ final class DayTests: XCTestCase {
 
     func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 30)
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
@@ -434,13 +442,13 @@ final class DayTests: XCTestCase {
         today.tap()
         let done = app.buttons["Done"].firstMatch
         expect(done, within: 10, "opening today from the year map did not show the day")
-        waitUntil("the opened day to show its mood") { app.buttons["Mood B, Good"].firstMatch.isSelected }
+        waitUntil("the opened day to show its mood") { mood(app, "B").firstMatch.isSelected }
     }
 
     func testANoteStillBeingTypedIsKeptWhenTheAppIsClosed() {
         let store = "uitest-\(UUID().uuidString).db"
         var app = launch(store: store)
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 30)
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
@@ -462,7 +470,7 @@ final class DayTests: XCTestCase {
 
     func testRemovingADaysMoodAsksFirst() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 30)
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
@@ -501,7 +509,7 @@ final class DayTests: XCTestCase {
         let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
         expect(note, within: 30)
         XCTAssertFalse(note.isEnabled, "a day with no mood let its note be typed")
-        app.buttons["Mood A+, Best day"].tap()
+        mood(app, "A+").tap()
         waitUntil("the note to open once the day has a mood") { note.isEnabled }
     }
 
@@ -509,7 +517,7 @@ final class DayTests: XCTestCase {
     /// move by it.
     func testTheCalendarTitleSwitchesBetweenYearMonthAndWeek() {
         let app = launch(store: "span-\(UUID().uuidString).db")
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 10)
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
@@ -549,14 +557,14 @@ final class DayTests: XCTestCase {
         expect(todayRow, within: 10, "stepping forward did not come back to this week")
 
         todayRow.tap()
-        waitUntil("the day to open from the week") { app.buttons["Mood B, Good"].firstMatch.isSelected && app.buttons["Done"].exists }
+        waitUntil("the day to open from the week") { mood(app, "B").firstMatch.isSelected && app.buttons["Done"].exists }
     }
 
     /// Tapping the average under the color key moves it from the year's to the month's to the
     /// week's and back, in place.
     func testTheAverageMovesFromYearToMonthToWeekWithATap() {
         let app = launch(store: "average-\(UUID().uuidString).db")
-        let good = app.buttons["Mood B, Good"]
+        let good = mood(app, "B")
         expect(good, within: 10)
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }

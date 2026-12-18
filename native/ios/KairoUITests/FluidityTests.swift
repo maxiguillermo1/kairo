@@ -45,8 +45,8 @@ final class FluidityTests: XCTestCase {
     /// Two moods picked in turn on Today, each until it shows as chosen.
     func testPickingMoods() {
         let app = openDemo()
-        let good = app.buttons["Mood B, Good"]
-        let okay = app.buttons["Mood C, Neutral"]
+        let good = app.segmentedControls["mood"].buttons["B"]
+        let okay = app.segmentedControls["mood"].buttons["C"]
         XCTAssertTrue(good.waitForExistence(timeout: 10))
         measure(metrics: [XCTClockMetric()], options: options()) {
             good.tap()

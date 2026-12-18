@@ -102,22 +102,23 @@ struct DayEditor<More: View>: View {
         .textCase(nil)
     }
 
-    /// The six grades as the system's segmented control. Each segment is named the way VoiceOver
-    /// and Voice Control know a grade, "Mood B, Good".
+    /// The six grades as the system's segmented control.
     private var moodPicker: some View {
         Picker("Mood", selection: Binding(
             get: { timeline.shownMood(on: day) },
             set: { grade in if let grade { pick(grade) } }
         )) {
             ForEach(MoodGrade.all, id: \.self) { grade in
-                Text(grade.letter)
-                    .accessibilityLabel("Mood \(grade.letter), \(grade.meaning)")
-                    .tag(Optional(grade))
+                Text(grade.letter).tag(Optional(grade))
             }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .accessibilityIdentifier("mood")
+        // The system names each segment by its letter only, so the control says what the chosen
+        // letter means, and how the letters run.
+        .accessibilityValue(timeline.shownMood(on: day).map { "\($0.letter), \($0.meaning)" } ?? "None")
+        .accessibilityHint("A+ is the best day and F the hardest")
         .padding(.vertical, 4)
     }
 
