@@ -21,25 +21,30 @@ struct DayEditor<More: View>: View {
 
     var body: some View {
         List {
-            Section {
-                moodPicker
-                noteField
-            } header: {
-                dayHeader
-            }
-
-            if let before = timeline.yearsAgo[day], !before.isEmpty {
-                Section("On This Day") {
-                    OnThisDay(entries: before)
+            Group {
+                Section {
+                    moodPicker
+                    noteField
+                } header: {
+                    dayHeader
                 }
+
+                if let before = timeline.yearsAgo[day], !before.isEmpty {
+                    Section {
+                        OnThisDay(entries: before)
+                    } header: {
+                        SectionTitle("On This Day")
+                    }
+                }
+                ReminderList(day: day)
+                HabitStrip(day: day)
+                GoalList(day: day)
+                DayPhoto(day: day)
+                more()
             }
-            ReminderList(day: day)
-            HabitStrip(day: day)
-            GoalList(day: day)
-            DayPhoto(day: day)
-            more()
+            .quietRows()
         }
-        .listStyle(.insetGrouped)
+        .compactList()
         .scrollDismissesKeyboard(.interactively)
         // One tick for a tap on a grade, none when a day's grade only arrives from storage.
         .sensoryFeedback(.selection, trigger: gradeTaps)
@@ -81,7 +86,7 @@ struct DayEditor<More: View>: View {
     private var dayHeader: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(DayKey.title(for: day))
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
@@ -92,7 +97,7 @@ struct DayEditor<More: View>: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .font(.body)
+                        .font(.subheadline)
                         .frame(minWidth: Page.target, minHeight: Page.target, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
@@ -113,6 +118,7 @@ struct DayEditor<More: View>: View {
             }
         }
         .pickerStyle(.segmented)
+        .controlSize(.small)
         .labelsHidden()
         .accessibilityIdentifier("mood")
         // The system names each segment by its letter only, so the control says what the chosen

@@ -73,15 +73,19 @@ struct RootView: View {
         TabView(selection: $tab) {
             NavigationStack {
                 DayEditor(day: timeline.today) {
-                    Section(DayKey.monthName(DayKey.month(of: timeline.today))) {
+                    Section {
                         ThisMonth()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
+                    } header: {
+                        SectionTitle(DayKey.monthName(DayKey.month(of: timeline.today)))
                     }
                 }
                 // A new day is a new editor: the old one saves its note as it goes.
                 .id(timeline.today)
                 .navigationTitle("Today")
+                // A small title over a compact page (Maxi, 2026-12-18).
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         AppearanceToggle()
@@ -101,6 +105,7 @@ struct RootView: View {
             NavigationStack {
                 JournalView()
                     .navigationTitle("Journal")
+                    .navigationBarTitleDisplayMode(.inline)
             }
             .tabItem { TabLabel("Journal", symbol: "book") }
             .tag(Tab.journal)
@@ -129,6 +134,7 @@ struct RootView: View {
                     if leftPane == .journal {
                         JournalView()
                             .navigationTitle("Journal")
+                    .navigationBarTitleDisplayMode(.inline)
                     } else {
                         YearView(titleMenu: false)
                     }

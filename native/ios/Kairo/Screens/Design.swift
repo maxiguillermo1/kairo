@@ -21,7 +21,7 @@ enum Page {
     /// person's own setting, and every size grows with it.
     static let row: CGFloat = 36
     static let control: CGFloat = 32
-    static let chip: CGFloat = 30
+    static let chip: CGFloat = 28
     /// The smallest a thing a finger aims at may be, whatever it looks like (HIG, 44 points).
     /// Reached with `reach`, never by drawing the thing bigger.
     static let target: CGFloat = 44
@@ -58,7 +58,7 @@ struct DoneMark: View {
     var body: some View {
         // Reminders' own circle: hollow until done, then filled in the app's tint.
         Image(systemName: done ? "checkmark.circle.fill" : "circle")
-            .font(.title3.weight(.light))
+            .font(.body.weight(.light))
             .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiaryLabel)))
             .accessibilityHidden(true)
     }
@@ -69,7 +69,7 @@ struct AddMark: View {
     var body: some View {
         // Reminders' New Reminder mark, in the app's tint.
         Image(systemName: "plus.circle.fill")
-            .font(.title3)
+            .font(.body)
             .foregroundStyle(.tint)
             .accessibilityHidden(true)
     }
@@ -202,6 +202,23 @@ extension View {
         }
     }
 
+    /// Kairo's list (Maxi, 2026-12-18: more compact, smaller, more white space): inset groups
+    /// set close together on a white page, their rows a soft gray, text a size down. The rows'
+    /// gray is `quietRows()`, set where the rows are made.
+    func compactList() -> some View {
+        listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
+            .environment(\.defaultMinListRowHeight, 40)
+            .scrollContentBackground(.hidden)
+            .background(Color(.systemBackground))
+            .font(.subheadline)
+    }
+
+    /// Rows on the soft gray of `compactList`.
+    func quietRows() -> some View {
+        listRowBackground(Color(.secondarySystemBackground))
+    }
+
     /// Answers a finger across `Page.target` without changing what the eye sees or where anything
     /// sits: the hit area reaches past the drawn height, above and below, and the layout does not
     /// move. `limit` caps the reach where a neighbor is closer, so two hit areas meet and never
@@ -211,5 +228,18 @@ extension View {
         return padding(.vertical, out)
             .contentShape(Rectangle())
             .padding(.vertical, -out)
+    }
+}
+
+/// A section's name in a list: small and gray, so the rows under it lead.
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .textCase(nil)
     }
 }

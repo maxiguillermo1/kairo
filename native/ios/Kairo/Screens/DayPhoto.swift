@@ -14,7 +14,7 @@ struct DayPhoto: View {
     private var paths: [String] { timeline.photos[day] ?? [] }
 
     var body: some View {
-        Section(paths.count > 1 ? "Photos" : "Photo") {
+        Section {
             // The save runs from one row only: a section's modifiers land on every row in it.
             if paths.isEmpty {
                 saves(picker {
@@ -52,6 +52,8 @@ struct DayPhoto: View {
                 }
                 .scrollClipDisabled())
             }
+        } header: {
+            SectionTitle(paths.count > 1 ? "Photos" : "Photo")
         }
     }
 

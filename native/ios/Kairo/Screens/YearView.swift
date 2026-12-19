@@ -784,6 +784,7 @@ struct RowGroup<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content() }
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .font(.subheadline)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

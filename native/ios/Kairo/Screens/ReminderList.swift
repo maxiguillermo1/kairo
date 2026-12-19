@@ -12,7 +12,7 @@ struct ReminderList: View {
     @State private var timing: DayReminder?
 
     var body: some View {
-        Section("Reminders") {
+        Section {
             ForEach(timeline.reminders[day] ?? [], id: \.id) { reminder in
                 Button {
                     doneTaps += 1
@@ -73,6 +73,8 @@ struct ReminderList: View {
                 }
                 .showsProblems()
             }
+        } header: {
+            SectionTitle("Reminders")
         }
     }
 

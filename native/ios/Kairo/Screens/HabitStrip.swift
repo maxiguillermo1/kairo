@@ -61,10 +61,10 @@ struct HabitStrip: View {
             }
         } header: {
             HStack {
-                Text("Habits")
+                SectionTitle("Habits")
                 Spacer()
                 Button("Choose") { choosing = true }
-                    .font(.subheadline)
+                    .font(.footnote)
                     .textCase(nil)
                     .accessibilityLabel("Choose which habits show")
             }
@@ -146,7 +146,7 @@ private struct HabitChip: View {
                 .foregroundStyle(done ? Color.white : Color.secondary)
                 .accessibilityHidden(true)
             Text(label)
-                .font(.footnote.weight(done ? .semibold : .medium))
+                .font(.caption.weight(done ? .semibold : .medium))
                 .foregroundStyle(done ? Color.white : Color.primary)
                 .multilineTextAlignment(.leading)
         }
@@ -174,7 +174,7 @@ private struct StepsChip: View {
                 Image(systemName: reached ? "figure.walk.motion" : "figure.walk")
                     .font(.caption)
                 Text(count.map { "\($0.formatted()) / \(timeline.steps.goal.formatted())" } ?? "Steps")
-                    .font(.footnote.weight(.medium))
+                    .font(.caption.weight(.medium))
                     .monospacedDigit()
             }
             .foregroundStyle(reached ? Color.white : Color.primary)

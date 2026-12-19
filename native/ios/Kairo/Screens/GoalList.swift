@@ -12,7 +12,7 @@ struct GoalList: View {
     private var goals: [DayGoal] { timeline.goals[day] ?? [] }
 
     var body: some View {
-        Section("Goals") {
+        Section {
             ForEach(goals, id: \.id) { goal in
                 Button {
                     taps += 1
@@ -59,6 +59,8 @@ struct GoalList: View {
             }
             // On this one row: a section's modifiers land on every row in it.
             .sensoryFeedback(.selection, trigger: taps)
+        } header: {
+            SectionTitle("Goals")
         }
     }
 
