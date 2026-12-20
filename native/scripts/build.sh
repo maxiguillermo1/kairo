@@ -25,6 +25,18 @@ if [ -n "$QUIET" ]; then
   pass() { :; }
 fi
 
+# Kairo's own Swift compiles without a warning. The bindings uniffi-bindgen writes (Generated/)
+# are not ours to change, so they are left out.
+no_warnings() {
+  local found
+  found=$(grep -E '\.swift:[0-9]+:[0-9]+: warning:' "$1" | grep -v '/Generated/' | sort -u || true)
+  if [ -n "$found" ]; then
+    printf '%s\n' "$found" | head -40
+    fail "$(printf '%s\n' "$found" | wc -l | tr -d ' ') compiler warnings in $2, see native/$1"
+  fi
+  pass "no compiler warnings in $2"
+}
+
 [ "$(uname)" = "Darwin" ] || fail "this needs a Mac with Xcode"
 command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://rustup.rs, then run this again."
 REVISION=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
@@ -110,6 +122,7 @@ xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
 grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
 grep -q "BUILD SUCCEEDED" "$LOG" || fail "Simulator build, see native/$LOG"
 pass "Simulator build"
+no_warnings "$LOG" "the app"
 
 step "The privacy manifest in the app covers what its binary calls"
 python3 scripts/check_privacy_manifest.py "build/ios/Build/Products/Debug-iphonesimulator/Kairo.app" \
@@ -149,6 +162,7 @@ fi
 # the filmed drag, which needs the screen recorder, may skip.
 python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests \
   --skip-suite FluidityTests --may-skip testRecordedDragAcrossTheYear || fail "UI tests, see native/$LOG"
+no_warnings "$LOG" "the UI tests"
 pass "UI tests"
 
 step "A launch writes the launch log"

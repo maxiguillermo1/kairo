@@ -214,14 +214,33 @@ final class Timeline {
     func clearAll() {
         Task {
             if await ask({ try $0.clearAll() }) != nil {
-                entries = [:]
-                habits = [:]
-                reminders = [:]
-                photos = [:]
                 pickedDay = nil
+                forgetLoaded()
                 await refresh()
             }
         }
+    }
+
+    /// Drops everything read from the store, every day and every year, after the store changed
+    /// under it as a whole (Clear All Data, an import). Each field read from the core is here, so
+    /// nothing shown afterwards is from before; `refresh()` then reads what is there now.
+    private func forgetLoaded() {
+        yearMaps = [:]
+        journal = []
+        entries = [:]
+        habits = [:]
+        reminders = [:]
+        goals = [:]
+        yearsAgo = [:]
+        photos = [:]
+        stepCounts = [:]
+        insights = [:]
+        averageChanges = [:]
+        weekAverage = nil
+        week = []
+        touchedMood = [:]
+        journalComplete = false
+        lastFed = nil
     }
 
     /// Reads in a file the React Native Kairo exported, then shows what the phone now holds. The
@@ -235,9 +254,7 @@ final class Timeline {
         let path = url.path
         switch await attempt({ try $0.importExport(path: path) }) {
         case .success(let report):
-            entries = [:]
-            habits = [:]
-            reminders = [:]
+            forgetLoaded()
             await refresh()
             return (true, ImportWords.summary(of: report))
         case .failure(let error):

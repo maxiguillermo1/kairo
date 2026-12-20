@@ -210,6 +210,31 @@ final class DayTests: XCTestCase {
         waitUntil("the day to be empty again") { good.exists && !good.isSelected }
     }
 
+    /// Clear All Data leaves nothing of the earlier years on Today either: On This Day showed last
+    /// year's moods from memory after the store was emptied (e/acc's review, 2026-12-16).
+    func testClearAllDataLeavesNoEarlierYearOnToday() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoStore", "clear-years-\(UUID().uuidString).db"]
+        app.launch()
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        let lastYear = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'mood'", ", \(year - 1), ")).firstMatch
+        expect(lastYear, within: 30, "today shows nothing of last year to begin with")
+
+        app.buttons["Settings"].tap()
+        let clear = app.buttons["Clear All Data"]
+        expect(clear, within: 10)
+        clear.tap()
+        let confirm = app.buttons["Clear Everything"]
+        expect(confirm, within: 10, "Clear All Data did not ask first")
+        confirm.tap()
+        let done = app.buttons["Done"]
+        if done.waitForExistence(timeout: 3) { done.tap() }
+        let good = mood(app, "B")
+        expect(good, within: 10)
+        waitUntil("today to be empty") { !good.isSelected && !self.mood(app, "A").isSelected && !self.mood(app, "A+").isSelected }
+        waitUntil("last year's mood to be gone from Today") { !lastYear.exists }
+    }
+
     func testTheOldAppsExportIsReadInAndItsDaysShowInTheJournal() throws {
         let file = try XCTUnwrap(
             Bundle(for: DayTests.self).url(forResource: "react-native-export", withExtension: "json"),
@@ -547,8 +572,10 @@ final class DayTests: XCTestCase {
         expect(app.navigationBars[monthTitle], within: 10, "Month did not show this month")
 
         choose("Week", from: monthTitle)
-        let todayRow = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', today' AND label CONTAINS 'mood B'")).firstMatch
-        expect(todayRow, within: 10, "Week does not show today with its mood")
+        // The one day this test gave a mood. Not found by ", today": run across midnight, the day
+        // the mood was given is yesterday by the time the week shows (seen on CI at 00:0x UTC).
+        let todayRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'mood B'")).firstMatch
+        expect(todayRow, within: 10, "Week does not show the day with its mood")
         XCTAssertFalse(app.buttons["Next week"].isEnabled, "a week of days still to come should not be a step away")
 
         app.buttons["Previous week"].tap()
