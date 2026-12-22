@@ -182,6 +182,27 @@ final class Timeline {
         }
     }
 
+    /// Puts one day's change into the journal as shown, newest first, instead of reading every
+    /// shown day again: a note saved after each pause in typing re-read up to all of them (e/acc's
+    /// review). A day older than every one shown waits for its page, unless every day is shown.
+    private func patchJournal(_ day: String, to entry: DayEntry?) {
+        var next = journal
+        if let at = next.firstIndex(where: { $0.day == day }) {
+            if let entry {
+                next[at] = entry
+            } else {
+                next.remove(at: at)
+            }
+        } else if let entry {
+            if let at = next.firstIndex(where: { $0.day < day }) {
+                next.insert(entry, at: at)
+            } else if journalComplete || next.isEmpty {
+                next.append(entry)
+            }
+        }
+        update(\.journal, to: next)
+    }
+
     /// Days the journal reads at a time.
     private static let journalPage = 400
     /// True once the journal holds every day with a mood.
@@ -411,10 +432,10 @@ final class Timeline {
             if touchedMood[day] == mood {
                 touchedMood[day] = nil
             }
-            if saved != nil {
+            if let saved {
+                patchJournal(day, to: saved)
                 await reloadYear(of: day)
                 await reloadWeek()
-                await loadJournal()
             }
         }
     }
@@ -423,8 +444,8 @@ final class Timeline {
         Task {
             if let saved = await ask({ try $0.setNote(day: day, note: note) }) {
                 entries[day] = saved
+                patchJournal(day, to: saved)
                 await reloadWeek()
-                await loadJournal()
             }
         }
     }
@@ -433,9 +454,9 @@ final class Timeline {
         Task {
             if await ask({ try $0.deleteDay(day: day) }) != nil {
                 entries[day] = nil
+                patchJournal(day, to: nil)
                 await reloadYear(of: day)
                 await reloadWeek()
-                await loadJournal()
             }
         }
     }

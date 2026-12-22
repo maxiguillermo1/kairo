@@ -81,7 +81,7 @@ final class DayTests: XCTestCase {
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
 
-        let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        let note = app.textFields["day-note"]
         expect(note, within: 5)
         note.tap()
         note.typeText("Walked by the river")
@@ -105,7 +105,7 @@ final class DayTests: XCTestCase {
         let goodAgain = mood(app, "B")
         expect(goodAgain, within: 30)
         waitUntil("the mood to come back after a relaunch") { goodAgain.isSelected }
-        let noteAgain = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        let noteAgain = app.textFields["day-note"]
         waitUntil("the note to come back after a relaunch") { (noteAgain.value as? String) == "Walked by the river" }
     }
 
@@ -478,7 +478,7 @@ final class DayTests: XCTestCase {
         good.tap()
         waitUntil("the picked mood to show as chosen") { good.isSelected }
 
-        let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        let note = app.textFields["day-note"]
         waitUntil("the note to open once the day has a mood") { note.isEnabled }
         note.tap()
         note.typeText("walked home")
@@ -488,7 +488,7 @@ final class DayTests: XCTestCase {
         app.terminate()
 
         app = launch(store: store)
-        let again = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        let again = app.textFields["day-note"]
         expect(again, within: 30)
         waitUntil("the unfinished note to be there after the app was closed") { (again.value as? String) == "walked home" }
     }
@@ -531,7 +531,7 @@ final class DayTests: XCTestCase {
 
     func testANoteWaitsForAMood() {
         let app = launch(store: "uitest-\(UUID().uuidString).db")
-        let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        let note = app.textFields["day-note"]
         expect(note, within: 30)
         XCTAssertFalse(note.isEnabled, "a day with no mood let its note be typed")
         mood(app, "A+").tap()
