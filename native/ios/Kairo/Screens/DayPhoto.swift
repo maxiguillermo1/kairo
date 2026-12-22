@@ -17,15 +17,7 @@ struct DayPhoto: View {
         Section {
             // The save runs from one row only: a section's modifiers land on every row in it.
             if paths.isEmpty {
-                saves(picker {
-                    HStack(spacing: 12) {
-                        AddMark()
-                        Text(saving ? "Saving…" : "Add Photos")
-                            .foregroundStyle(.tint)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                })
+                saves(picker(.row))
             } else {
                 saves(ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -39,13 +31,7 @@ struct DayPhoto: View {
                                 }
                                 .accessibilityAction(named: "Remove Photo") { timeline.removePhoto(path, on: day) }
                         }
-                        picker {
-                            Image(systemName: saving ? "hourglass" : "plus")
-                                .font(.title3)
-                                .foregroundStyle(.tint)
-                                .frame(width: PhotoTile.side, height: PhotoTile.side)
-                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
+                        picker(.tile)
                         .accessibilityLabel(saving ? "Saving" : "Add photos")
                     }
                     .padding(.vertical, 4)
@@ -83,9 +69,29 @@ struct DayPhoto: View {
             }
     }
 
-    private func picker<Label: View>(@ViewBuilder label: () -> Label) -> some View {
-        PhotosPicker(selection: $picked, maxSelectionCount: 12, selectionBehavior: .ordered, matching: .images) {
-            label()
+    /// The Add Photos row, or the plus tile after the photos.
+    private enum PickerLook { case row, tile }
+
+    /// The system picker. Its label is a `@Sendable` closure, so it captures only these two values.
+    private func picker(_ look: PickerLook) -> some View {
+        let busy = saving
+        return PhotosPicker(selection: $picked, maxSelectionCount: 12, selectionBehavior: .ordered, matching: .images) {
+            switch look {
+            case .row:
+                HStack(spacing: 12) {
+                    AddMark()
+                    Text(busy ? "Saving…" : "Add Photos")
+                        .foregroundStyle(.tint)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            case .tile:
+                Image(systemName: busy ? "hourglass" : "plus")
+                    .font(.title3)
+                    .foregroundStyle(.tint)
+                    .frame(width: PhotoTile.side, height: PhotoTile.side)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
         }
         .buttonStyle(.plain)
         .disabled(saving)
@@ -94,7 +100,7 @@ struct DayPhoto: View {
 
 /// One photo, square, drawn from a small copy read off the main thread.
 private struct PhotoTile: View {
-    static let side: CGFloat = 116
+    nonisolated static let side: CGFloat = 116
     let path: String
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale

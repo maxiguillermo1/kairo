@@ -192,7 +192,7 @@ struct YearView: View {
         }
     }
 
-    static let grid = "yearGrid"
+    nonisolated static let grid = "yearGrid"
 
     /// Hold a moment, then drag: each day under the finger shows its date and mood above it.
     private func scrub(_ map: YearMap) -> some Gesture {
