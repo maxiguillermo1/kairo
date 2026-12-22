@@ -117,6 +117,8 @@ printf '\nDONE: Kairo is on the iPhone and open, at %s. Your days are kept acros
 if [ -s "$PHONE_LOG" ]; then
   MS=$(tail -1 "$PHONE_LOG" | sed -n 's/.*"sinceProcessStartMs":\([0-9]*\).*/\1/p')
   echo "First screen ${MS:-?} ms after iOS started the app (measured on the phone)."
+  USABLE=$(tail -1 "$PHONE_LOG" | sed -n 's/.*"usableMs":\([0-9]*\).*/\1/p')
+  [ -n "$USABLE" ] && echo "Today usable, its day read and drawn, ${USABLE} ms after iOS started the app (measured on the phone; gate 3 asks for 1,000 or less)."
 else
   echo "No launch time came back. Unlock the phone; the next run copies it."
 fi

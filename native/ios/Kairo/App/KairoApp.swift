@@ -69,7 +69,9 @@ struct KairoApp: App {
                 path: folder.appendingPathComponent(file).path,
                 photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : "day-photos").path
             )
-            if demo {
+            // `-KairoDemoOpenOnly YES` opens the demo file as it is, so a launch measured after the
+            // first is Kairo opening, not the demo being written (`measure-launch.sh`).
+            if demo, !UserDefaults.standard.bool(forKey: "KairoDemoOpenOnly") {
                 let today = DayKey.key(for: Date())
                 let year = DayKey.year(of: today)
                 _ = try core.fillDemoYear(year: Int32(year), throughDay: today)

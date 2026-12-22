@@ -51,7 +51,7 @@ struct RootView: View {
             }
         }
         .showsProblems()
-        .onAppear { LaunchLog.todayDrawn() }
+        .onAppear { LaunchLog.firstScreen() }
         .sheet(isPresented: $settingsShown) { SettingsView() }
         #if DEBUG
         // A screenshot of Settings: a Debug build launched with `-KairoOpen settings`.

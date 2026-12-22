@@ -1,18 +1,39 @@
 import Foundation
 
-/// One line per launch, written when the first screen appears, in `Documents/launch-log.jsonl`.
-/// The build scripts read it to know the app reached its first screen, and when. Times only.
+/// One line per launch in `Documents/launch-log.jsonl`, written once Today shows its day. The build
+/// scripts read it to know the app reached Today, and when. Times only.
+///
+/// `sinceProcessStartMs`: iOS started the process, to Today's first frame, before its day is read.
+/// `usableMs`: to the frame after today's day was read, the Today a person can use (gate 3).
+/// `refreshes`: how many reads of everything had begun by then.
 @MainActor
 enum LaunchLog {
+    private static var firstScreenMs: Int?
+    private static var refreshes = 0
     private static var written = false
 
-    static func todayDrawn() {
+    static func firstScreen() {
+        if firstScreenMs == nil { firstScreenMs = sinceProcessStart() }
+    }
+
+    static func refreshStarted() {
+        if !written { refreshes += 1 }
+    }
+
+    /// Today's day was read. Marked on the next turn of the main queue, after the update that
+    /// draws it has been handed to the screen.
+    static func todayRead() {
         guard !written else { return }
         written = true
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { write(usable: sinceProcessStart()) }
+        }
+    }
+
+    private static func write(usable: Int) {
         let at = Int(Date().timeIntervalSince1970 * 1000)
-        let sinceProcessStart = Int((Date().timeIntervalSince1970 - processStart()) * 1000)
         let revision = Bundle.main.object(forInfoDictionaryKey: "KairoRevision") as? String ?? ""
-        let line = "{\"v\":1,\"at\":\(at),\"app\":\"native\",\"revision\":\"\(revision)\",\"sinceProcessStartMs\":\(sinceProcessStart)}\n"
+        let line = "{\"v\":2,\"at\":\(at),\"app\":\"native\",\"revision\":\"\(revision)\",\"sinceProcessStartMs\":\(firstScreenMs ?? usable),\"usableMs\":\(usable),\"refreshes\":\(refreshes)}\n"
         DispatchQueue.global(qos: .utility).async {
             guard let folder = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return }
             let file = folder.appendingPathComponent("launch-log.jsonl")
@@ -24,6 +45,10 @@ enum LaunchLog {
                 try? Data(line.utf8).write(to: file, options: .atomic)
             }
         }
+    }
+
+    private static func sinceProcessStart() -> Int {
+        Int((Date().timeIntervalSince1970 - processStart()) * 1000)
     }
 
     /// When iOS started this process, from the kernel, in seconds since 1970.

@@ -34,7 +34,7 @@ jobs:
   ios:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,6 +54,10 @@ jobs:
       - name: How quick Kairo feels (Release, demo year), against the baseline revision
         if: ${{ !cancelled() }}
         run: bash native/scripts/measure-fluid.sh --against "$(cat native/scripts/fluid-baseline)"
+      # A measurement: it does not fail the job. Gate 3's cold launch to a usable Today.
+      - name: Cold launch to a usable Today (Release, ten years of days)
+        if: ${{ !cancelled() }}
+        run: bash native/scripts/measure-launch.sh
       - name: Why it failed
         if: failure()
         run: |

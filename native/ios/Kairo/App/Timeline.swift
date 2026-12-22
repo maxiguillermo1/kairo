@@ -117,6 +117,7 @@ final class Timeline {
     /// Reads everything the screens show. Called at launch, when the app comes back to the front,
     /// and when the day changes under it (midnight, or the clock or time zone being set).
     func refresh() async {
+        LaunchLog.refreshStarted()
         let was = today
         today = DayKey.key(for: Date())
         // A calendar left on today follows it into the new day. One left elsewhere stays.
@@ -131,6 +132,7 @@ final class Timeline {
         await loadYear(DayKey.year(of: today))
         await loadJournal()
         await load(day: today)
+        LaunchLog.todayRead()
         if let pickedDay {
             await load(day: pickedDay)
         }
