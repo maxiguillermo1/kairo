@@ -218,3 +218,23 @@ The added test time is larger than all three switches take inside the app, so it
 person waits for (inferred from the two columns). A switch takes about 90 ms inside the app on a
 CI Simulator. Not checked on a phone. Launch in the same runs: +17.7 % in one, -0.7 % in the
 next, so one run of AppLaunch on a shared runner is noise; compare two or more.
+
+## A drag across the year redraws two months, not twelve (2026-12-22)
+
+The finger's place was state on the whole year screen, so every frame of a press-and-drag
+rebuilt all twelve months, and their closures kept SwiftUI from seeing nothing had changed.
+`testPressAndDragAcrossTheYearOpensNothing` now counts the months' drawings during the drag
+(`MonthDraws`, Debug's `-KairoProbe` only) and allows two per day reached, plus four.
+Before: 24 drawings for a two-day drag, failing (run 50975001020, `36a8f59`). After: within
+the bound, passing (run 50978717125, `f2cba3a`). The finger is now its own observed object read
+only by the preview label, and each month compares what it draws (`MonthMap ==`, closures left
+out) and hears the looked-at day only when the day is its own.
+
+## Complete concurrency checking (2026-12-22)
+
+All three targets build with `SWIFT_STRICT_CONCURRENCY: complete`, still in Swift 5 mode, so a
+race the compiler can see is a warning and `build.sh`'s no-warnings check fails the build. The
+first run found three in the app and the UI tests' main-actor use (runs 50982769541 and
+50985481566); all fixed, and the app and UI tests build without a warning with every UI test
+passing (run 50991544276, `9b29640`). The core's queue now takes only `@Sendable` work with a
+`Sendable` answer. Swift 6 language mode is the next step, not taken.
