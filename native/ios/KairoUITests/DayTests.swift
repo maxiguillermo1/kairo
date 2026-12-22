@@ -1,8 +1,10 @@
 import XCTest
 
 /// The first thing Kairo is for: give today a mood and a note, and find them again.
+/// On the main actor, where XCUITest's types live.
+@MainActor
 final class DayTests: XCTestCase {
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = false
     }
 

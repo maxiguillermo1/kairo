@@ -3,6 +3,7 @@ import XCTest
 /// Gate 3: how quick Kairo feels, as numbers. `native/scripts/measure-fluid.sh` runs these against a
 /// Release build in the Simulator on the demo year; `build.sh` skips them. They report and do not
 /// fail: a Simulator on a shared CI Mac is a trend between revisions, not what a phone feels.
+@MainActor
 final class FluidityTests: XCTestCase {
     private func options(_ times: Int = 8) -> XCTMeasureOptions {
         let options = XCTMeasureOptions()
