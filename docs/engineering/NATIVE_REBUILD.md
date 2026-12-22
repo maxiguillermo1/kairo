@@ -201,3 +201,20 @@ sheets are the system's own glass. Glass never sits on glass.
 ## What does not
 
 Android, Expo, EAS, and the JavaScript tests. They stay in the repo until the finish line, then go in one change.
+
+## The tab-switch "regression" (2026-12-21)
+
+`testSwitchingTabs` timed three tab switches 10.6 to 12.8 % slower than the baseline `b2c7dc7`.
+Its clock counts XCUITest reading the screen after each tap, which grows with how many elements
+a tab has. `TabTiming` (Debug and the measuring build only) times the same switches inside the
+app, from the tap's choice to the chosen tab laid out, read by `testSwitchingTabsInTheApp`.
+
+| Run | Test clock, three switches | Change against `b2c7dc7` | Inside the app, three switches |
+|---|---|---|---|
+| `987f8b7` | 9.950 s (8.920 to 10.407), 16 runs | +12.8 % (+1.127 s) | 0.285 s (0.244 to 0.324), 16 runs |
+| `e287565` | 9.607 s (8.775 to 10.139), 16 runs | +11.3 % (+0.974 s) | 0.264 s (0.200 to 0.312), 16 runs |
+
+The added test time is larger than all three switches take inside the app, so it is not time a
+person waits for (inferred from the two columns). A switch takes about 90 ms inside the app on a
+CI Simulator. Not checked on a phone. Launch in the same runs: +17.7 % in one, -0.7 % in the
+next, so one run of AppLaunch on a shared runner is noise; compare two or more.
