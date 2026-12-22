@@ -70,7 +70,10 @@ struct RootView: View {
     }
 
     private var narrow: some View {
-        TabView(selection: $tab) {
+        TabView(selection: Binding(get: { tab }, set: { chosen in
+            TabTiming.began()
+            tab = chosen
+        })) {
             NavigationStack {
                 DayEditor(day: timeline.today) {
                     Section {
@@ -93,12 +96,14 @@ struct RootView: View {
                     }
                 }
             }
+            .onAppear { TabTiming.shown() }
             .tabItem { TabLabel("Today", symbol: "sun.max") }
             .tag(Tab.today)
 
             NavigationStack {
                 YearView()
             }
+            .onAppear { TabTiming.shown() }
             .tabItem { TabLabel("Year", symbol: "square.grid.3x3") }
             .tag(Tab.year)
 
@@ -107,6 +112,7 @@ struct RootView: View {
                     .navigationTitle("Journal")
                     .navigationBarTitleDisplayMode(.inline)
             }
+            .onAppear { TabTiming.shown() }
             .tabItem { TabLabel("Journal", symbol: "book") }
             .tag(Tab.journal)
         }

@@ -42,6 +42,23 @@ final class FluidityTests: XCTestCase {
         }
     }
 
+    /// The same three switches, timed inside the app (`TabTiming`): from the tap's choice to the
+    /// tab laid out, without the time XCUITest spends reading the screen after each tap.
+    func testSwitchingTabsInTheApp() {
+        let app = openDemo()
+        let tabs = app.tabBars
+        let year = String(Calendar(identifier: .gregorian).component(.year, from: Date()))
+        let shown = XCTOSSignpostMetric(subsystem: "com.maxiguillermo.kairo", category: "fluidity", name: "Tab switch")
+        measure(metrics: [shown], options: options()) {
+            tabs.buttons["Year"].tap()
+            XCTAssertTrue(app.navigationBars[year].waitForExistence(timeout: 5))
+            tabs.buttons["Journal"].tap()
+            XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 5))
+            tabs.buttons["Today"].tap()
+            XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
+        }
+    }
+
     /// Two moods picked in turn on Today, each until it shows as chosen.
     func testPickingMoods() {
         let app = openDemo()
