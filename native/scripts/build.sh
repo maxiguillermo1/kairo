@@ -182,5 +182,8 @@ sleep 2
 xcrun simctl io "$DEVICE" screenshot "$OUT/today-demo.png" > /dev/null
 cp "$DATA/Documents/launch-log.jsonl" "$OUT/launch-log.jsonl"
 pass "launched to its first screen: $(tail -1 "$OUT/launch-log.jsonl")"
+# One read of everything before Today is usable: two held it back (measure-launch.sh, run 51174573319).
+python3 scripts/check_launch_line.py "$(tail -1 "$OUT/launch-log.jsonl")" || fail "the launch read more than it needed before Today was usable"
+pass "one read of everything before Today was usable"
 
 printf '\nALL PASSED. Reports: native/%s\n' "$OUT"

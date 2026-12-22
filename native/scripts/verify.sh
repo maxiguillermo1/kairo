@@ -30,6 +30,7 @@ python3 scripts/check_test_log.py cargo "$LOGS/cargo.log" --at-least "$CORE_TEST
 
 step "The test-run check catches planted logs"
 python3 scripts/check_test_log.py --self-test
+python3 scripts/check_launch_line.py --self-test
 
 step "The privacy manifest check catches planted manifests"
 python3 scripts/check_privacy_manifest.py --self-test

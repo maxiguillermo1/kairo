@@ -117,6 +117,25 @@ final class Timeline {
     /// Reads everything the screens show. Called at launch, when the app comes back to the front,
     /// and when the day changes under it (midnight, or the clock or time zone being set).
     func refresh() async {
+        // A read asked for while one runs is answered by it: at launch the first appearance and
+        // the move to active both ask, and two full reads held Today back (measure-launch.sh,
+        // run 51174573319). It reads again only when what it read may be old: the day moved on,
+        // or the store was replaced as a whole while it read (Clear All Data, an import).
+        guard !refreshing else { return }
+        refreshing = true
+        var seen: Int
+        repeat {
+            seen = storeReplaced
+            await readEverything()
+        } while today != DayKey.key(for: Date()) || storeReplaced != seen
+        refreshing = false
+    }
+
+    private var refreshing = false
+    /// Counts Clear All Data and imports, so a read that began before one knows to read again.
+    private var storeReplaced = 0
+
+    private func readEverything() async {
         LaunchLog.refreshStarted()
         let was = today
         today = DayKey.key(for: Date())
@@ -125,14 +144,22 @@ final class Timeline {
             calendarDay = today
             shownYear = DayKey.year(of: today)
         }
-        await loadCalendar()
+        // What Today shows comes first: its day, whether Steps shows, and this month under it.
+        // The other tabs' reads follow, so the first frame a person can use is not held for them.
+        await load(day: today)
         if let read = await ask({ try $0.steps() }) {
             update(\.steps, to: read)
         }
         await loadYear(DayKey.year(of: today))
-        await loadJournal()
-        await load(day: today)
         LaunchLog.todayRead()
+        if shownYear != DayKey.year(of: today) {
+            await loadYear(shownYear)
+        }
+        await loadAverages()
+        if span == .week {
+            await loadWeek()
+        }
+        await loadJournal()
         if let pickedDay {
             await load(day: pickedDay)
         }
@@ -147,15 +174,16 @@ final class Timeline {
     }
 
     func loadYear(_ year: Int) async {
-        let day = today
-        if let insights = await ask({ try $0.yearInsights(year: Int32(year), today: day) }) {
-            update(\.insights[year], to: insights)
-        }
+        // The map first: Today and the year draw it. The sentences open only from Your Year.
         if let map = await ask({ try $0.yearMap(year: Int32(year)) }) {
             update(\.yearMaps[year], to: map)
             if year == DayKey.year(of: today) {
                 feedWidgets()
             }
+        }
+        let day = today
+        if let insights = await ask({ try $0.yearInsights(year: Int32(year), today: day) }) {
+            update(\.insights[year], to: insights)
         }
     }
 
@@ -239,6 +267,7 @@ final class Timeline {
             if await ask({ try $0.clearAll() }) != nil {
                 pickedDay = nil
                 forgetLoaded()
+                storeReplaced += 1
                 await refresh()
             }
         }
@@ -278,6 +307,7 @@ final class Timeline {
         switch await attempt({ try $0.importExport(path: path) }) {
         case .success(let report):
             forgetLoaded()
+            storeReplaced += 1
             await refresh()
             return (true, ImportWords.summary(of: report))
         case .failure(let error):
