@@ -23,7 +23,7 @@ enum TabTiming {
     static func shown() {
         guard let state = open else { return }
         open = nil
-        DispatchQueue.main.async { signposter.endInterval("Tab switch", state) }
+        DispatchQueue.main.async { MainActor.assumeIsolated { signposter.endInterval("Tab switch", state) } }
     }
     #else
     static func began() {}

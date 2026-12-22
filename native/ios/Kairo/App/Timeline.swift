@@ -81,7 +81,7 @@ final class Timeline {
     }
 
     /// Asks the core on its queue. Nil when there is no core, which `problem` already says.
-    private func attempt<T>(_ work: @escaping (Kairo) throws -> T) async -> Result<T, Error>? {
+    private func attempt<T: Sendable>(_ work: @escaping @Sendable (Kairo) throws -> T) async -> Result<T, Error>? {
         guard let core else { return nil }
         return await withCheckedContinuation { (continuation: CheckedContinuation<Result<T, Error>, Never>) in
             queue.async {
@@ -91,7 +91,7 @@ final class Timeline {
     }
 
     /// Asks the core, and shows what went wrong if something did.
-    private func ask<T>(_ work: @escaping (Kairo) throws -> T) async -> T? {
+    private func ask<T: Sendable>(_ work: @escaping @Sendable (Kairo) throws -> T) async -> T? {
         switch await attempt(work) {
         case .success(let value):
             return value

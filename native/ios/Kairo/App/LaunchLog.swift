@@ -2,6 +2,7 @@ import Foundation
 
 /// One line per launch, written when the first screen appears, in `Documents/launch-log.jsonl`.
 /// The build scripts read it to know the app reached its first screen, and when. Times only.
+@MainActor
 enum LaunchLog {
     private static var written = false
 

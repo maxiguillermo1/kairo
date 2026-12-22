@@ -67,6 +67,8 @@ targets:
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
+        # Every data race the compiler can see is a warning, and build.sh fails on any warning.
+        SWIFT_STRICT_CONCURRENCY: complete
         SWIFT_OBJC_BRIDGING_HEADER: Kairo/Kairo-Bridging-Header.h
         HEADER_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Generated
         # Rust's standard library asks for this.
@@ -103,6 +105,8 @@ targets:
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
+        # Every data race the compiler can see is a warning, and build.sh fails on any warning.
+        SWIFT_STRICT_CONCURRENCY: complete
         TARGETED_DEVICE_FAMILY: "1,2"
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
         CODE_SIGN_STYLE: Automatic
@@ -128,6 +132,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.maxiguillermo.kairo.native.uitests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
+        # Every data race the compiler can see is a warning, and build.sh fails on any warning.
+        SWIFT_STRICT_CONCURRENCY: complete
         TARGETED_DEVICE_FAMILY: "1,2"
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
         CODE_SIGN_STYLE: Automatic
