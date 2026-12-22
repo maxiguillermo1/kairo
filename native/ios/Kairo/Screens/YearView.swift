@@ -201,7 +201,10 @@ struct YearView: View {
                 if let key = day(at: drag.location), key <= timeline.today, key != scrubbed {
                     scrubbed = key
                     #if DEBUG
-                    if YearView.probing { looked.append(key) }
+                    if YearView.probing {
+                        if looked.isEmpty { MonthDraws.count = 0 }
+                        looked.append(key)
+                    }
                     #endif
                 }
             }
@@ -234,7 +237,7 @@ struct YearView: View {
     private var probe: some View {
         #if DEBUG
         if YearView.probing {
-            Text(looked.isEmpty ? "none" : "\(looked.count) \(looked.first!) \(looked.last!)")
+            Text(looked.isEmpty ? "none" : "\(looked.count) \(looked.first!) \(looked.last!) \(MonthDraws.count)")
                 .font(.system(size: 1))
                 .opacity(0.01)
                 .accessibilityIdentifier("scrub-looked")
@@ -338,6 +341,14 @@ struct YearView: View {
 }
 
 /// One month, drawn in a single pass. A tap finds its day from where it landed.
+#if DEBUG
+/// How many times the months' drawings ran, for `-KairoProbe`: a drag should redraw only the months
+/// it changes, not every month on every frame.
+enum MonthDraws {
+    nonisolated(unsafe) static var count = 0
+}
+#endif
+
 struct MonthMap: View {
     let year: Int
     let shape: MonthShape
@@ -405,6 +416,9 @@ struct MonthMap: View {
             GeometryReader { space in
                 let cell = (space.size.width - gap * 6) / 7
                 Canvas { context, _ in
+                    #if DEBUG
+                    MonthDraws.count += 1
+                    #endif
                     let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
                     for day in 1...Int(shape.days) {
                         let cellRect = frame(of: day, cell: cell)

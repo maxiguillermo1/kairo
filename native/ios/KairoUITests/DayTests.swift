@@ -287,13 +287,17 @@ final class DayTests: XCTestCase {
         let looked = app.staticTexts["scrub-looked"]
         expect(looked, within: 5, "the year has no probe")
         let words = looked.label.split(separator: " ")
-        XCTAssertEqual(words.count, 3, "the drag looked at no day: \(looked.label)")
-        if words.count == 3 {
+        XCTAssertEqual(words.count, 4, "the drag looked at no day: \(looked.label)")
+        if words.count == 4 {
             XCTAssertGreaterThanOrEqual(Int(words[0]) ?? 0, 2, "the preview did not follow the finger: \(looked.label)")
             // The first day looked at is the first the finger reached once the hold became a
             // drag, so somewhere in the September it started in.
             XCTAssertTrue(words[1].contains("-09-"), "the preview did not start under the finger: \(looked.label)")
             XCTAssertTrue(words[2].hasSuffix("-09-30"), "the preview did not end under the finger: \(looked.label)")
+            // Each day the finger reaches changes at most two months' drawings, the one it left and
+            // the one it entered. The finger's moves between days change none.
+            let days = Int(words[0]) ?? 0, draws = Int(words[3]) ?? .max
+            XCTAssertLessThanOrEqual(draws, 2 * days + 4, "a drag across \(days) days redrew the months \(draws) times: \(looked.label)")
         }
     }
 
