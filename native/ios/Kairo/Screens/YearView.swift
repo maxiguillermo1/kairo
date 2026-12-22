@@ -83,7 +83,7 @@ struct YearView: View {
     /// Press and drag across the year: the day under the finger, and where the finger is. Looking
     /// only: letting go changes and opens nothing.
     @State private var scrubbed: String?
-    @State private var finger: CGPoint = .zero
+    @State private var finger = Finger()
     /// Debug builds launched with `-KairoProbe YES` keep the days a drag looked at, so a UI test
     /// can see after letting go that the preview showed them. Nothing else reads it.
     @State private var looked: [String] = []
@@ -128,24 +128,27 @@ struct YearView: View {
                                     days: moods[Int(month.month)] ?? [],
                                     today: timeline.today,
                                     picked: timeline.pickedDay,
-                                    looking: scrubbed,
+                                    // Only the month the finger is in hears which day it is,
+                                    // so a drag redraws the months it enters and leaves.
+                                    looking: scrubbed.flatMap { DayKey.month(of: $0) == Int(month.month) ? $0 : nil },
                                     drawn: { monthFrames[Int(month.month)] = $0 }
                                 ) { key in
                                     timeline.pickedDay = key
                                 }
+                                .equatable()
                                 .id(Int(month.month))
                             }
                         }
                         .coordinateSpace(.named(YearView.grid))
                         .simultaneousGesture(scrub(map))
                         .overlay {
-                            GeometryReader { grid in scrubLabel(map, width: grid.size.width) }
+                            GeometryReader { grid in ScrubLabel(key: scrubbed, map: map, width: grid.size.width, finger: finger) }
                         }
                         .overlay(alignment: .bottomTrailing) { probe }
                         #if DEBUG
                         .task(id: monthFrames.count) {
                             if let key = YearView.heldDay, let point = center(of: key) {
-                                finger = point
+                                finger.at = point
                                 scrubbed = key
                             }
                         }
@@ -197,7 +200,7 @@ struct YearView: View {
             .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(YearView.grid)))
             .onChanged { value in
                 guard case .second(true, let drag) = value, let drag else { return }
-                finger = drag.location
+                finger.at = drag.location
                 if let key = day(at: drag.location), key <= timeline.today, key != scrubbed {
                     scrubbed = key
                     #if DEBUG
@@ -257,40 +260,6 @@ struct YearView: View {
         return nil
     }
 
-    @ViewBuilder
-    private func scrubLabel(_ map: YearMap, width: CGFloat) -> some View {
-        if let key = scrubbed {
-            let mood = map.days.first { $0.day == key }?.mood
-            HStack(spacing: 8) {
-                if let mood {
-                    Text(mood.letter)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(mood.inkOnBloom)
-                        .frame(width: 22, height: 22)
-                        .background(mood.bloom, in: Circle())
-                }
-                Text(DayKey.glance(for: key))
-                    .font(.subheadline.weight(.semibold))
-                if mood == nil {
-                    Text("No mood").font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 40)
-            .glass(in: Capsule())
-            .fixedSize()
-            // Its middle 64 points above the finger, so the finger never covers it. Placed by
-            // `position` in the grid's own space, the space the finger is measured in. (Alignment
-            // guides placed it at the top of the screen: seen in the held-preview screenshot.)
-            // Kept 90 points in from the grid's sides, so at the first and last columns the whole
-            // label stays on the screen.
-            .position(x: min(max(finger.x, 90), max(90, width - 90)), y: finger.y - 64)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .transition(.opacity)
-        }
-    }
-
     /// One month, its days big enough to carry their numbers.
     private var month: some View {
         ScrollView {
@@ -340,7 +309,54 @@ struct YearView: View {
     }
 }
 
-/// One month, drawn in a single pass. A tap finds its day from where it landed.
+/// Where the finger is during a press-and-drag. Its own object, read only by `ScrubLabel`, so the
+/// finger moving within a day redraws the label and nothing else.
+@Observable @MainActor
+final class Finger {
+    var at: CGPoint = .zero
+}
+
+/// The day under a press-and-drag, its date and mood, above the finger.
+private struct ScrubLabel: View {
+    let key: String?
+    let map: YearMap
+    let width: CGFloat
+    let finger: Finger
+
+    var body: some View {
+        if let key {
+            let mood = map.days.first { $0.day == key }?.mood
+            HStack(spacing: 8) {
+                if let mood {
+                    Text(mood.letter)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(mood.inkOnBloom)
+                        .frame(width: 22, height: 22)
+                        .background(mood.bloom, in: Circle())
+                }
+                Text(DayKey.glance(for: key))
+                    .font(.subheadline.weight(.semibold))
+                if mood == nil {
+                    Text("No mood").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 40)
+            .glass(in: Capsule())
+            .fixedSize()
+            // Its middle 64 points above the finger, so the finger never covers it. Placed by
+            // `position` in the grid's own space, the space the finger is measured in. (Alignment
+            // guides placed it at the top of the screen: seen in the held-preview screenshot.)
+            // Kept 90 points in from the grid's sides, so at the first and last columns the whole
+            // label stays on the screen.
+            .position(x: min(max(finger.at.x, 90), max(90, width - 90)), y: finger.at.y - 64)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .transition(.opacity)
+        }
+    }
+}
+
 #if DEBUG
 /// How many times the months' drawings ran, for `-KairoProbe`: a drag should redraw only the months
 /// it changes, not every month on every frame.
@@ -349,7 +365,8 @@ enum MonthDraws {
 }
 #endif
 
-struct MonthMap: View {
+/// One month, drawn in a single pass. A tap finds its day from where it landed.
+struct MonthMap: View, Equatable {
     let year: Int
     let shape: MonthShape
     let days: [DayMood]
@@ -511,6 +528,14 @@ struct MonthMap: View {
 
     private var rows: Int {
         (Int(shape.firstWeekday) + Int(shape.days) + 6) / 7
+    }
+
+    /// Two months draw the same picture when what they draw matches. `drawn` and `pick` do the same
+    /// work every time, so they are left out; with them in, no two months would ever match and every
+    /// month would redraw whenever the year screen did.
+    nonisolated static func == (a: MonthMap, b: MonthMap) -> Bool {
+        a.year == b.year && a.shape == b.shape && a.days == b.days && a.today == b.today
+            && a.picked == b.picked && a.looking == b.looking && a.large == b.large
     }
 
     private func frame(of day: Int, cell: CGFloat) -> CGRect {
