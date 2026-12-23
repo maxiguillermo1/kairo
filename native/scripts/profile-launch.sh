@@ -32,14 +32,32 @@ APP=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" app 2>/dev/null)
 xcrun simctl terminate "$DEVICE" "$BUNDLE" > /dev/null 2>&1 || true
 sleep 1
 
-xcrun xctrace record --template 'Time Profiler' --device "$DEVICE" --time-limit 6s \
+# The timing lines go to the step's own output, past any redirection of the command.
+exec 3>&1
+# limited <seconds> <what> <command…>: runs it, ends it when the time is up, and says how long it
+# took. Run 51270706645 spent its step's 15 minutes in here without a word.
+limited() {
+  local seconds="$1" what="$2" started=$SECONDS
+  shift 2
+  "$@" <&0 &
+  local pid=$!
+  ( sleep "$seconds"; kill "$pid" 2> /dev/null ) &
+  local watch=$!
+  wait "$pid"
+  local status=$?
+  kill "$watch" 2> /dev/null
+  echo "profile-launch: $what took $((SECONDS - started)) s (exit $status)" >&3
+  return "$status"
+}
+
+limited 180 "recording" xcrun xctrace record --template 'Time Profiler' --device "$DEVICE" --time-limit 4s \
   --output "$OUT/launch.trace" --launch -- "$APP" -KairoDemo YES -KairoDemoOpenOnly YES \
   > "$OUT/record.log" 2>&1 || { echo "profile-launch: xctrace did not record"; tail -20 "$OUT/record.log"; exit 0; }
-xcrun xctrace export --input "$OUT/launch.trace" \
-  --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \
-  > "$OUT/time-profile.xml" 2> "$OUT/export.log" || { echo "profile-launch: xctrace did not export"; tail -20 "$OUT/export.log"; exit 0; }
+limited 240 "exporting" sh -c "xcrun xctrace export --input '$OUT/launch.trace' --xpath '/trace-toc/run[@number=\"1\"]/data/table[@schema=\"time-profile\"]' > '$OUT/time-profile.xml' 2> '$OUT/export.log'" \
+  || { echo "profile-launch: xctrace did not export"; tail -20 "$OUT/export.log"; exit 0; }
+echo "profile-launch: $(wc -c < "$OUT/time-profile.xml" | tr -d ' ') bytes of samples"
 
-python3 - "$OUT/time-profile.xml" <<'PY'
+limited 300 "reading the samples" python3 - "$OUT/time-profile.xml" <<'PY'
 import collections, sys
 import xml.etree.ElementTree as ET
 
