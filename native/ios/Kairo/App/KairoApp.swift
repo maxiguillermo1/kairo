@@ -81,6 +81,7 @@ struct KairoApp: App {
                     _ = try core.fillDemoYear(year: Int32(year - back), throughDay: "\(year - back)-12-31")
                 }
             }
+            LaunchLog.phase("opened")
             return Timeline(core: core)
         } catch {
             return Timeline(core: nil, problem: Timeline.message(of: error))

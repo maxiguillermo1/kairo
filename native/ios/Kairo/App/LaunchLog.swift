@@ -10,10 +10,20 @@ import Foundation
 enum LaunchLog {
     private static var firstScreenMs: Int?
     private static var refreshes = 0
+    /// name → ms since process start, for the steps before Today is usable, in order.
+    private static var phases: [(String, Int)] = []
     private static var written = false
 
     static func firstScreen() {
-        if firstScreenMs == nil { firstScreenMs = sinceProcessStart() }
+        if firstScreenMs == nil {
+            firstScreenMs = sinceProcessStart()
+            phase("frame")
+        }
+    }
+
+    /// A step of the first launch finished: `phases` in the line says where the time went.
+    static func phase(_ name: String) {
+        if !written { phases.append((name, sinceProcessStart())) }
     }
 
     static func refreshStarted() {
@@ -33,7 +43,7 @@ enum LaunchLog {
     private static func write(usable: Int) {
         let at = Int(Date().timeIntervalSince1970 * 1000)
         let revision = Bundle.main.object(forInfoDictionaryKey: "KairoRevision") as? String ?? ""
-        let line = "{\"v\":2,\"at\":\(at),\"app\":\"native\",\"revision\":\"\(revision)\",\"sinceProcessStartMs\":\(firstScreenMs ?? usable),\"usableMs\":\(usable),\"refreshes\":\(refreshes)}\n"
+        let line = "{\"v\":2,\"at\":\(at),\"app\":\"native\",\"revision\":\"\(revision)\",\"sinceProcessStartMs\":\(firstScreenMs ?? usable),\"usableMs\":\(usable),\"refreshes\":\(refreshes),\"phases\":{\(phases.map { "\"\($0.0)\":\($0.1)" }.joined(separator: ","))}}\n"
         DispatchQueue.global(qos: .utility).async {
             guard let folder = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return }
             let file = folder.appendingPathComponent("launch-log.jsonl")

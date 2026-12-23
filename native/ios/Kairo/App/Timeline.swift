@@ -137,6 +137,7 @@ final class Timeline {
 
     private func readEverything() async {
         LaunchLog.refreshStarted()
+        LaunchLog.phase("read")
         let was = today
         today = DayKey.key(for: Date())
         // A calendar left on today follows it into the new day. One left elsewhere stays.
@@ -147,10 +148,13 @@ final class Timeline {
         // What Today shows comes first: its day, whether Steps shows, and this month under it.
         // The other tabs' reads follow, so the first frame a person can use is not held for them.
         await load(day: today)
+        LaunchLog.phase("day")
         if let read = await ask({ try $0.steps() }) {
             update(\.steps, to: read)
         }
+        LaunchLog.phase("steps")
         await loadYear(DayKey.year(of: today))
+        LaunchLog.phase("year")
         LaunchLog.todayRead()
         if shownYear != DayKey.year(of: today) {
             await loadYear(shownYear)

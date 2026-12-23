@@ -88,6 +88,16 @@ def report(name, key):
         print(f"LAUNCH {name}: {label} median {statistics.median(got):.0f} ms of {len(got)} (range {min(got)} to {max(got)})")
 report("first frame", "sinceProcessStartMs")
 report("usable Today", "usableMs")
+# Each step's median time since the process started, in the order the first launch reached them.
+names = []
+for line in lines:
+    for name in line.get("phases", {}):
+        if name not in names:
+            names.append(name)
+if names:
+    order = sorted(names, key=lambda n: statistics.median([l["phases"][n] for l in lines if n in l.get("phases", {})]))
+    print(f"LAUNCH steps, median ms since the process started: {label} " + ", ".join(
+        f"{n} {statistics.median([l['phases'][n] for l in lines if n in l.get('phases', {})]):.0f}" for n in order))
 print(f"LAUNCH reads of everything begun by then: {label} " + " ".join(str(line.get('refreshes', '?')) for line in lines))
 PY
 exit 0
