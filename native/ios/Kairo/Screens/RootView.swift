@@ -79,7 +79,7 @@ struct RootView: View {
                     Section {
                         ThisMonth()
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Space.xs)
                     } header: {
                         SectionTitle(DayKey.monthName(DayKey.month(of: timeline.today)))
                     }

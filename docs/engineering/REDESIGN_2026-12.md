@@ -143,3 +143,22 @@ as solid colors: typical-vision pairs 14.4 or more apart, color-blind pairs 7.0 
 4.5 to 1 or better. Waiting on Maxi's pick; the switch and the losers are deleted after it.
 
 The five-day color wash behind Today is removed (Maxi, 2026-12-16: "Remove the five-day mood color wash from Today").
+
+## Tighter, same layout (2026-12-23)
+
+Maxi's call: keep the layout and make it a little tighter, for the minimal feel. Read off the
+screenshots of run 51270706645, then changed. No section moved, appeared or went away.
+
+| What the screenshots showed | Change |
+|---|---|
+| One-line rows were 52 points tall where the code asked for 40: the system's row insets add to it | `quietRows()` sets the insets; a row is one 44-point touch target (`testARowIsOneTouchTargetTall`) |
+| Year opened centered on this month, with January to March under the bar | 16 points between months instead of 22, and it scrolls only as far as this month needs, so the year opens whole (`testTheWholeYearIsOnTheScreenWhenYearOpens`) |
+| Section names nearly invisible: `.secondary` inside a header the list already grays | `SectionTitle` names the color |
+| "December" over a map headed "Dec" on Today | the map under Today has no name of its own (`MonthMap.Size.today`) |
+| A blank second line held open under an empty note, and a rule between grades and note | the note is one line until it needs more; no rule |
+| Nothing on Today's first card showed the day's color | a dot of it after the date, once the day has a mood |
+| A habit done in dark mode: white on a near-white tint, 1.1 to 1 | the page's own color on the tint (`ChipLook`), held by `check_palette.py`, which fails the old lines |
+| Three separate mood badges at 28 and 30 points | one `MoodBadge` at 26 |
+
+VoiceOver also named the key's colors "dark green, green, blue" in every palette; it now names the
+palette's own.

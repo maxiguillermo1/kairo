@@ -19,7 +19,6 @@ enum Page {
     /// The compact sizes (Maxi, 2026-12-12: smaller, simpler). A row is a line of text with air
     /// around it; a control is just taller than its letters. Text sizes still follow the
     /// person's own setting, and every size grows with it.
-    static let row: CGFloat = 36
     static let control: CGFloat = 32
     static let chip: CGFloat = 28
     /// The smallest a thing a finger aims at may be, whatever it looks like (HIG, 44 points).
@@ -179,9 +178,6 @@ extension View {
 }
 
 extension View {
-}
-
-extension View {
     /// A button in Liquid Glass (iOS 26 and later), the system's own: it lights where it is touched
     /// and morphs with its neighbors. `prominent` fills it with `tint`, for the one action a
     /// screen is for. Before iOS 26, the system's bordered buttons.
@@ -202,21 +198,32 @@ extension View {
         }
     }
 
-    /// Kairo's list (Maxi, 2026-12-18: more compact, smaller, more white space): inset groups
-    /// set close together on a white page, their rows a soft gray, text a size down. The rows'
-    /// gray is `quietRows()`, set where the rows are made.
+    /// Kairo's list (Maxi, 2026-12-18 and 2026-12-23: compact, small, tighter still): inset groups
+    /// set close together on a white page, their rows a soft gray, text a size down. A one-line row
+    /// is exactly one touch target tall. The rows' gray and insets are `quietRows()`, set where the
+    /// rows are made; a section's name is a `SectionTitle`.
     func compactList() -> some View {
         listStyle(.insetGrouped)
-            .listSectionSpacing(.compact)
-            .environment(\.defaultMinListRowHeight, 40)
+            .listSectionSpacing(Space.xs)
+            .contentMargins(.top, Space.xs, for: .scrollContent)
+            .environment(\.defaultMinListRowHeight, Page.target)
+            .environment(\.defaultMinListHeaderHeight, 0)
             .scrollContentBackground(.hidden)
             .background(Color(.systemBackground))
             .font(.subheadline)
     }
 
-    /// Rows on the soft gray of `compactList`.
+    /// Rows on the soft gray of `compactList`. The insets are given because the system's own add
+    /// to the row's height: rows asked to be 40 points were drawn 52 (measured, run 51270706645).
     func quietRows() -> some View {
         listRowBackground(Color(.secondarySystemBackground))
+            .listRowInsets(EdgeInsets(top: 6, leading: Space.l, bottom: 6, trailing: Space.l))
+    }
+
+    /// A section's name row, close over the rows it names.
+    func headerRow() -> some View {
+        textCase(nil)
+            .listRowInsets(EdgeInsets(top: 6, leading: Space.l, bottom: 5, trailing: Space.l))
     }
 
     /// Answers a finger across `Page.target` without changing what the eye sees or where anything
@@ -239,7 +246,46 @@ struct SectionTitle: View {
     var body: some View {
         Text(text)
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .textCase(nil)
+            // The color by name: a list already grays its headers, and `.secondary` there grays the
+            // gray, which left these names close to invisible.
+            .foregroundStyle(Color(.secondaryLabel))
+            .headerRow()
+    }
+}
+
+/// A chip: faint until its thing is done, then filled with the tint. What sits on the tint is the
+/// page's own color, because the tint is near black in light and near white in dark.
+struct ChipLook: ViewModifier {
+    let filled: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(filled ? Color(.systemBackground) : Color(.label))
+            .padding(.horizontal, 10)
+            .frame(minHeight: Page.chip)
+            .background(filled ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
+            .reach(from: Page.chip, limit: chipReach)
+    }
+}
+
+/// A day's mood as a circle in its color with its letter, or a faint empty circle. The one badge
+/// every list uses; it grows with the text, so "A+" set very large still sits inside.
+struct MoodBadge: View {
+    @Environment(\.moodPalette) private var palette
+    @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 26
+    let mood: MoodGrade?
+
+    var body: some View {
+        if let mood {
+            Text(mood.letter)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(mood.inkOnBloom(in: palette))
+                .frame(width: side, height: side)
+                .background(mood.bloom(in: palette), in: Circle())
+        } else {
+            Circle()
+                .fill(Color.primary.opacity(DayPaint.emptyDayOpacity))
+                .frame(width: side, height: side)
+        }
     }
 }

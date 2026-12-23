@@ -19,19 +19,19 @@ struct JournalView: View {
                                             await timeline.loadMoreJournal()
                                         }
                                     }
-                                    .listRowInsets(EdgeInsets(top: 8, leading: Page.margin, bottom: 8, trailing: Page.margin))
+                                    .listRowInsets(EdgeInsets(top: 5, leading: Page.margin, bottom: 5, trailing: Page.margin))
                                     // The line starts under the words, as the week's does.
-                                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 42 }
+                                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 38 }
                             }
                         } header: {
-                            Text(month.title)
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .textCase(nil)
+                            SectionTitle(month.title)
+                                .listRowInsets(EdgeInsets(top: 6, leading: Page.margin, bottom: 4, trailing: Page.margin))
                         }
                     }
                 }
                 .listStyle(.plain)
+                .listSectionSpacing(0)
+                .contentMargins(.top, 0, for: .scrollContent)
             }
         }
     }
@@ -62,24 +62,17 @@ private struct JournalMonth {
 /// A row holds only its entry, which is equal from one read of the journal to the next when the
 /// day did not change, so SwiftUI leaves the row as drawn. A closure here would make every row new.
 private struct JournalRow: View {
-    @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
     let entry: DayEntry
-    /// Grows with the text, so "A+" set very large still sits inside its badge.
-    @ScaledMetric(relativeTo: .subheadline) private var badge: CGFloat = 30
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Button { timeline.pickedDay = entry.day } label: {
             // At very large text the badge sits over the words, so a note keeps the width to read.
-            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: entry.note.isEmpty ? .center : .top, spacing: 12))
             layout {
-                Text(entry.mood.letter)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(entry.mood.inkOnBloom(in: palette))
-                    .frame(minWidth: badge, minHeight: badge)
-                    .background(entry.mood.bloom(in: palette), in: Circle())
-                VStack(alignment: .leading, spacing: 4) {
+                MoodBadge(mood: entry.mood)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(DayKey.weekdayAndDay(for: entry.day))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)

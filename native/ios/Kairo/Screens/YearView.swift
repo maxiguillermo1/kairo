@@ -121,7 +121,7 @@ struct YearView: View {
                     Group {
                     if let map = timeline.yearMaps[timeline.shownYear] {
                         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
-                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters), spacing: 22) {
+                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters), spacing: Space.l) {
                             ForEach(map.months, id: \.month) { month in
                                 MonthMap(
                                     year: timeline.shownYear,
@@ -156,9 +156,9 @@ struct YearView: View {
                         #endif
                         .sensoryFeedback(.selection, trigger: scrubbed) { _, now in now != nil }
                         .padding(.horizontal, Page.margin)
-                        .padding(.top, 12)
+                        .padding(.top, Space.xs)
                         Legend()
-                            .padding(.top, 28)
+                            .padding(.top, Space.l)
                         // The average and Your year as two rows of one grouped section, as Settings
                         // sets rows.
                         let reflects = map.pattern != nil || !(timeline.insights[timeline.shownYear] ?? []).isEmpty
@@ -170,8 +170,8 @@ struct YearView: View {
                             }
                         }
                         .padding(.horizontal, Page.margin)
-                        .padding(.top, 20)
-                        Spacer().frame(height: 32)
+                        .padding(.top, Space.m)
+                        .padding(.bottom, Space.l)
                     } else {
                         ProgressView().padding(.top, 80)
                     }
@@ -184,10 +184,11 @@ struct YearView: View {
                     ))
                 }
                 .scrollDisabled(scrubbed != nil)
-                // This year opens on this month; another year opens at January.
+                // The whole year fits most iPhones, so it opens at January and moves only as far as it
+                // must for this month to show: on a small screen, or with letters in the days.
                 .task(id: timeline.yearMaps[timeline.shownYear]?.year) {
                     guard timeline.yearMaps[timeline.shownYear] != nil, timeline.shownYear == DayKey.year(of: timeline.today) else { return }
-                    scroll.scrollTo(DayKey.month(of: timeline.today), anchor: .center)
+                    scroll.scrollTo(DayKey.month(of: timeline.today))
                 }
             }
         }
@@ -277,20 +278,20 @@ struct YearView: View {
                     days: map.days.filter { Int($0.month) == number },
                     today: timeline.today,
                     picked: timeline.pickedDay,
-                    large: true
+                    size: .month
                 ) { key in
                     timeline.pickedDay = key
                 }
                 .frame(maxWidth: 520)
                 .padding(.horizontal, Page.margin)
-                .padding(.top, 12)
+                .padding(.top, Space.xs)
                 .frame(maxWidth: .infinity)
                 Legend()
-                    .padding(.top, 28)
+                    .padding(.top, Space.l)
                 RowGroup { AverageLine(map: map) }
                     .padding(.horizontal, Page.margin)
-                    .padding(.top, 16)
-                    .padding(.bottom, 32)
+                    .padding(.top, Space.m)
+                    .padding(.bottom, Space.l)
             } else {
                 ProgressView().padding(.top, 80)
             }
@@ -384,16 +385,39 @@ struct MonthMap: View, Equatable {
     var looking: String? = nil
     /// Told where the days are drawn, in the year grid's space, for press-and-drag.
     var drawn: ((CGRect) -> Void)? = nil
-    /// The Month view: one month across the screen, more space between days, no small name.
-    var large = false
+    /// Where the month is drawn, which sets how big its days and letters are.
+    var size = Size.year
     let pick: (String) -> Void
 
     /// The system setting for people who cannot tell the colors apart: each cell then says its grade.
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
     @Environment(\.dynamicTypeSize) private var textSize
 
+    enum Size {
+        /// One of twelve, with its name over it.
+        case year
+        /// Under Today's editor, in a section that already names the month.
+        case today
+        /// The Month view: across the screen, under a title that names it.
+        case month
+    }
+
+    private var named: Bool { size == .year }
     static let smallGap: CGFloat = 3
-    private var gap: CGFloat { large ? 8 : MonthMap.smallGap }
+    private var gap: CGFloat {
+        switch size {
+        case .year: return MonthMap.smallGap
+        case .today: return 5
+        case .month: return 8
+        }
+    }
+    private var weekdaySize: CGFloat {
+        switch size {
+        case .year: return 8
+        case .today: return 10
+        case .month: return 12
+        }
+    }
     /// Sunday first, as the core lays the weeks out.
     private static let weekdays = ["S", "M", "T", "W", "T", "F", "S"]
 
@@ -415,14 +439,13 @@ struct MonthMap: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: large ? 12 : 8) {
+        VStack(alignment: .leading, spacing: size == .month ? 12 : (named ? 7 : 4)) {
             Text(DayKey.monthShort(Int(shape.month)))
-                // This month reads first, as Calendar marks it: in full ink, the others quieter.
                 // This month reads first, in full ink and bold.
                 .font(.caption.weight(isThisMonth ? .bold : .semibold))
                 .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .opacity(large ? 0 : 1)
-                .frame(height: large ? 0 : nil)
+                .opacity(named ? 1 : 0)
+                .frame(height: named ? nil : 0)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityLabel("\(name) \(String(year))")
                 .accessibilityValue("\(days.count) of \(shape.days) days have a mood")
@@ -430,12 +453,12 @@ struct MonthMap: View, Equatable {
                 HStack(spacing: gap) {
                     ForEach(Array(MonthMap.weekdays.enumerated()), id: \.offset) { _, letter in
                         Text(letter)
-                            .font(.system(size: large ? 12 : 8, weight: .semibold))
+                            .font(.system(size: weekdaySize, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.bottom, large ? 2 : -4)
+                .padding(.bottom, named ? -4 : 2)
                 .accessibilityHidden(true)
             }
             GeometryReader { space in
@@ -543,7 +566,7 @@ struct MonthMap: View, Equatable {
     /// month would redraw whenever the year screen did.
     nonisolated static func == (a: MonthMap, b: MonthMap) -> Bool {
         a.year == b.year && a.shape == b.shape && a.days == b.days && a.today == b.today
-            && a.picked == b.picked && a.looking == b.looking && a.large == b.large
+            && a.picked == b.picked && a.looking == b.looking && a.size == b.size
     }
 
     private func frame(of day: Int, cell: CGFloat) -> CGRect {
@@ -584,7 +607,7 @@ private struct Legend: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Colors: " + MoodGrade.all.map { "\($0.letter == "A+" ? "A plus" : $0.letter) \($0.colorName)" }.joined(separator: ", "))
+        .accessibilityLabel("Colors: " + MoodGrade.all.map { "\($0.letter == "A+" ? "A plus" : $0.letter) \($0.colorName(in: palette))" }.joined(separator: ", "))
     }
 
     private func keys(_ grades: [MoodGrade]) -> some View {
@@ -614,7 +637,8 @@ struct ThisMonth: View {
                 shape: shape,
                 days: map.days.filter { Int($0.month) == month },
                 today: timeline.today,
-                picked: nil
+                picked: nil,
+                size: .today
             ) { key in
                 if key != timeline.today { timeline.pickedDay = key }
             }
@@ -632,8 +656,9 @@ struct WeekList: View {
             let toCome = day.day > timeline.today
             Button { timeline.pickedDay = day.day } label: {
                 HStack(alignment: .center, spacing: 12) {
-                    WeekBadge(mood: day.entry?.mood)
-                    VStack(alignment: .leading, spacing: 3) {
+                    MoodBadge(mood: day.entry?.mood)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(DayKey.weekdayAndDay(for: day.day))
                             .font(.subheadline.weight(day.day == timeline.today ? .bold : .semibold))
                             .foregroundStyle(.primary)
@@ -646,12 +671,11 @@ struct WeekList: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .listRowInsets(EdgeInsets(top: 6, leading: Page.margin, bottom: 6, trailing: Page.margin))
-            .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + 40 }
+            .listRowInsets(EdgeInsets(top: 5, leading: Page.margin, bottom: 5, trailing: Page.margin))
+            .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + 38 }
             // No line above the first day: the list starts under the bar, not under a rule.
             .listSectionSeparator(.hidden, edges: .top)
             .disabled(toCome)
@@ -660,36 +684,12 @@ struct WeekList: View {
             .accessibilityAddTraits(day.day == timeline.pickedDay ? [.isSelected] : [])
         }
         .listStyle(.plain)
-        .contentMargins(.top, 8, for: .scrollContent)
+        .contentMargins(.top, 0, for: .scrollContent)
     }
 
     private func spoken(_ day: WeekDay) -> String {
         let held = day.entry.map { "mood \($0.mood.letter), \($0.mood.meaning)" } ?? "no mood"
         return "\(DayKey.title(for: day.day)), \(held)\(day.day == timeline.today ? ", today" : "")"
-    }
-}
-
-/// A day's mood as a bloom circle with its letter, or a faint empty circle.
-private struct WeekBadge: View {
-    @Environment(\.moodPalette) private var palette
-    let mood: MoodGrade?
-    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 28
-
-    var body: some View {
-        Group {
-            if let mood {
-                Text(mood.letter)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(mood.inkOnBloom(in: palette))
-                    .frame(width: size, height: size)
-                    .background(mood.bloom(in: palette), in: Circle())
-            } else {
-                Circle()
-                    .fill(Color.primary.opacity(DayPaint.emptyDayOpacity))
-                    .frame(width: size, height: size)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 

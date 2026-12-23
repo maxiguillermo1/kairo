@@ -108,6 +108,9 @@ struct SettingsView: View {
                     Text("About")
                 }
             }
+            .font(.subheadline)
+            .listSectionSpacing(.compact)
+            .contentMargins(.top, Space.xs, for: .scrollContent)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

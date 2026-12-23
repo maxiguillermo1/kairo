@@ -25,6 +25,7 @@ The color-blind views are the Machado, Oliveira and Fernandes (2009) matrices at
 applied to linear RGB. They are a model of dichromacy, not a person.
 """
 import itertools
+import json
 import math
 import re
 import sys
@@ -226,6 +227,25 @@ def closest(paints, settings):
     return "; ".join(out)
 
 
+def tint_problems(asset, screens):
+    """What sits on the app's tint is the page's own color (white in light, black in dark), because
+    the tint is near black in light and near white in dark. A fixed white on it was 1.1 to 1 in dark:
+    a habit done at night could not be read (2026-12-23). `asset` is AccentColor's Contents.json,
+    `screens` is name → Swift text."""
+    found = []
+    for entry in json.loads(asset)["colors"]:
+        dark = any(a.get("value") == "dark" for a in entry.get("appearances", []))
+        parts = entry["color"]["components"]
+        worst = contrast(tuple(float(parts[c]) for c in ("red", "green", "blue")), BLACK if dark else WHITE)
+        if worst < MIN_INK:
+            found.append(f"the page's color on the {'dark' if dark else 'light'} tint is {worst:.2f} to 1 (under {MIN_INK})")
+    for name, text in screens.items():
+        for number, line in enumerate(text.splitlines(), 1):
+            if re.search(r"Color\.(white|black)\b|foregroundStyle\(\.(white|black)\)", line):
+                found.append(f"{name}:{number} draws in a fixed white or black, which one of light and dark cannot show")
+    return found
+
+
 def self_test():
     # CIEDE2000 itself, against a pair from Sharma, Wu and Dalal's published test data.
     known = ciede2000((50.0, 2.6772, -79.7751), (50.0, 0.0, -82.7485))
@@ -269,9 +289,19 @@ def self_test():
         if not ok:
             failed += 1
             print(f"FAILED self-test: {name}: expected {expected or 'no problem'}, found {found or 'none'}")
+    asset = '{"colors": [{"color": {"components": {"red": "0.110", "green": "0.110", "blue": "0.118"}}}]}'
+    pale = asset.replace("0.110", "0.900")
+    for name, found, expected in (
+        ("a tint the page's color reads on", tint_problems(asset, {"A.swift": "Color(.systemBackground)"}), None),
+        ("a pale tint in light", tint_problems(pale, {}), "on the light tint"),
+        ("the chip as it was, white in dark too", tint_problems(asset, {"A.swift": ".foregroundStyle(done ? Color.white : Color.primary)"}), "A.swift:1 draws in a fixed white"),
+    ):
+        if (bool(found) if expected is None else not any(expected in line for line in found)):
+            failed += 1
+            print(f"FAILED self-test: {name}: expected {expected or 'no problem'}, found {found or 'none'}")
     if failed:
         return 1
-    print(f"PASS: palette check self-test, {len(cases)} cases and CIEDE2000 against its published value")
+    print(f"PASS: palette check self-test, 3 tint cases, {len(cases)} cases and CIEDE2000 against its published value")
     return 0
 
 
@@ -291,6 +321,16 @@ def main():
                 print("  " + line)
         else:
             print(f"PASS: {name}: six moods apart. Closest pair per view: {closest(each, settings)}")
+    ios = SWIFT.parents[2]
+    screens = {p.name: p.read_text() for p in sorted((ios / "Kairo" / "Screens").glob("*.swift"))}
+    found = tint_problems((ios / "Kairo" / "Assets.xcassets" / "AccentColor.colorset" / "Contents.json").read_text(), screens)
+    if found:
+        failed = 1
+        print("FAILED: what sits on the tint:")
+        for line in found:
+            print("  " + line)
+    else:
+        print(f"PASS: what sits on the tint can be read in light and dark, {len(screens)} screens")
     return failed
 
 

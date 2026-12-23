@@ -50,7 +50,7 @@ struct HabitStrip: View {
                     .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
             // One tick for a tap, none when a day's habits only arrive from storage.
             .sensoryFeedback(.selection, trigger: taps)
             .animation(Motion.unless(lessMotion, Motion.select), value: shown.map(\.checked))
@@ -65,9 +65,10 @@ struct HabitStrip: View {
                 Spacer()
                 Button("Choose") { choosing = true }
                     .font(.footnote)
-                    .textCase(nil)
+                    .reach(from: 18, limit: 10)
                     .accessibilityLabel("Choose which habits show")
             }
+            .headerRow()
         }
     }
 }
@@ -143,17 +144,13 @@ private struct HabitChip: View {
         HStack(spacing: 5) {
             Image(systemName: habit.symbol)
                 .font(.caption.weight(done ? .semibold : .regular))
-                .foregroundStyle(done ? Color.white : Color.secondary)
+                .opacity(done ? 1 : 0.6)
                 .accessibilityHidden(true)
             Text(label)
                 .font(.caption.weight(done ? .semibold : .medium))
-                .foregroundStyle(done ? Color.white : Color.primary)
                 .multilineTextAlignment(.leading)
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: Page.chip)
-        .background(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
-        .reach(from: Page.chip, limit: chipReach)
+        .modifier(ChipLook(filled: done))
     }
 }
 
@@ -177,11 +174,7 @@ private struct StepsChip: View {
                     .font(.caption.weight(.medium))
                     .monospacedDigit()
             }
-            .foregroundStyle(reached ? Color.white : Color.primary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: Page.chip)
-            .background(reached ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
-            .reach(from: Page.chip, limit: chipReach)
+            .modifier(ChipLook(filled: reached))
             .animation(Motion.unless(lessMotion, Motion.select), value: reached)
         }
         .buttonStyle(PressStyle())

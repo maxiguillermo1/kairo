@@ -74,16 +74,15 @@ extension MoodGrade {
         Color(hex: palette.solid(self)?.ink ?? DayPaint.bloomInk)
     }
 
-    /// What VoiceOver calls the color.
-    var colorName: String {
-        switch self {
-        case .aPlus: return "dark green"
-        case .a: return "green"
-        case .b: return "blue"
-        case .c: return "yellow"
-        case .d: return "orange"
-        case .f: return "red"
+    /// What VoiceOver calls the color, in the palette on the screen.
+    func colorName(in palette: MoodPalette) -> String {
+        let names: [String]
+        switch palette {
+        case .current, .plain, .apple: names = ["dark green", "green", "blue", "yellow", "orange", "red"]
+        case .natural: names = ["dark green", "green", "sage", "honey", "clay", "rose"]
+        case .nordic: names = ["dark blue", "blue", "pale blue", "sand", "clay", "berry"]
         }
+        return names[MoodGrade.all.firstIndex(of: self) ?? 0]
     }
 }
 

@@ -303,6 +303,42 @@ final class DayTests: XCTestCase {
         }
     }
 
+    /// Compact, and still easy to hit (Maxi, 2026-12-23): a one-line row is one touch target tall,
+    /// no less and no more than a point or two over. The system's own padding had made them 52.
+    func testARowIsOneTouchTargetTall() {
+        let app = launch(store: "rows-\(UUID().uuidString).db")
+        expect(app.textFields["day-note"], within: 30)
+        for field in ["day-note", "new-reminder"] {
+            let row = app.cells.containing(.textField, identifier: field).firstMatch
+            expect(row, within: 10, "no row holds \(field)")
+            XCTAssertGreaterThanOrEqual(row.frame.height, 43.5, "\(field)'s row is too short to hit")
+            XCTAssertLessThanOrEqual(row.frame.height, 46, "\(field)'s row is taller than it needs to be")
+        }
+    }
+
+    /// The year is the product, so all of it is on the screen when Year opens: January clear of the
+    /// bar above, December clear of the tabs below.
+    func testTheWholeYearIsOnTheScreenWhenYearOpens() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoDemo", "YES", "-KairoStore", "whole-\(UUID().uuidString).db"]
+        app.launch()
+        let tab = app.tabBars.buttons["Year"]
+        expect(tab, within: 30)
+        tab.tap()
+        let year = String(Calendar(identifier: .gregorian).component(.year, from: Date()))
+        func heading(_ month: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "\(month) \(year)")).firstMatch
+        }
+        let january = heading("January"), december = heading("December")
+        expect(january, within: 15, "January is not on the year")
+        expect(december, within: 15, "December is not on the year")
+        sleep(1)
+        let bar = app.navigationBars.firstMatch.frame, tabs = app.tabBars.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(january.frame.minY, bar.maxY - 1, "January is under the bar")
+        // A month's days are about as tall as a month is wide.
+        XCTAssertLessThanOrEqual(december.frame.maxY + 100, tabs.minY + 8, "December's days are under the tabs")
+    }
+
     /// Settings → Colors: the palette picked there is the one the year is drawn in, at once and
     /// after the app closes. Each of the five is offered.
     func testAPaletteChosenInSettingsIsTheOneTheYearDrawsAndItStays() {

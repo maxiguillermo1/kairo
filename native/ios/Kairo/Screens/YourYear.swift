@@ -48,15 +48,11 @@ struct YourYear: View {
                 Section {
                     ForEach(Array(sentences.enumerated()), id: \.offset) { _, line in
                         Text(line)
-                            .font(.callout)
-                            .padding(.vertical, 4)
                     }
                     if let pattern = map.pattern {
                         // It went together with better days, which is not the same as causing them.
                         let icon = Text(Image(systemName: pattern.habit.symbol)).foregroundStyle(.tint)
                         Text("\(icon) \(pattern.label) days averaged \(pattern.with)%, other days \(pattern.without)%.")
-                            .font(.callout)
-                            .padding(.vertical, 4)
                             .accessibilityLabel("\(pattern.label) days averaged \(pattern.with) percent, other days \(pattern.without) percent")
                             .accessibilityIdentifier("habit-pattern")
                     }
@@ -64,6 +60,9 @@ struct YourYear: View {
                     Text("Worked out from the days you gave a color. A day with no color is left out, not counted as low.")
                 }
             }
+            .font(.subheadline)
+            .listSectionSpacing(.compact)
+            .contentMargins(.top, Space.xs, for: .scrollContent)
             .navigationTitle(String(map.year))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

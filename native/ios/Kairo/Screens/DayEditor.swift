@@ -6,6 +6,8 @@ import SwiftUI
 struct DayEditor<More: View>: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.moodPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
     /// How long a note may be, in Unicode scalars, as the core counts.
     static var noteLimit: Int { noteLengthLimit }
     let day: String
@@ -82,13 +84,22 @@ struct DayEditor<More: View>: View {
         }
     }
 
-    /// The day's date over its first section, with the day's menu at its end.
+    /// The day's date over its first section, a dot of the day's color after it once it has one,
+    /// and the day's menu at the end. The dot is the day as the year will show it.
     private var dayHeader: some View {
-        HStack(alignment: .firstTextBaseline) {
+        let mood = timeline.shownMood(on: day)
+        return HStack(spacing: Space.s) {
             Text(DayKey.title(for: day))
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color(.label))
                 .accessibilityAddTraits(.isHeader)
+            if let mood {
+                Circle()
+                    .fill(mood.bloom(in: palette))
+                    .frame(width: 10, height: 10)
+                    .transition(lessMotion ? .opacity : .scale.combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
             Spacer()
             if entry != nil {
                 Menu {
@@ -98,13 +109,16 @@ struct DayEditor<More: View>: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.subheadline)
-                        .frame(minWidth: Page.target, minHeight: Page.target, alignment: .trailing)
-                        .contentShape(Rectangle())
+                        .foregroundStyle(Color(.secondaryLabel))
+                        .frame(minWidth: Page.target, alignment: .trailing)
+                        // As far as the bar above and the grades below leave room for.
+                        .reach(from: 20, limit: 10)
                 }
                 .accessibilityLabel("More for this day")
             }
         }
-        .textCase(nil)
+        .animation(Motion.unless(lessMotion, Motion.select), value: mood)
+        .headerRow()
     }
 
     /// The six grades as the system's segmented control.
@@ -125,7 +139,8 @@ struct DayEditor<More: View>: View {
         // letter means, and how the letters run.
         .accessibilityValue(timeline.shownMood(on: day).map { "\($0.letter), \($0.meaning)" } ?? "None")
         .accessibilityHint("A+ is the best day and F the hardest")
-        .padding(.vertical, 4)
+        // The grades and the note are one thing to fill in, so no line between them.
+        .listRowSeparator(.hidden)
     }
 
     private var noteField: some View {
@@ -135,7 +150,7 @@ struct DayEditor<More: View>: View {
             prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a note"),
             axis: .vertical
         )
-        .lineLimit(2...8)
+        .lineLimit(1...8)
         .submitLabel(.done)
         .focused($noteFocused)
         .disabled(entry == nil)
@@ -188,9 +203,7 @@ struct DayEditor<More: View>: View {
 /// grades' blooms with their years under them. Only colors and years show here; a day's note
 /// waits behind a tap, so looking back is something the person chooses.
 private struct OnThisDay: View {
-    @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
-    @ScaledMetric(relativeTo: .caption) private var dot: CGFloat = 30
     let entries: [DayEntry]
 
     var body: some View {
@@ -198,12 +211,8 @@ private struct OnThisDay: View {
                 HStack(spacing: 14) {
                     ForEach(entries, id: \.day) { entry in
                         Button { timeline.pickedDay = entry.day } label: {
-                            VStack(spacing: 5) {
-                                Text(entry.mood.letter)
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(entry.mood.inkOnBloom(in: palette))
-                                    .frame(width: dot, height: dot)
-                                    .background(entry.mood.bloom(in: palette), in: Circle())
+                            VStack(spacing: 3) {
+                                MoodBadge(mood: entry.mood)
                                 Text(String(DayKey.year(of: entry.day)))
                                     .font(.caption2.weight(.medium))
                                     .monospacedDigit()
