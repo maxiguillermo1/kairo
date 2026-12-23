@@ -238,3 +238,32 @@ first run found three in the app and the UI tests' main-actor use (runs 50982769
 50985481566); all fixed, and the app and UI tests build without a warning with every UI test
 passing (run 50991544276, `9b29640`). The core's queue now takes only `@Sendable` work with a
 `Sendable` answer. Swift 6 language mode is the next step, not taken.
+
+## Cold launch to a usable Today (gate 3, 2026-12-23)
+
+The first number, 1,333 ms in the build log, was a Debug build's first launch after install with
+the demo year written on the main thread, timed at Today's first appearance, before its day was
+read. It said nothing about gate 3. What is measured now:
+
+- **The launch log** marks the first frame, each step before Today is usable (`opened`, `frame`,
+  `read`, `day`, `steps`, `year`) and the frame after today's day was read (`usableMs`), and counts
+  the reads of everything begun by then (`LaunchLog.swift`).
+- **`measure-launch.sh`** opens a ten-year store (3,650 days) seven times, Release, in a Simulator,
+  and with `--against` launches two builds in turns on the same store. CI compares each push with
+  `native/scripts/launch-baseline`.
+- **`launch_reads`** (`cargo run --release -p kairo-ffi --example launch_reads`) times the core's
+  part on any machine.
+
+What it found, all on CI's Simulator:
+
+| Finding | Evidence |
+|---|---|
+| Launch read everything twice, from the first appearance and the move to active | `refreshes: 2` in all 7 launches (run 51174573319); now 1, and `build.sh` fails a launch that reads twice (`check_launch_line.py`, proven on that run's line) |
+| Today's day was read twelfth, after the other tabs' reads | now first (`99387c9`) |
+| The core is not the cost | open 0.3 to 0.6 ms, day 0.3, year map 0.3 to 0.5 on ten years (`launch_reads`) |
+| Drawing Today is the cost | about 900 ms of main-thread time between the first frame and a usable Today. Reading all three in one trip brought the data 360 ms sooner and Today was no sooner usable (1,855 against 1,905 ms in turns, run 51252182946), so it was reverted |
+| One revision's usable Today moved 430 ms between two runs | runs 51198694138 and 51215526752; only a comparison in turns within one run counts, and at seven launches each the noise is about ±200 ms |
+
+Usable Today stands at about 1.9 to 2.2 s median in the Simulator, against gate 3's 1 s on the
+oldest supported iPhone. Next: `profile-launch.sh` records the launch with Time Profiler to name
+what the main thread draws for that second. Not yet measured on a phone.
