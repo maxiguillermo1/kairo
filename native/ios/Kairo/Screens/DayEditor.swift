@@ -11,6 +11,8 @@ struct DayEditor<More: View>: View {
     /// How long a note may be, in Unicode scalars, as the core counts.
     static var noteLimit: Int { noteLengthLimit }
     let day: String
+    /// Opened as a sheet: the sheet's glass is the page, so none is drawn over it.
+    var onSheet = false
     @ViewBuilder var more: () -> More
 
     @State private var note = ""
@@ -47,6 +49,7 @@ struct DayEditor<More: View>: View {
             .quietRows()
         }
         .compactList()
+        .background { DayWash(mood: timeline.shownMood(on: day), paper: !onSheet) }
         .scrollDismissesKeyboard(.interactively)
         // One tick for a tap on a grade, none when a day's grade only arrives from storage.
         .sensoryFeedback(.selection, trigger: gradeTaps)
@@ -232,8 +235,8 @@ private struct OnThisDay: View {
 }
 
 extension DayEditor where More == EmptyView {
-    init(day: String) {
-        self.init(day: day) { EmptyView() }
+    init(day: String, onSheet: Bool = false) {
+        self.init(day: day, onSheet: onSheet) { EmptyView() }
     }
 }
 

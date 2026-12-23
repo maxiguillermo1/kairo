@@ -52,20 +52,15 @@ struct SettingsView: View {
                             Text(choice.name).tag(choice)
                         }
                     }
-                }
-
-                Section {
-                    Picker("Colors", selection: $palette) {
-                        ForEach(MoodPalette.allCases) { choice in
-                            PaletteRow(palette: choice).tag(choice)
+                    NavigationLink {
+                        PaletteChooser()
+                    } label: {
+                        LabeledContent("Colors") {
+                            PaletteDots(palette: palette)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(palette.name)
                         }
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: {
-                    Text("Colors")
-                } footer: {
-                    Text("How each day's mood is colored, on the year, in the journal, in widgets and in a shared year.")
                 }
 
                 Section {
@@ -227,20 +222,55 @@ struct ExportFile: FileDocument {
     }
 }
 
-/// One palette in Settings → Colors: its six moods, best first, beside its name.
+/// Settings → Colors: the five palettes, one checked.
+private struct PaletteChooser: View {
+    @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Colors", selection: $palette) {
+                    ForEach(MoodPalette.allCases) { choice in
+                        PaletteRow(palette: choice).tag(choice)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } footer: {
+                Text("How each day's mood is colored, on the year, in the journal, in widgets and in a shared year.")
+            }
+        }
+        .font(.subheadline)
+        .contentMargins(.top, Space.xs, for: .scrollContent)
+        .navigationTitle("Colors")
+        .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.selection, trigger: palette)
+    }
+}
+
+/// A palette's six moods, best first.
+private struct PaletteDots: View {
+    let palette: MoodPalette
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(MoodGrade.all, id: \.self) { grade in
+                Circle()
+                    .fill(grade.bloom(in: palette))
+                    .frame(width: 14, height: 14)
+            }
+        }
+    }
+}
+
+/// One palette to choose: its moods beside its name.
 private struct PaletteRow: View {
     let palette: MoodPalette
 
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 3) {
-                ForEach(MoodGrade.all, id: \.self) { grade in
-                    Circle()
-                        .fill(grade.bloom(in: palette))
-                        .frame(width: 14, height: 14)
-                }
-            }
-            .accessibilityHidden(true)
+            PaletteDots(palette: palette)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(palette.name)
                 Text(palette.detail)

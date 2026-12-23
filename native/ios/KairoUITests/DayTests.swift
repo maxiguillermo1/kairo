@@ -52,8 +52,9 @@ final class DayTests: XCTestCase {
         let deadline = Date().addingTimeInterval(max(0, timeout - 3))
         var swipes = 0
         while Date() < deadline {
-            let list = XCUIApplication().collectionViews.firstMatch
-            if swipes < 8, list.exists, list.isHittable {
+            // The list in front: with Settings open, the first list is the day's, under the sheet.
+            let lists = XCUIApplication().collectionViews.allElementsBoundByIndex
+            if swipes < 8, let list = lists.last(where: \.isHittable) {
                 list.swipeUp(velocity: .slow)
                 swipes += 1
             }
@@ -349,10 +350,23 @@ final class DayTests: XCTestCase {
             let settings = app.buttons["Settings"]
             expect(settings, within: 30)
             settings.tap()
+            openColors()
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
             expect(row, within: 10, "Settings offers no \(name) colors")
             row.tap()
-            app.buttons["Done"].firstMatch.tap()
+            leaveColors()
+        }
+        func openColors() {
+            let colors = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Colors'")).firstMatch
+            expect(colors, within: 10, "Settings has no Colors")
+            colors.tap()
+            expect(app.navigationBars["Colors"], within: 10, "Colors did not open")
+        }
+        func leaveColors() {
+            app.navigationBars["Colors"].buttons.firstMatch.tap()
+            let done = app.navigationBars["Settings"].buttons["Done"]
+            expect(done, within: 10, "going back from Colors did not show Settings")
+            done.tap()
         }
         func yearDraws(_ raw: String, _ why: String) {
             app.tabBars.buttons["Year"].tap()
@@ -362,10 +376,11 @@ final class DayTests: XCTestCase {
         let settings = app.buttons["Settings"]
         expect(settings, within: 30)
         settings.tap()
+        openColors()
         for name in ["Kairo", "Solid", "Natural", "Nordic", "Clear"] {
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.exists, "Settings does not offer \(name)")
         }
-        app.buttons["Done"].firstMatch.tap()
+        leaveColors()
 
         choose("Nordic")
         yearDraws("nordic", "the year is not drawn in the colors just chosen")
@@ -434,8 +449,15 @@ final class DayTests: XCTestCase {
         let year = app.tabBars.buttons["Year"]
         expect(year, within: 30)
         year.tap()
+        // The bar is one arrow and the title until it is asked for more (Maxi, 2026-12-23).
+        expect(app.buttons["Previous year"], within: 15)
+        XCTAssertFalse(app.buttons["Next year"].exists, "an arrow to a year still to come")
+        XCTAssertFalse(app.buttons["Share Year"].exists, "Share Year is in the bar, not the title's menu")
+        let title = String(Calendar(identifier: .gregorian).component(.year, from: Date()))
+        let bar = app.navigationBars.firstMatch
+        (bar.buttons[title].exists ? bar.buttons[title] : bar.staticTexts[title]).tap()
         let share = app.buttons["Share Year"]
-        expect(share, within: 15, "the year view has no Share Year")
+        expect(share, within: 10, "the title's menu has no Share Year")
         share.tap()
         // The exact picture first, in either shape, then the system's sheet.
         let preview = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
@@ -656,10 +678,10 @@ final class DayTests: XCTestCase {
         // the mood was given is yesterday by the time the week shows (seen on CI at 00:0x UTC).
         let todayRow = app.buttons.matching(NSPredicate(format: "label CONTAINS 'mood B'")).firstMatch
         expect(todayRow, within: 10, "Week does not show the day with its mood")
-        XCTAssertFalse(app.buttons["Next week"].isEnabled, "a week of days still to come should not be a step away")
+        XCTAssertFalse(app.buttons["Next week"].exists, "a week of days still to come should not be a step away")
 
         app.buttons["Previous week"].tap()
-        waitUntil("the week before, without today") { !todayRow.exists && app.buttons["Next week"].isEnabled }
+        waitUntil("the week before, without today") { !todayRow.exists && app.buttons["Next week"].exists }
         app.buttons["Next week"].tap()
         expect(todayRow, within: 10, "stepping forward did not come back to this week")
 

@@ -67,6 +67,11 @@ extension MoodGrade {
         LinearGradient(stops: bloomStops(in: palette), startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// The one color a day's page is washed with: the grade's own, without the bloom's pink end.
+    func washColor(in palette: MoodPalette) -> Color {
+        Color(hex: palette.solid(self)?.color ?? paint.color)
+    }
+
     /// A letter set in the middle of the grade's color. The bloom's middle is light for every
     /// grade, so its letter is dark in light and dark mode alike; a solid color has its own.
     /// `check_palette.py` holds every palette to 4.5 to 1.

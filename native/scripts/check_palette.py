@@ -246,6 +246,33 @@ def tint_problems(asset, screens):
     return found
 
 
+def wash_problems(palettes, strengths):
+    """The day's color falls down its page from the top (`DayWash`), and the date and the section
+    names are read over it: 4.5 to 1 in every palette, grade and mode. The date sits about 15 % down
+    the screen and the first section name about 30 %, and the wash is gone at 45 %."""
+    found = []
+    for mode, page, ink in (("light", WHITE, BLACK), ("dark", BLACK, WHITE)):
+        for name, paints in palettes.items():
+            for grade in GRADES:
+                for what, down, opacity in (("date", 0.15, 1.0), ("section names", 0.30, strengths["title"])):
+                    under = over(paints[grade][0], strengths[mode] * (1 - down / 0.45), page)
+                    got = contrast(over(ink, opacity, under), under)
+                    if got < MIN_INK:
+                        found.append(f"the {what} over {name}'s {grade} wash in {mode} is {got:.2f} to 1 (under {MIN_INK})")
+    return found
+
+
+def read_wash(design):
+    out = {}
+    for key, pattern in (("light", r"static let lightStrength = ([0-9.]+)"), ("dark", r"static let darkStrength = ([0-9.]+)"),
+                         ("title", r"static let strength = ([0-9.]+)")):  # fmt: skip
+        found = re.search(pattern, design)
+        if not found:
+            raise SystemExit(f"FAILED: the wash's {key} strength is not in Design.swift")
+        out[key] = float(found.group(1))
+    return out
+
+
 def self_test():
     # CIEDE2000 itself, against a pair from Sharma, Wu and Dalal's published test data.
     known = ciede2000((50.0, 2.6772, -79.7751), (50.0, 0.0, -82.7485))
@@ -292,6 +319,9 @@ def self_test():
     asset = '{"colors": [{"color": {"components": {"red": "0.110", "green": "0.110", "blue": "0.118"}}}]}'
     pale = asset.replace("0.110", "0.900")
     for name, found, expected in (
+        ("the wash as it ships", wash_problems({"first": palette()}, {"light": 0.2, "dark": 0.3, "title": 0.6}), None),
+        ("a wash strong enough to swallow the date", wash_problems({"first": palette()}, {"light": 0.2, "dark": 1.5, "title": 0.6}), "the date over first"),
+        ("section names too faint", wash_problems({"first": palette()}, {"light": 0.2, "dark": 0.3, "title": 0.45}), "the section names over first"),
         ("a tint the page's color reads on", tint_problems(asset, {"A.swift": "Color(.systemBackground)"}), None),
         ("a pale tint in light", tint_problems(pale, {}), "on the light tint"),
         ("the chip as it was, white in dark too", tint_problems(asset, {"A.swift": ".foregroundStyle(done ? Color.white : Color.primary)"}), "A.swift:1 draws in a fixed white"),
@@ -301,7 +331,7 @@ def self_test():
             print(f"FAILED self-test: {name}: expected {expected or 'no problem'}, found {found or 'none'}")
     if failed:
         return 1
-    print(f"PASS: palette check self-test, 3 tint cases, {len(cases)} cases and CIEDE2000 against its published value")
+    print(f"PASS: palette check self-test, 6 tint and wash cases, {len(cases)} cases and CIEDE2000 against its published value")
     return 0
 
 
@@ -331,6 +361,14 @@ def main():
             print("  " + line)
     else:
         print(f"PASS: what sits on the tint can be read in light and dark, {len(screens)} screens")
+    found = wash_problems(palettes, read_wash(screens["Design.swift"]))
+    if found:
+        failed = 1
+        print("FAILED: what is read over a day's wash:")
+        for line in found[:8]:
+            print("  " + line)
+    else:
+        print(f"PASS: the date and section names read over every wash, {len(palettes) * len(GRADES) * 2} washes")
     return failed
 
 

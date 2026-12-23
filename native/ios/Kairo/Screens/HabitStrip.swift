@@ -31,23 +31,25 @@ struct HabitStrip: View {
     var body: some View {
         let shown = (timeline.habits[day] ?? []).filter { $0.tracked }
         Section {
-            // A faint gray until done, then the app's tint: one color for every habit, so the
+            // Clear glass until done, then glass in the app's tint: one color for every habit, so the
             // moods stay the only colors on the day.
-            FlowLayout(spacing: 6) {
-                if timeline.steps.shown {
-                    StepsChip(day: day)
-                }
-                ForEach(shown, id: \.habit) { state in
-                    Button {
-                        taps += 1
-                        timeline.setHabit(state.habit, checked: !state.checked, on: day)
-                    } label: {
-                        HabitChip(habit: state.habit, label: state.label, done: state.checked)
+            GlassGroup {
+                FlowLayout(spacing: 6) {
+                    if timeline.steps.shown {
+                        StepsChip(day: day)
                     }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel(state.label)
-                    .accessibilityValue(state.checked ? "Done" : "Not done")
-                    .accessibilityAddTraits(state.checked ? [.isSelected] : [])
+                    ForEach(shown, id: \.habit) { state in
+                        Button {
+                            taps += 1
+                            timeline.setHabit(state.habit, checked: !state.checked, on: day)
+                        } label: {
+                            HabitChip(habit: state.habit, label: state.label, done: state.checked)
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel(state.label)
+                        .accessibilityValue(state.checked ? "Done" : "Not done")
+                        .accessibilityAddTraits(state.checked ? [.isSelected] : [])
+                    }
                 }
             }
             .padding(.vertical, 3)

@@ -77,6 +77,11 @@ if [ -n "$PHONE" ]; then
   shoot "$PHONE" phone light large today year journal
   # Polish is judged where it is hardest: on black, and at the largest text a person can set.
   shoot "$PHONE" phone-dark dark large today year journal
+  # Glass and transparency where they are hardest: habits done, and a day opened over the year.
+  EXTRA="-KairoOpen day" shoot "$PHONE" phone-day light large year
+  EXTRA="-KairoOpen day" shoot "$PHONE" phone-day-dark dark large year
+  EXTRA="-KairoHabitsDone YES" shoot "$PHONE" phone-habits light large today
+  EXTRA="-KairoHabitsDone YES" shoot "$PHONE" phone-habits-dark dark large today
   shoot "$PHONE" phone-xxl light accessibility-extra-extra-extra-large today year journal
   # What a person who has turned on Differentiate Without Color sees: a letter in each cell.
   EXTRA="-KairoLetters YES" shoot "$PHONE" phone-letters light large year
@@ -139,7 +144,7 @@ fi
 PAD=$(device "iPad" || true)
 if [ -n "$PAD" ]; then
   start "$PAD"
-  shoot "$PAD" pad light large today journal
+  shoot "$PAD" pad light large today year journal
   shoot "$PAD" pad-dark dark large today
   EXTRA="-KairoSpan week" shoot "$PAD" pad-week dark large today
   finish "$PAD"

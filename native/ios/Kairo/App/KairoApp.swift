@@ -85,6 +85,14 @@ struct KairoApp: App {
                     _ = try core.fillDemoYear(year: Int32(year - back), throughDay: "\(year - back)-12-31")
                 }
             }
+            #if DEBUG
+            // `-KairoHabitsDone YES`: two of today's habits done, for a screenshot of them so.
+            if demo, UserDefaults.standard.bool(forKey: "KairoHabitsDone") {
+                let today = DayKey.key(for: Date())
+                _ = try core.setHabitChecked(day: today, habit: .workout, checked: true)
+                _ = try core.setHabitChecked(day: today, habit: .drinkWater, checked: true)
+            }
+            #endif
             LaunchLog.phase("opened")
             return Timeline(core: core)
         } catch {

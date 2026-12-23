@@ -10,8 +10,13 @@ import SwiftUI
 ///   and New Reminder row; everything tappable takes the app's tint.
 /// - Color: the moods' colors are the only color in the content, so the year carries it. Habits
 ///   done, goals' rings and add rows use the one tint.
-/// - Glass: what the system draws (tab bar, toolbars, sheets, segmented control), plus the
-///   press-and-drag preview, which floats over the year.
+/// - Gradient: one, and it means something: the day's own color falling from the top of its page
+///   (`DayWash`). A day with no mood has none.
+/// - Transparency: a row is a thin veil (`Color.veil`), so the day's color shows through it, and a
+///   day opened as a sheet leaves the sheet's glass showing the year behind.
+/// - Glass (Maxi, 2026-12-23: a lot, never forced): what you touch and what floats. The system's
+///   bars, sheets and segmented control, the habit chips, and the press-and-drag preview. Rows and
+///   words are never glass, and glass never sits on glass.
 
 /// One set of page margins, so every screen's edges line up when you move between them.
 enum Page {
@@ -162,17 +167,74 @@ struct AppearanceToggle: View {
     }
 }
 
-/// Liquid Glass for Kairo's controls (iOS 26 and later): the mood drops, the average, Your year,
-/// the open Duo's switch, the add-photo tile. Content (the year, the month, the note's words,
-/// photos) stays plain, as Apple's guidance asks: glass is the layer you touch, not what you read.
-/// Before iOS 26 the same shapes take a quiet system fill.
+extension Color {
+    /// A row's surface: the text color, very thin, so what is under the row shows through it.
+    static let veil = Color.primary.opacity(0.05)
+}
+
+/// The page under a day: its color falling from the top and gone before the middle, so it says how
+/// the day was and leaves the rest of the page clear to read. None until the day has a mood, and
+/// none with Increase Contrast. `paper` is off on a sheet, whose own glass is the page.
+struct DayWash: View {
+    @Environment(\.moodPalette) private var palette
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
+    let mood: MoodGrade?
+    let paper: Bool
+
+    /// How strong the color is at the very top. `check_palette.py` reads these two and holds the
+    /// date and the section names to them.
+    static let lightStrength = 0.20
+    static let darkStrength = 0.30
+
+    var body: some View {
+        ZStack {
+            if paper { Color(.systemBackground) }
+            if let mood, contrast != .increased {
+                let color = mood.washColor(in: palette)
+                LinearGradient(
+                    stops: [
+                        .init(color: color.opacity(scheme == .dark ? DayWash.darkStrength : DayWash.lightStrength), location: 0),
+                        .init(color: color.opacity(0), location: 0.45),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                // A new grade is a new wash, so one color fades into the next.
+                .id(mood)
+                .transition(.opacity)
+            }
+        }
+        .animation(lessMotion ? nil : Motion.settle, value: mood)
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+/// Glass shapes that sit close together, drawn in one pass, as the system asks for them to be.
+struct GlassGroup<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            // No spacing: near shapes stay themselves and do not flow into one another.
+            GlassEffectContainer(spacing: 0) { content() }
+        } else {
+            content()
+        }
+    }
+}
+
+/// Liquid Glass for what you touch and what floats (iOS 26 and later). What you read stays plain,
+/// as Apple's guidance asks. Before iOS 26 the same shapes take a quiet system fill.
 extension View {
     @ViewBuilder
     func glass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
             glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            background(tint?.opacity(0.35) ?? Color(.tertiarySystemFill), in: shape)
+            background(tint ?? Color(.tertiarySystemFill), in: shape)
         }
     }
 }
@@ -199,8 +261,8 @@ extension View {
     }
 
     /// Kairo's list (Maxi, 2026-12-18 and 2026-12-23: compact, small, tighter still): inset groups
-    /// set close together on a white page, their rows a soft gray, text a size down. A one-line row
-    /// is exactly one touch target tall. The rows' gray and insets are `quietRows()`, set where the
+    /// set close together, their rows a veil over whatever page the host lays under, text a size down. A one-line row
+    /// is exactly one touch target tall. The rows' veil and insets are `quietRows()`, set where the
     /// rows are made; a section's name is a `SectionTitle`.
     func compactList() -> some View {
         listStyle(.insetGrouped)
@@ -209,14 +271,13 @@ extension View {
             .environment(\.defaultMinListRowHeight, Page.target)
             .environment(\.defaultMinListHeaderHeight, 0)
             .scrollContentBackground(.hidden)
-            .background(Color(.systemBackground))
             .font(.subheadline)
     }
 
-    /// Rows on the soft gray of `compactList`. The insets are given because the system's own add
+    /// Rows on a veil over the page. The insets are given because the system's own add
     /// to the row's height: rows asked to be 40 points were drawn 52 (measured, run 51270706645).
     func quietRows() -> some View {
-        listRowBackground(Color(.secondarySystemBackground))
+        listRowBackground(Color.veil)
             .listRowInsets(EdgeInsets(top: 6, leading: Space.l, bottom: 6, trailing: Space.l))
     }
 
@@ -243,17 +304,21 @@ struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
 
+    /// Quiet, and still 4.5 to 1 over the strongest wash, which the system's secondary gray is not
+    /// (3.3 to 1). `check_palette.py` reads this.
+    static let strength = 0.6
+
     var body: some View {
         Text(text)
             .font(.footnote.weight(.semibold))
-            // The color by name: a list already grays its headers, and `.secondary` there grays the
-            // gray, which left these names close to invisible.
-            .foregroundStyle(Color(.secondaryLabel))
+            // Its own gray: a list already grays its headers, and `.secondary` there grays the gray,
+            // which left these names close to invisible.
+            .foregroundStyle(Color.primary.opacity(SectionTitle.strength))
             .headerRow()
     }
 }
 
-/// A chip: faint until its thing is done, then filled with the tint. What sits on the tint is the
+/// A chip: clear glass until its thing is done, then glass filled with the tint. What sits on the tint is the
 /// page's own color, because the tint is near black in light and near white in dark.
 struct ChipLook: ViewModifier {
     let filled: Bool
@@ -263,7 +328,7 @@ struct ChipLook: ViewModifier {
             .foregroundStyle(filled ? Color(.systemBackground) : Color(.label))
             .padding(.horizontal, 10)
             .frame(minHeight: Page.chip)
-            .background(filled ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
+            .glass(in: Capsule(), tint: filled ? .accentColor : nil)
             .reach(from: Page.chip, limit: chipReach)
     }
 }

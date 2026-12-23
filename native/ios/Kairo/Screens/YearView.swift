@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// The calendar: the whole year in color, one month, or one week. The title is a menu that
-/// switches between them; the arrows move by the one showing. The year is the product.
+/// The calendar: the whole year in color, one month, or one week. The bar is the title between two
+/// arrows and nothing else (Maxi, 2026-12-23: as minimal as possible): the title is a menu that
+/// switches between them and shares the year, and the arrows move by the one showing.
 struct YearView: View {
     @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
-    /// The title opens the Year, Month and Week menu. Off in the open Duo, where holding the
-    /// switch beside Journal does it.
-    var titleMenu = true
+    /// The open Duo has no tabs, so there the title's menu also leads to the journal.
+    var pane: Binding<RootView.LeftPane>? = nil
 
     var body: some View {
         Group {
@@ -19,25 +19,27 @@ struct YearView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(SpanTitleMenu(on: titleMenu))
-        .toolbar {
+        .modifier(PlaceMenu(pane: pane) {
             if timeline.span == .year, let map = timeline.yearMaps[timeline.shownYear] {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { sharing = map } label: {
-                        Label("Share Year", systemImage: "square.and.arrow.up")
-                    }
-                }
+                Button("Share Year", systemImage: "square.and.arrow.up") { sharing = map }
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
+        })
+        .toolbar {
+            // One arrow a side, so neither moves under a finger when the other comes or goes.
+            ToolbarItem(placement: .topBarLeading) {
                 Button { step(-1) } label: {
                     Label("Previous \(spanWord)", systemImage: "chevron.left")
                 }
                 .accessibilityValue(title)
-                Button { step(1) } label: {
-                    Label("Next \(spanWord)", systemImage: "chevron.right")
+            }
+            // Only when there is somewhere forward to go.
+            if !timeline.calendarAtToday {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { step(1) } label: {
+                        Label("Next \(spanWord)", systemImage: "chevron.right")
+                    }
+                    .accessibilityValue(title)
                 }
-                .accessibilityValue(title)
-                .disabled(timeline.calendarAtToday)
             }
         }
         #if DEBUG
@@ -693,22 +695,44 @@ struct WeekList: View {
     }
 }
 
-/// The title as a menu of Year, Month and Week, where the screen has no other way to switch.
-private struct SpanTitleMenu: ViewModifier {
+/// The title as the menu of where to look: Year, Month and Week, the journal too where there are
+/// no tabs (`pane`), then whatever else the screen can do.
+struct PlaceMenu<More: View>: ViewModifier {
     @Environment(Timeline.self) private var timeline
-    let on: Bool
+    let pane: Binding<RootView.LeftPane>?
+    @ViewBuilder let more: () -> More
 
-    func body(content: Content) -> some View {
-        if on {
-            content.toolbarTitleMenu {
-                Picker("Show", selection: Binding(get: { timeline.span }, set: { timeline.show($0) })) {
-                    Label("Year", systemImage: "square.grid.3x3").tag(Span.year)
-                    Label("Month", systemImage: "calendar").tag(Span.month)
-                    Label("Week", systemImage: "list.bullet").tag(Span.week)
+    /// A calendar view, or the journal, as one choice.
+    private enum Place: Hashable {
+        case calendar(Span), journal
+    }
+
+    private var place: Binding<Place> {
+        Binding(
+            get: { pane?.wrappedValue == .journal ? .journal : .calendar(timeline.span) },
+            set: { chosen in
+                switch chosen {
+                case .calendar(let span):
+                    pane?.wrappedValue = .year
+                    timeline.show(span)
+                case .journal:
+                    pane?.wrappedValue = .journal
                 }
             }
-        } else {
-            content
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content.toolbarTitleMenu {
+            Picker("Show", selection: place) {
+                Label("Year", systemImage: "square.grid.3x3").tag(Place.calendar(.year))
+                Label("Month", systemImage: "calendar").tag(Place.calendar(.month))
+                Label("Week", systemImage: "list.bullet").tag(Place.calendar(.week))
+                if pane != nil {
+                    Label("Journal", systemImage: "book").tag(Place.journal)
+                }
+            }
+            more()
         }
     }
 }
@@ -835,6 +859,6 @@ struct RowGroup<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content() }
             .font(.subheadline)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Color.veil, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

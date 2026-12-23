@@ -55,7 +55,15 @@ struct RootView: View {
         .sheet(isPresented: $settingsShown) { SettingsView() }
         #if DEBUG
         // A screenshot of Settings: a Debug build launched with `-KairoOpen settings`.
-        .task { if UserDefaults.standard.string(forKey: "KairoOpen") == "settings" { settingsShown = true } }
+        .task {
+            switch UserDefaults.standard.string(forKey: "KairoOpen") {
+            case "settings": settingsShown = true
+            // A day opened over the year or the journal: this month's third, always past or today
+            // from the third on.
+            case "day": timeline.pickedDay = String(timeline.today.prefix(8)) + "03"
+            default: break
+            }
+        }
         #endif
     }
 
@@ -118,7 +126,7 @@ struct RootView: View {
         }
         .sheet(item: pickedDaySheet) { picked in
             NavigationStack {
-                DayEditor(day: picked.key)
+                DayEditor(day: picked.key, onSheet: true)
                     .navigationTitle(DayKey.short(for: picked.key))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -140,17 +148,14 @@ struct RootView: View {
                     if leftPane == .journal {
                         JournalView()
                             .navigationTitle("Journal")
-                    .navigationBarTitleDisplayMode(.inline)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .modifier(PlaceMenu(pane: $leftPane) { EmptyView() })
                     } else {
-                        YearView(titleMenu: false)
+                        YearView(pane: $leftPane)
                     }
                 }
-                .toolbar {
-                    // Everything the tabs offer is here too: the journal is not lost when the Duo opens.
-                    ToolbarItem(placement: .topBarLeading) {
-                        PaneSwitch(pane: $leftPane)
-                    }
-                }
+                // Everything the tabs offer is in the title's menu: nothing is lost when the Duo opens.
+                .sensoryFeedback(.selection, trigger: leftPane)
             }
             .frame(maxWidth: .infinity)
             Divider()
@@ -210,82 +215,4 @@ private struct TabLabel: View {
 struct PickedDay: Identifiable {
     let key: String
     var id: String { key }
-}
-
-/// The open Duo's switch between the calendar and the journal. A tap on the first half shows the
-/// calendar; holding it opens a menu of Year, Month and Week, and the half then says which.
-private struct PaneSwitch: View {
-    @Environment(Timeline.self) private var timeline
-    @Environment(\.accessibilityReduceMotion) private var lessMotion
-    @Binding var pane: RootView.LeftPane
-    @Namespace private var glide
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Menu {
-                Picker("Show", selection: Binding(get: { timeline.span }, set: { span in
-                    pane = .year
-                    timeline.show(span)
-                })) {
-                    Label("Year", systemImage: "square.grid.3x3").tag(Span.year)
-                    Label("Month", systemImage: "calendar").tag(Span.month)
-                    Label("Week", systemImage: "list.bullet").tag(Span.week)
-                }
-            } label: {
-                segment(spanName, chosen: pane == .year)
-            } primaryAction: {
-                choose(.year)
-            }
-            .menuIndicator(.hidden)
-            .accessibilityLabel(spanName)
-            .accessibilityHint("Touch and hold for Year, Month or Week")
-            .accessibilityAddTraits(pane == .year ? [.isSelected] : [])
-
-            Button { choose(.journal) } label: {
-                segment("Journal", chosen: pane == .journal)
-            }
-            .accessibilityAddTraits(pane == .journal ? [.isSelected] : [])
-        }
-        .buttonStyle(.plain)
-        .padding(2)
-        .glass(in: Capsule(), interactive: false)
-        .sensoryFeedback(.selection, trigger: pane)
-        .sensoryFeedback(.selection, trigger: timeline.span)
-    }
-
-    private var spanName: String {
-        switch timeline.span {
-        case .year: return "Year"
-        case .month: return "Month"
-        case .week: return "Week"
-        }
-    }
-
-    private func choose(_ next: RootView.LeftPane) {
-        if lessMotion {
-            pane = next
-        } else {
-            withAnimation(.snappy(duration: 0.25)) { pane = next }
-        }
-    }
-
-    private func segment(_ name: String, chosen: Bool) -> some View {
-        Text(name)
-            .font(.caption.weight(chosen ? .semibold : .regular))
-            .foregroundStyle(chosen ? Color.primary : Color.secondary)
-            .lineLimit(1)
-            // The word sets the segment's width, so "Journal" is never cut short.
-            .fixedSize()
-            .padding(.horizontal, 12)
-            .frame(minWidth: 56, minHeight: 28)
-            .background {
-                if chosen {
-                    Capsule()
-                        .fill(Color(.systemBackground))
-                        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
-                        .matchedGeometryEffect(id: "chosen", in: glide)
-                }
-            }
-            .contentShape(Capsule())
-    }
 }

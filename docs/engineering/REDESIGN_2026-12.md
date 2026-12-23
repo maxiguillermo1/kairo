@@ -162,3 +162,33 @@ screenshots of run 51270706645, then changed. No section moved, appeared or went
 
 VoiceOver also named the key's colors "dark green, green, blue" in every palette; it now names the
 palette's own.
+
+## Glass, gradient and transparency, each with a job (2026-12-23)
+
+Maxi's call: a lot of Liquid Glass, gradients and transparency where they apply, never forced, no
+noise. This replaces the no-gradient rule of 2026-12-16, whose reason still holds: the five-day wash
+removed then said nothing. What is here now says something or answers a finger.
+
+| Layer | Where | What it is for |
+|---|---|---|
+| Gradient | One per day: the day's own color from the top of its page, gone by 45 % down (`DayWash`) | The page says how the day was. No mood, no wash; none with Increase Contrast |
+| Transparency | Rows are a 5 % veil, not a gray (`Color.veil`); a day opened as a sheet draws no page | The day's color shows through its rows, and the year shows through the sheet's glass |
+| Glass | Habit chips, clear until done and tinted when done, drawn in one pass (`GlassGroup`) | They are touched. With the system's bars, sheets and segmented control, and the drag preview |
+
+Not glass, on purpose: rows, notes, the year's days, the journal. Glass never sits on glass.
+`check_palette.py` holds the date and the section names to 4.5 to 1 over all 60 washes (five
+palettes, six grades, light and dark). The system's secondary gray gave the names 3.3 to 1, so they
+have their own.
+
+## The calendar's bar: an arrow, the title, an arrow (2026-12-23)
+
+Maxi, from the opened Duo: too much going on, as minimal as possible. It held a Year/Journal switch
+drawn as glass inside the system's glass, Share, the title and two arrows. Now it is the title
+between two arrows, on the iPhone and the opened Duo alike.
+
+- The title is the menu (`PlaceMenu`): Year, Month, Week, Journal on the Duo (which has no tabs), and
+  Share Year.
+- The arrows are one a side, and forward shows only when there is somewhere forward to go. Both on
+  one side, a second tap on back would land on forward as it appeared.
+- Settings' five palettes became one row, Colors, that opens a page: they had pushed Clear All Data
+  off the screen (two UI tests failed on it, run 51447833724).
