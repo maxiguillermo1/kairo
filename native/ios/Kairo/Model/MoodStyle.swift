@@ -41,18 +41,19 @@ extension MoodGrade {
         }
     }
 
-    /// The grade's bloom for the widgets, which draw from hex.
-    var widgetPaint: WidgetSnapshot.Paint {
-        WidgetSnapshot.Paint(color: paint.color, mid: paint.mid, letter: letter)
+    /// The grade's paint for the widgets, which draw from hex: the bloom, or one color through.
+    func widgetPaint(in palette: MoodPalette) -> WidgetSnapshot.Paint {
+        if let solid = palette.solid(self) {
+            return WidgetSnapshot.Paint(color: solid.color, mid: solid.color, letter: letter, end: solid.color, ink: solid.ink)
+        }
+        return WidgetSnapshot.Paint(color: paint.color, mid: paint.mid, letter: letter)
     }
 
-    /// The grade's own color, where one flat color is wanted.
-    var color: Color { Color(hex: Swatch.now.solid(self)?.color ?? paint.color) }
-
     /// The bloom: the grade's color from the top left, lighter by seven tenths of the way, ending
-    /// in the one pink every grade shares at the bottom right (`src/theme/moodGradeBloom.js`).
-    var bloomStops: [Gradient.Stop] {
-        if let solid = Swatch.now.solid(self) {
+    /// in the one pink every grade shares at the bottom right (`src/theme/moodGradeBloom.js`). In a
+    /// solid palette, the grade's one color.
+    func bloomStops(in palette: MoodPalette) -> [Gradient.Stop] {
+        if let solid = palette.solid(self) {
             return [Gradient.Stop(color: Color(hex: solid.color), location: 0), Gradient.Stop(color: Color(hex: solid.color), location: 1)]
         }
         return [
@@ -62,13 +63,16 @@ extension MoodGrade {
         ]
     }
 
-    var bloom: LinearGradient {
-        LinearGradient(stops: bloomStops, startPoint: .topLeading, endPoint: .bottomTrailing)
+    func bloom(in palette: MoodPalette) -> LinearGradient {
+        LinearGradient(stops: bloomStops(in: palette), startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// A letter set in the middle of the bloom. The middle is light for every grade, so the letter
-    /// is dark in light and dark mode alike; the check holds it to 4.5 to 1 across the middle half.
-    var inkOnBloom: Color { Color(hex: Swatch.now.solid(self)?.ink ?? DayPaint.bloomInk) }
+    /// A letter set in the middle of the grade's color. The bloom's middle is light for every
+    /// grade, so its letter is dark in light and dark mode alike; a solid color has its own.
+    /// `check_palette.py` holds every palette to 4.5 to 1.
+    func inkOnBloom(in palette: MoodPalette) -> Color {
+        Color(hex: palette.solid(self)?.ink ?? DayPaint.bloomInk)
+    }
 
     /// What VoiceOver calls the color.
     var colorName: String {
@@ -83,43 +87,70 @@ extension MoodGrade {
     }
 }
 
-/// The color study of 2026-12-16 (`docs/engineering/REDESIGN_2026-12.md`): a Debug build launched
-/// with `-KairoPalette plain`, `natural`, `nordic` or `apple` draws every mood as one solid color,
-/// with no bloom and neutral glass. `plain` keeps today's hues; the other three are
-/// palettes designed in OKLCH and held to `check_palette.py`'s rules as solid colors. A Release
-/// build is always `current`. Deleted once Maxi picks.
-enum Swatch: String {
+/// The year map's colors, chosen in Settings → Colors (Maxi, 2026-12-23: every palette of the
+/// color study, `docs/engineering/REDESIGN_2026-12.md`, as a choice). `current` is the first
+/// Kairo's blooms; the others draw each mood as one solid color: `plain` in the same hues, and three
+/// designed in OKLCH. `check_palette.py` reads these rows and holds each one to its rules. The
+/// launch argument `-KairoPalette natural` sets the same key, as the screenshots do.
+enum MoodPalette: String, CaseIterable, Identifiable, Sendable {
     case current, plain, natural, nordic, apple
 
-    static let now: Swatch = {
-        #if DEBUG
-        if let name = UserDefaults.standard.string(forKey: "KairoPalette"), let swatch = Swatch(rawValue: name) {
-            return swatch
+    static let key = "KairoPalette"
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .current: return "Kairo"
+        case .plain: return "Solid"
+        case .natural: return "Natural"
+        case .nordic: return "Nordic"
+        case .apple: return "Clear"
         }
-        #endif
-        return .current
-    }()
+    }
+
+    /// What VoiceOver and the row's second line say about it.
+    var detail: String {
+        switch self {
+        case .current: return "Blooms of color, as Kairo began"
+        case .plain: return "The same colors, flat"
+        case .natural: return "Jade, sage, honey and clay"
+        case .nordic: return "Slate, glacier, sand and berry"
+        case .apple: return "Bright, clear and even"
+        }
+    }
+
+    /// What the widgets are painted with: the one Settings keeps.
+    static var saved: MoodPalette {
+        UserDefaults.standard.string(forKey: key).flatMap(MoodPalette.init(rawValue:)) ?? .current
+    }
 
     private static let dark: UInt32 = 0x1C1C1E
     private static let light: UInt32 = 0xFFFFFF
 
-    /// The grade's solid color and the letter's color on it, or nil for the shipping bloom.
+    /// The grade's solid color and the letter's color on it, or nil for the bloom.
     func solid(_ grade: MoodGrade) -> (color: UInt32, ink: UInt32)? {
         let row: [(UInt32, UInt32)]
         switch self {
         case .current: return nil
-        // Today's hues, solid.
-        case .plain: row = [(0x1B7838, Swatch.light), (0x30D158, Swatch.dark), (0x4A90E2, Swatch.dark), (0xFFD60A, Swatch.dark), (0xFF9F0A, Swatch.dark), (0xFF453A, Swatch.dark)]
-        // Refined Natural: jade, eucalyptus, sage, honey, terracotta, dusty rose.
-        case .natural: row = [(0x237356, Swatch.light), (0x63A27E, Swatch.dark), (0xACBF96, Swatch.dark), (0xECCE83, Swatch.dark), (0xCC7F57, Swatch.dark), (0xA95D6A, Swatch.light)]
+        // Today's hues, solid. F is a touch lighter than the bloom's red (FF453A): solid, that red
+        // was 1.6 from A+'s green for red-blind vision, the best day and the worst alike
+        // (check_palette.py, 2026-12-23).
+        case .plain: row = [(0x1B7838, MoodPalette.light), (0x30D158, MoodPalette.dark), (0x4A90E2, MoodPalette.dark), (0xFFD60A, MoodPalette.dark), (0xFF9F0A, MoodPalette.dark), (0xFF5847, MoodPalette.dark)]
+        // Natural: jade, eucalyptus, sage, honey, terracotta, dusty rose.
+        case .natural: row = [(0x237356, MoodPalette.light), (0x63A27E, MoodPalette.dark), (0xACBF96, MoodPalette.dark), (0xECCE83, MoodPalette.dark), (0xCC7F57, MoodPalette.dark), (0xA95D6A, MoodPalette.light)]
         // Nordic: slate, mineral blue, glacier, sand, clay, muted berry.
-        case .nordic: row = [(0x2A4F77, Swatch.light), (0x427BA1, Swatch.light), (0x7FB5C3, Swatch.dark), (0xE3D3AC, Swatch.dark), (0xC18A65, Swatch.dark), (0x9E565A, Swatch.light)]
-        // Contemporary Apple: system hues with chroma held back.
-        case .apple: row = [(0x037138, Swatch.light), (0x5AC576, Swatch.dark), (0x3E89D7, Swatch.dark), (0xF3D350, Swatch.dark), (0xF59740, Swatch.dark), (0xEB6459, Swatch.dark)]
+        case .nordic: row = [(0x2A4F77, MoodPalette.light), (0x427BA1, MoodPalette.light), (0x7FB5C3, MoodPalette.dark), (0xE3D3AC, MoodPalette.dark), (0xC18A65, MoodPalette.dark), (0x9E565A, MoodPalette.light)]
+        // Clear: the system's hues with their chroma held back.
+        case .apple: row = [(0x037138, MoodPalette.light), (0x5AC576, MoodPalette.dark), (0x3E89D7, MoodPalette.dark), (0xF3D350, MoodPalette.dark), (0xF59740, MoodPalette.dark), (0xEB6459, MoodPalette.dark)]
         }
         let (color, ink) = row[MoodGrade.all.firstIndex(of: grade) ?? 0]
         return (color, ink)
     }
+}
+
+extension EnvironmentValues {
+    /// The palette the screens draw moods in, set once at the root from Settings.
+    @Entry var moodPalette: MoodPalette = .current
 }
 
 enum DayPaint {

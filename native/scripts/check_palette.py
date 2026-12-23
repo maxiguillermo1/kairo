@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Gates 5 and 2: the six mood blooms can be told apart, and a letter on each can be read.
+"""Gates 5 and 2: the six mood blooms can be told apart, and a letter on each can be read, in
+every palette Settings → Colors offers: the first Kairo's blooms, and the solid palettes, where each
+grade is one color with its own letter color (`MoodPalette` in the same Swift file).
 
 The year map is the product and it is made of these colors, so they are checked as numbers. Each
 grade is drawn as a bloom: its color at the top left, a lighter color at `bloomMidLocation` (78 %), the one pink all
@@ -145,10 +147,26 @@ def read_swift(text):
     return paints, settings
 
 
+def read_solid_palettes(text):
+    """name → grade → (color, color, color, ink), from `MoodPalette.solid`'s rows."""
+    shades = dict(re.findall(r"private static let (dark|light): UInt32 = 0x([0-9A-Fa-f]{6})", text))
+    out = {}
+    for name, row in re.findall(r"case \.(\w+): row = \[(.*?)\]\n", text):
+        pairs = re.findall(r"\(0x([0-9A-Fa-f]{6}), MoodPalette\.(dark|light)\)", row)
+        if len(pairs) != len(GRADES):
+            raise SystemExit(f"FAILED: the {name} palette has {len(pairs)} colors, not {len(GRADES)}")
+        out[name] = {grade: (rgb(c), rgb(c), rgb(c), rgb(shades[ink])) for grade, (c, ink) in zip(GRADES, pairs)}
+    if not out:
+        raise SystemExit(f"FAILED: no solid palettes found in {SWIFT.name}")
+    return out
+
+
 def bloom_at(paint, settings, t):
-    """The bloom's color a fraction `t` of the way from its top left corner to its bottom right."""
-    color, mid = paint
-    end, at_mid = settings["bloomEnd"], settings["bloomMidLocation"]
+    """The bloom's color a fraction `t` of the way from its top left corner to its bottom right.
+    A paint is (color, mid) for a bloom, or (color, mid, end, ink) for a solid palette."""
+    color, mid = paint[0], paint[1]
+    end = paint[2] if len(paint) > 2 else settings["bloomEnd"]
+    at_mid = settings["bloomMidLocation"]
     if t <= at_mid:
         k, one, two = t / at_mid, color, mid
     else:
@@ -190,7 +208,8 @@ def problems(paints, settings):
                 if apart < MIN_APART:
                     found.append(f"{grade} and {name} are {apart:.1f} apart with {view} vision (under {MIN_APART:.0f})")
     for grade in GRADES:
-        worst = min(contrast(bloom_at(paints[grade], settings, 0.25 + 0.5 * i / 20), settings["bloomInk"]) for i in range(21))
+        ink = paints[grade][3] if len(paints[grade]) > 3 else settings["bloomInk"]
+        worst = min(contrast(bloom_at(paints[grade], settings, 0.25 + 0.5 * i / 20), ink) for i in range(21))
         if worst < MIN_INK:
             found.append(f"the letter on {grade} is {worst:.2f} to 1 at its lightest point (under {MIN_INK})")
     return found
@@ -222,6 +241,13 @@ def self_test():
     def palette(**changed):
         return {grade: (rgb(color), rgb(mid)) for grade, (color, mid) in {**first, **changed}.items()}
 
+    # The first Kairo's hues as one color each, with the letter colors Solid uses.
+    flat = {"aPlus": ("1B7838", "FFFFFF"), "a": ("30D158", "1C1C1E"), "b": ("4A90E2", "1C1C1E"),
+            "c": ("FFD60A", "1C1C1E"), "d": ("FF9F0A", "1C1C1E"), "f": ("FF453A", "1C1C1E")}  # fmt: skip
+
+    def solid(**changed):
+        return {grade: (rgb(c), rgb(c), rgb(c), rgb(ink)) for grade, (c, ink) in {**flat, **changed}.items()}
+
     cases = [
         ("the first Kairo's palette, which the rules were set for", palette(), settings, None),
         ("two grades one color", palette(b=("30D158", "BDF6A8")), settings, "a and b are"),
@@ -232,6 +258,9 @@ def self_test():
         ("a green 7.6 from others for typical eyes", palette(d=("43A255", "43A255")), settings, "with typical vision (under 10)"),
         ("a white letter", palette(), {**settings, "bloomInk": rgb("FFFFFF")}, "the letter on c"),
         ("a gray grade on a gray bloom", palette(c=("EDEDED", "EDEDED")), {**settings, "bloomEnd": rgb("EDEDED")}, "c and an empty day in light"),
+        ("a solid palette with a white letter on its yellow", solid(c=("FFD60A", "FFFFFF")), settings, "the letter on c"),
+        ("Solid as first drawn: A+ and F alike for red-blind eyes", solid(), settings, "aPlus and f are 1.6 apart with red-blind vision"),
+        ("Solid as it ships, F a touch lighter", solid(f=("FF5847", "1C1C1E")), settings, None),
     ]
     failed = 0
     for name, paints, used, expected in cases:
@@ -249,15 +278,20 @@ def self_test():
 def main():
     if sys.argv[1:] == ["--self-test"]:
         return self_test()
-    paints, settings = read_swift(SWIFT.read_text())
-    found = problems(paints, settings)
-    if found:
-        print("FAILED: the mood colors, as " + SWIFT.name + " has them:")
-        for line in found:
-            print("  " + line)
-        return 1
-    print(f"PASS: six mood blooms apart. Closest pair per view: {closest(paints, settings)}")
-    return 0
+    text = SWIFT.read_text()
+    paints, settings = read_swift(text)
+    palettes = {"current": paints, **read_solid_palettes(text)}
+    failed = 0
+    for name, each in palettes.items():
+        found = problems(each, settings)
+        if found:
+            failed = 1
+            print(f"FAILED: the {name} palette, as {SWIFT.name} has it:")
+            for line in found:
+                print("  " + line)
+        else:
+            print(f"PASS: {name}: six moods apart. Closest pair per view: {closest(each, settings)}")
+    return failed
 
 
 if __name__ == "__main__":

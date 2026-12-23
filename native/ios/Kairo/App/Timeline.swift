@@ -524,12 +524,13 @@ final class Timeline {
     /// moods, so a widget never shows what the lock keeps.
     func feedWidgets() {
         let locked = UserDefaults.standard.bool(forKey: PrivacyLock.key)
+        let palette = MoodPalette.saved
         let year = DayKey.year(of: today)
         let month = DayKey.month(of: today)
         guard let map = yearMaps[year], let shape = map.months.first(where: { Int($0.month) == month }) else { return }
         var days: [Int: WidgetSnapshot.Paint] = [:]
         for day in map.days where Int(day.month) == month && !locked {
-            days[Int(day.dayOfMonth)] = day.mood.widgetPaint
+            days[Int(day.dayOfMonth)] = day.mood.widgetPaint(in: palette)
         }
         let snapshot = WidgetSnapshot(
             made: today,

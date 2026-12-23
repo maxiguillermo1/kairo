@@ -3,6 +3,7 @@ import SwiftUI
 /// The calendar: the whole year in color, one month, or one week. The title is a menu that
 /// switches between them; the arrows move by the one showing. The year is the product.
 struct YearView: View {
+    @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
     /// The title opens the Year, Month and Week menu. Off in the open Duo, where holding the
     /// switch beside Journal does it.
@@ -244,6 +245,11 @@ struct YearView: View {
                 .font(.system(size: 1))
                 .opacity(0.01)
                 .accessibilityIdentifier("scrub-looked")
+            // The palette the year was handed, so a test can see a choice in Settings reach it.
+            Text("palette \(palette.rawValue)")
+                .font(.system(size: 1))
+                .opacity(0.01)
+                .accessibilityIdentifier("year-palette")
         }
         #endif
     }
@@ -318,6 +324,7 @@ final class Finger {
 
 /// The day under a press-and-drag, its date and mood, above the finger.
 private struct ScrubLabel: View {
+    @Environment(\.moodPalette) private var palette
     let key: String?
     let map: YearMap
     let width: CGFloat
@@ -330,9 +337,9 @@ private struct ScrubLabel: View {
                 if let mood {
                     Text(mood.letter)
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(mood.inkOnBloom)
+                        .foregroundStyle(mood.inkOnBloom(in: palette))
                         .frame(width: 22, height: 22)
-                        .background(mood.bloom, in: Circle())
+                        .background(mood.bloom(in: palette), in: Circle())
                 }
                 Text(DayKey.glance(for: key))
                     .font(.subheadline.weight(.semibold))
@@ -367,6 +374,7 @@ enum MonthDraws {
 
 /// One month, drawn in a single pass. A tap finds its day from where it landed.
 struct MonthMap: View, Equatable {
+    @Environment(\.moodPalette) private var palette
     let year: Int
     let shape: MonthShape
     let days: [DayMood]
@@ -451,7 +459,7 @@ struct MonthMap: View, Equatable {
                             context.fill(
                                 path,
                                 with: .linearGradient(
-                                    Gradient(stops: mood.bloomStops),
+                                    Gradient(stops: mood.bloomStops(in: palette)),
                                     startPoint: CGPoint(x: rect.minX, y: rect.minY),
                                     endPoint: CGPoint(x: rect.maxX, y: rect.maxY)
                                 )
@@ -461,7 +469,7 @@ struct MonthMap: View, Equatable {
                             if let mark {
                                 let text = Text(mark)
                                     .font(.system(size: cell * (letters ? 0.46 : 0.4), weight: .bold))
-                                    .foregroundStyle(mood.inkOnBloom)
+                                    .foregroundStyle(mood.inkOnBloom(in: palette))
                                 context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
                             }
                         } else {
@@ -563,6 +571,7 @@ struct MonthMap: View, Equatable {
 
 /// The six grades and their colors, best first.
 private struct Legend: View {
+    @Environment(\.moodPalette) private var palette
     @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 14
 
     var body: some View {
@@ -582,7 +591,7 @@ private struct Legend: View {
         ForEach(grades, id: \.self) { grade in
             HStack(spacing: 5) {
                 Circle()
-                    .fill(grade.bloom)
+                    .fill(grade.bloom(in: palette))
                     .frame(width: swatch, height: swatch)
                 Text(grade.letter)
                     .font(.caption)
@@ -662,6 +671,7 @@ struct WeekList: View {
 
 /// A day's mood as a bloom circle with its letter, or a faint empty circle.
 private struct WeekBadge: View {
+    @Environment(\.moodPalette) private var palette
     let mood: MoodGrade?
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 28
 
@@ -670,9 +680,9 @@ private struct WeekBadge: View {
             if let mood {
                 Text(mood.letter)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(mood.inkOnBloom)
+                    .foregroundStyle(mood.inkOnBloom(in: palette))
                     .frame(width: size, height: size)
-                    .background(mood.bloom, in: Circle())
+                    .background(mood.bloom(in: palette), in: Circle())
             } else {
                 Circle()
                     .fill(Color.primary.opacity(DayPaint.emptyDayOpacity))
@@ -707,6 +717,7 @@ private struct SpanTitleMenu: ViewModifier {
 /// moves it to the month's average, then the week's, then back to the year's, in place. The core
 /// works each one out.
 struct AverageLine: View {
+    @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     @ScaledMetric(relativeTo: .caption2) private var badge: CGFloat = 20
@@ -789,9 +800,9 @@ struct AverageLine: View {
                         .font(.caption2.weight(.bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .foregroundStyle(average.grade.inkOnBloom)
+                        .foregroundStyle(average.grade.inkOnBloom(in: palette))
                         .frame(width: badge, height: badge)
-                        .background(average.grade.bloom, in: Circle())
+                        .background(average.grade.bloom(in: palette), in: Circle())
                     if let change {
                         Text(change == 0 ? "same as \(before)" : "\(change > 0 ? "▲" : "▼") \(abs(change))")
                             .font(.footnote)

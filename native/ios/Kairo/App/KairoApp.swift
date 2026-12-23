@@ -7,6 +7,7 @@ struct KairoApp: App {
     @State private var lock = PrivacyLock()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
@@ -24,6 +25,9 @@ struct KairoApp: App {
                 }
                 // Turning the lock on or off rewrites the widgets: no moods in them while it is on.
                 .onChange(of: lock.enabled) { _, _ in timeline.feedWidgets() }
+                // Every screen draws moods in the palette chosen in Settings, and so do the widgets.
+                .environment(\.moodPalette, palette)
+                .onChange(of: palette) { _, _ in timeline.feedWidgets() }
                 .environment(timeline)
                 .environment(lock)
                 .preferredColorScheme(appearance.scheme)

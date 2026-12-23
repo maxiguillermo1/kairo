@@ -48,16 +48,17 @@ extension Color {
     }
 }
 
+/// The grade's bloom, or its one color in a solid palette, as the app painted it.
+private func stops(_ paint: WidgetSnapshot.Paint) -> [Gradient.Stop] {
+    [
+        .init(color: Color(widgetHex: paint.color), location: 0),
+        .init(color: Color(widgetHex: paint.mid), location: WidgetSnapshot.bloomMidLocation),
+        .init(color: Color(widgetHex: paint.end ?? WidgetSnapshot.bloomEnd), location: 1),
+    ]
+}
+
 private func bloom(_ paint: WidgetSnapshot.Paint) -> LinearGradient {
-    LinearGradient(
-        stops: [
-            .init(color: Color(widgetHex: paint.color), location: 0),
-            .init(color: Color(widgetHex: paint.mid), location: WidgetSnapshot.bloomMidLocation),
-            .init(color: Color(widgetHex: WidgetSnapshot.bloomEnd), location: 1),
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    LinearGradient(stops: stops(paint), startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 /// The month as circles, Sunday first, today ringed.
@@ -78,11 +79,7 @@ private struct MonthDots: View {
                     let inner = isToday ? rect.insetBy(dx: 2.5, dy: 2.5) : rect
                     if let paint = snapshot.days[day] {
                         context.fill(Path(ellipseIn: inner), with: .linearGradient(
-                            Gradient(stops: [
-                                .init(color: Color(widgetHex: paint.color), location: 0),
-                                .init(color: Color(widgetHex: paint.mid), location: WidgetSnapshot.bloomMidLocation),
-                                .init(color: Color(widgetHex: WidgetSnapshot.bloomEnd), location: 1),
-                            ]),
+                            Gradient(stops: stops(paint)),
                             startPoint: inner.origin,
                             endPoint: CGPoint(x: inner.maxX, y: inner.maxY)
                         ))
@@ -112,7 +109,7 @@ private struct TodayDot: View {
                 .overlay {
                     Text(paint.letter)
                         .font(.system(.title2, design: .rounded).weight(.bold))
-                        .foregroundStyle(Color(widgetHex: WidgetSnapshot.ink))
+                        .foregroundStyle(Color(widgetHex: paint.ink ?? WidgetSnapshot.ink))
                         .minimumScaleFactor(0.5)
                 }
                 .accessibilityLabel("Today, mood \(paint.letter)")

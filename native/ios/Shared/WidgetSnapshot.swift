@@ -8,6 +8,10 @@ struct WidgetSnapshot: Codable, Equatable {
         var color: UInt32
         var mid: UInt32
         var letter: String
+        /// Where the bloom ends and the letter's color, for a solid palette. Nil in a snapshot
+        /// from before palettes, and for the bloom: the shared pink and `ink`.
+        var end: UInt32? = nil
+        var ink: UInt32? = nil
     }
 
     /// The day this was written, `YYYY-MM-DD`. A widget drawn on a later day marks no day as today.

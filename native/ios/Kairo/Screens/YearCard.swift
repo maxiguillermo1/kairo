@@ -24,6 +24,7 @@ enum CardFormat: String, CaseIterable, Identifiable {
 /// Only colors leave with it. No note, habit, reminder, goal or photo is drawn, and nothing is
 /// made until the person picks where it goes.
 struct YearCard: View {
+    @Environment(\.moodPalette) private var palette
     let map: YearMap
     /// Days after this one are still to come and drawn fainter.
     let today: String
@@ -88,15 +89,16 @@ struct YearCard: View {
                     .foregroundStyle(.secondary)
                 Text(average.grade.letter)
                     .font(.system(size: size * 0.72, weight: .bold))
-                    .foregroundStyle(average.grade.inkOnBloom)
+                    .foregroundStyle(average.grade.inkOnBloom(in: palette))
                     .frame(width: size * 1.45, height: size * 1.45)
-                    .background(average.grade.bloom, in: Circle())
+                    .background(average.grade.bloom(in: palette), in: Circle())
             }
         }
     }
 }
 
 private struct CardMonth: View {
+    @Environment(\.moodPalette) private var palette
     let year: Int
     let shape: MonthShape
     let days: [DayMood]
@@ -123,7 +125,7 @@ private struct CardMonth: View {
                     let path = Path(ellipseIn: rect)
                     if let mood = moods[day] {
                         context.fill(path, with: .linearGradient(
-                            Gradient(stops: mood.bloomStops),
+                            Gradient(stops: mood.bloomStops(in: palette)),
                             startPoint: CGPoint(x: rect.minX, y: rect.minY),
                             endPoint: CGPoint(x: rect.maxX, y: rect.maxY)
                         ))
@@ -148,6 +150,8 @@ struct YearPicture: Transferable {
     let today: String
     let format: CardFormat
     let dark: Bool
+    /// Given here because an image renderer draws outside the app's views and their environment.
+    let palette: MoodPalette
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .png) { picture in
@@ -159,7 +163,9 @@ struct YearPicture: Transferable {
     @MainActor
     func png() throws -> Data {
         let renderer = ImageRenderer(
-            content: YearCard(map: map, today: today, format: format).environment(\.colorScheme, dark ? .dark : .light)
+            content: YearCard(map: map, today: today, format: format)
+                .environment(\.colorScheme, dark ? .dark : .light)
+                .environment(\.moodPalette, palette)
         )
         renderer.scale = 3
         guard let image = renderer.uiImage, let data = image.pngData() else {
@@ -175,6 +181,7 @@ struct ShareYearSheet: View {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.moodPalette) private var palette
     let map: YearMap
     let today: String
     @State private var format: CardFormat = .square
@@ -211,7 +218,7 @@ struct ShareYearSheet: View {
                 }
                 .pickerStyle(.segmented)
                 ShareLink(
-                    item: YearPicture(map: map, today: today, format: format, dark: dark),
+                    item: YearPicture(map: map, today: today, format: format, dark: dark, palette: palette),
                     preview: SharePreview("\(String(map.year)) in Kairo", image: Image(systemName: "circle.grid.3x3.fill"))
                 ) {
                     Text("Share")

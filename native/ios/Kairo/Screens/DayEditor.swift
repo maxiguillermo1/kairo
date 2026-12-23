@@ -188,6 +188,7 @@ struct DayEditor<More: View>: View {
 /// grades' blooms with their years under them. Only colors and years show here; a day's note
 /// waits behind a tap, so looking back is something the person chooses.
 private struct OnThisDay: View {
+    @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
     @ScaledMetric(relativeTo: .caption) private var dot: CGFloat = 30
     let entries: [DayEntry]
@@ -200,9 +201,9 @@ private struct OnThisDay: View {
                             VStack(spacing: 5) {
                                 Text(entry.mood.letter)
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(entry.mood.inkOnBloom)
+                                    .foregroundStyle(entry.mood.inkOnBloom(in: palette))
                                     .frame(width: dot, height: dot)
-                                    .background(entry.mood.bloom, in: Circle())
+                                    .background(entry.mood.bloom(in: palette), in: Circle())
                                 Text(String(DayKey.year(of: entry.day)))
                                     .font(.caption2.weight(.medium))
                                     .monospacedDigit()

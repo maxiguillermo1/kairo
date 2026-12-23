@@ -303,6 +303,44 @@ final class DayTests: XCTestCase {
         }
     }
 
+    /// Settings → Colors: the palette picked there is the one the year is drawn in, at once and
+    /// after the app closes. Each of the five is offered.
+    func testAPaletteChosenInSettingsIsTheOneTheYearDrawsAndItStays() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "palette-\(UUID().uuidString).db", "-KairoProbe", "YES"]
+        app.launch()
+        func choose(_ name: String) {
+            let settings = app.buttons["Settings"]
+            expect(settings, within: 30)
+            settings.tap()
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            expect(row, within: 10, "Settings offers no \(name) colors")
+            row.tap()
+            app.buttons["Done"].firstMatch.tap()
+        }
+        func yearDraws(_ raw: String, _ why: String) {
+            app.tabBars.buttons["Year"].tap()
+            expect(app.staticTexts["palette \(raw)"], within: 15, why)
+            app.tabBars.buttons["Today"].tap()
+        }
+        let settings = app.buttons["Settings"]
+        expect(settings, within: 30)
+        settings.tap()
+        for name in ["Kairo", "Solid", "Natural", "Nordic", "Clear"] {
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.exists, "Settings does not offer \(name)")
+        }
+        app.buttons["Done"].firstMatch.tap()
+
+        choose("Nordic")
+        yearDraws("nordic", "the year is not drawn in the colors just chosen")
+        app.terminate()
+        app.launch()
+        yearDraws("nordic", "the chosen colors did not stay after the app closed")
+        // Back to the first palette, so no later test or screenshot starts in Nordic.
+        choose("Kairo")
+        yearDraws("current", "the first palette did not come back")
+    }
+
     /// With three years behind it, today shows the same day in each, nearest first, and a tap
     /// opens that day.
     func testOnThisDayShowsEachEarlierYearAndOpensIt() {

@@ -62,6 +62,7 @@ private struct JournalMonth {
 /// A row holds only its entry, which is equal from one read of the journal to the next when the
 /// day did not change, so SwiftUI leaves the row as drawn. A closure here would make every row new.
 private struct JournalRow: View {
+    @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
     let entry: DayEntry
     /// Grows with the text, so "A+" set very large still sits inside its badge.
@@ -75,9 +76,9 @@ private struct JournalRow: View {
             layout {
                 Text(entry.mood.letter)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(entry.mood.inkOnBloom)
+                    .foregroundStyle(entry.mood.inkOnBloom(in: palette))
                     .frame(minWidth: badge, minHeight: badge)
-                    .background(entry.mood.bloom, in: Circle())
+                    .background(entry.mood.bloom(in: palette), in: Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DayKey.weekdayAndDay(for: entry.day))
                         .font(.subheadline.weight(.semibold))

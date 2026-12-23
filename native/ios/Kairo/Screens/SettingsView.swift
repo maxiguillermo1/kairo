@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var exportFile: ExportFile?
     @State private var making = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
 
     private struct Outcome: Identifiable {
         let id = UUID()
@@ -51,6 +52,20 @@ struct SettingsView: View {
                             Text(choice.name).tag(choice)
                         }
                     }
+                }
+
+                Section {
+                    Picker("Colors", selection: $palette) {
+                        ForEach(MoodPalette.allCases) { choice in
+                            PaletteRow(palette: choice).tag(choice)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("Colors")
+                } footer: {
+                    Text("How each day's mood is colored, on the year, in the journal, in widgets and in a shared year.")
                 }
 
                 Section {
@@ -206,5 +221,30 @@ struct ExportFile: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
+/// One palette in Settings → Colors: its six moods, best first, beside its name.
+private struct PaletteRow: View {
+    let palette: MoodPalette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 3) {
+                ForEach(MoodGrade.all, id: \.self) { grade in
+                    Circle()
+                        .fill(grade.bloom(in: palette))
+                        .frame(width: 14, height: 14)
+                }
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(palette.name)
+                Text(palette.detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

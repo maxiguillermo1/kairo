@@ -128,6 +128,14 @@ day's color and the plain rows stay.
 
 ## The color study (`5c46115`, Debug only, `-KairoPalette`)
 
+**Became a setting, 2026-12-23.** Maxi's call: every palette of the study, switchable in Settings →
+Colors, shipping in Release (`MoodPalette`). Kairo (the blooms) stays the default; the others are
+named Solid, Natural, Nordic and Clear. Each is drawn on the year, Today, the journal, Share Year
+and the widgets, and `check_palette.py` holds all five to its rules. Checking them found Solid's
+best and worst days 1.6 apart for red-blind vision (A+ `1B7838` against F `FF453A`); its F is now
+`FF5847`, 2.9 away from the bloom's red, which leaves 5.6 red-blind and 5.8 green-blind at the
+closest pairs.
+
 Rendered on Today, Year, Journal and Share Year, light and dark: 1 current, 2 the same hues with no
 gradient, no aura and one neutral glass bar for the mood, 3 Refined Natural, 4 Nordic, 5
 Contemporary Apple. The three new palettes were set in OKLCH and pass `check_palette.py`'s rules

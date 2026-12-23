@@ -31,10 +31,13 @@ shoot() {
   shift 4
   xcrun simctl ui "$udid" appearance "$appearance"
   xcrun simctl ui "$udid" content_size "$size" || echo "note: this Simulator did not take text size $size"
+  # Each picture names its palette, so a choice left saved in Settings by a UI test shows in none.
+  local colors="-KairoPalette current"
+  case "${EXTRA:-}" in *KairoPalette*) colors="" ;; esac
   for tab in "$@"; do
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null || true
     # shellcheck disable=SC2086
-    xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo "${DEMO:-YES}" -KairoTab "$tab" ${EXTRA:-} > /dev/null
+    xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo "${DEMO:-YES}" -KairoTab "$tab" $colors ${EXTRA:-} > /dev/null
     sleep 7
     xcrun simctl io "$udid" screenshot "$OUT/$label-$tab.png" > /dev/null
     sips -Z 1000 -s format jpeg -s formatOptions 45 "$OUT/$label-$tab.png" --out "$OUT/$label-$tab.jpg" > /dev/null
@@ -60,13 +63,11 @@ finish() {
 PHONE=$(device "iPhone" "iPhone Duo")
 if [ -n "$PHONE" ]; then
   start "$PHONE"
-  # The color study (Debug only, -KairoPalette): the shipping look, the same without decoration,
-  # then three palettes, over the same demo year, first so they arrive early in the log.
-  for swatch in current plain natural nordic apple; do
-    EXTRA="-KairoPalette $swatch" shoot "$PHONE" "swatch-$swatch" light large today year journal
-    EXTRA="-KairoPalette $swatch" shoot "$PHONE" "swatch-$swatch-dark" dark large today year journal
-    EXTRA="-KairoPalette $swatch -KairoOpen share" shoot "$PHONE" "swatch-$swatch-share" light large year
-    EXTRA="-KairoPalette $swatch -KairoOpen share" shoot "$PHONE" "swatch-$swatch-share-dark" dark large year
+  # Each palette Settings → Colors offers, over the same demo year. The default, Kairo, is the
+  # full set of shots below.
+  for palette in plain natural nordic apple; do
+    EXTRA="-KairoPalette $palette" shoot "$PHONE" "palette-$palette" light large today year
+    EXTRA="-KairoPalette $palette" shoot "$PHONE" "palette-$palette-dark" dark large year
   done
   # The press-and-drag preview held over one day with no finger, light and dark.
   EXTRA="-KairoScrub $(date +%Y)-09-15" shoot "$PHONE" phone-scrub light large year
@@ -123,7 +124,7 @@ if [ -n "$MAX" ]; then
     xcrun simctl ui "$MAX" appearance "$look"
     for tab in today year journal; do
       xcrun simctl terminate "$MAX" "$BUNDLE" 2>/dev/null || true
-      xcrun simctl launch "$MAX" "$BUNDLE" -KairoDemo YES -KairoTab "$tab" > /dev/null
+      xcrun simctl launch "$MAX" "$BUNDLE" -KairoDemo YES -KairoTab "$tab" -KairoPalette current > /dev/null
       sleep 7
       xcrun simctl io "$MAX" screenshot "$OUT/../appstore/$look-$tab.png" > /dev/null
     done
