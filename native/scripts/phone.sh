@@ -44,8 +44,12 @@ elif say "Getting the newest Kairo" && git pull --ff-only --quiet origin main > 
     # The update may have changed this script. Start again from the new copy.
     exec bash "$0" --updated
   fi
+elif git fetch --quiet origin main > build/ios/git-fetch.log 2>&1; then
+  # GitHub answered, so the pull stopped because the two copies of main have each moved on.
+  echo "This Mac's main has $(git rev-list --count origin/main..HEAD) commit(s) that GitHub's main does not, so it cannot simply move forward."
+  echo "Building what is here ($WAS). To take GitHub's: git -C $(cd .. && pwd) log origin/main..main, then decide."
 else
-  echo "GitHub could not be reached, or this Mac's copy has gone its own way (native/build/ios/git-pull.log)."
+  echo "GitHub could not be reached: $(tail -1 build/ios/git-fetch.log)"
   echo "Building what is here ($WAS)."
 fi
 
@@ -103,7 +107,14 @@ say "Opening Kairo on the iPhone"
 xcrun devicectl device process launch --terminate-existing --device "$ID" "$APP_ID" \
   || stop "installed, but it did not open. Unlock the phone and tap Kairo Native."
 
-# The app writes one line when its first screen appears, with the time since iOS started it.
+# Gate 3 is the median of five launches, so Kairo is opened four more times, each a fresh process.
+for _ in 1 2 3 4; do
+  sleep 3
+  xcrun devicectl device process launch --terminate-existing --device "$ID" "$APP_ID" > build/ios/devicectl-launch.log 2>&1 || break
+done
+sleep 3
+
+# The app writes one line a launch once Today is usable, with the times since iOS started it.
 PHONE_LOG="$OUT/launch-log-$STAMP.jsonl"
 for _ in $(seq 10); do
   sleep 2
@@ -119,6 +130,26 @@ if [ -s "$PHONE_LOG" ]; then
   echo "First screen ${MS:-?} ms after iOS started the app (measured on the phone)."
   USABLE=$(tail -1 "$PHONE_LOG" | sed -n 's/.*"usableMs":\([0-9]*\).*/\1/p')
   [ -n "$USABLE" ] && echo "Today usable, its day read and drawn, ${USABLE} ms after iOS started the app (measured on the phone; gate 3 asks for 1,000 or less)."
+  # This build's own launches, the last five.
+  python3 - "$PHONE_LOG" "$(git rev-parse --short HEAD)" <<'PY' || true
+import json, statistics, sys
+lines = []
+for text in open(sys.argv[1]):
+    try:
+        line = json.loads(text)
+    except ValueError:
+        continue
+    if line.get("revision") == sys.argv[2] and isinstance(line.get("usableMs"), int):
+        lines.append(line)
+lines = lines[-5:]
+if len(lines) >= 2:
+    usable = [line["usableMs"] for line in lines]
+    first = [line["sinceProcessStartMs"] for line in lines]
+    verdict = "passes" if statistics.median(usable) <= 1000 else "does not pass"
+    print(f"Gate 3 on this phone: Today usable median {statistics.median(usable):.0f} ms of {len(usable)} launches "
+          f"(range {min(usable)} to {max(usable)}); first frame median {statistics.median(first):.0f} ms. "
+          f"It {verdict} the 1,000 ms target here; the gate's phone is the oldest Kairo supports.")
+PY
 else
   echo "No launch time came back. Unlock the phone; the next run copies it."
 fi

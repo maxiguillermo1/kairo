@@ -56,7 +56,16 @@ case "$*" in
   *"copy from"*)
     dest=""
     while [ $# -gt 0 ]; do [ "$1" = "--destination" ] && dest="$2"; shift; done
-    echo '{"v":1,"app":"native","sinceProcessStartMs":112}' > "$dest" ;;
+    if [ -n "${FAKE_LAUNCH_LINES:-}" ]; then
+      rev=$(git rev-parse --short HEAD)
+      : > "$dest"
+      echo '{"v":2,"revision":"older","sinceProcessStartMs":1,"usableMs":9999,"refreshes":1}' >> "$dest"
+      for ms in 500 900 600 800 700; do
+        echo "{\"v\":2,\"revision\":\"$rev\",\"sinceProcessStartMs\":200,\"usableMs\":$ms,\"refreshes\":1}" >> "$dest"
+      done
+    else
+      echo '{"v":1,"app":"native","sinceProcessStartMs":112}' > "$dest"
+    fi ;;
 esac
 SH
 
@@ -104,6 +113,18 @@ git -C "$MAC" checkout -q -b try
 phone
 expect "another branch: builds what is here" "not main"
 git -C "$MAC" checkout -q main
+
+FAKE_LAUNCH_LINES=1 phone --no-pull
+expect "five launches: the gate's median from this build's own lines" "Today usable median 700 ms of 5 launches (range 500 to 900)"
+expect "five launches: says whether it passes" "It passes the 1,000 ms target here"
+
+# The Mac's main and GitHub's both move on: the pull cannot fast-forward.
+(cd "$MAC" && git commit -q --allow-empty -m "Only on the Mac")
+(cd "$WORK/github" && git commit -q --allow-empty -m "Only on GitHub")
+phone
+expect "two copies moved apart: says so, not that GitHub is out of reach" "1 commit(s) that GitHub's main does not" "could not be reached"
+expect "two copies moved apart: ends on the phone" "DONE: Kairo is on the iPhone"
+git -C "$MAC" reset -q --hard origin/main
 
 git -C "$MAC" remote set-url origin "$WORK/nowhere.git"
 phone

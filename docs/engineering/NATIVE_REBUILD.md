@@ -264,6 +264,9 @@ What it found, all on CI's Simulator:
 | Drawing Today is the cost | about 900 ms of main-thread time between the first frame and a usable Today. Reading all three in one trip brought the data 360 ms sooner and Today was no sooner usable (1,855 against 1,905 ms in turns, run 51252182946), so it was reverted |
 | One revision's usable Today moved 430 ms between two runs | runs 51198694138 and 51215526752; only a comparison in turns within one run counts, and at seven launches each the noise is about ±200 ms |
 
-Usable Today stands at about 1.9 to 2.2 s median in the Simulator, against gate 3's 1 s on the
-oldest supported iPhone. Next: `profile-launch.sh` records the launch with Time Profiler to name
-what the main thread draws for that second. Not yet measured on a phone.
+Usable Today stands at about 1.9 to 2.2 s median in the Simulator. On Maxi's iPhone (one
+launch of `bca80d8`, Release, his own store, 2026-12-20): first frame 229 ms, usable Today 549 ms,
+inside gate 3's 1,000 ms. So the Simulator runs about 3.5 to 4 times slower than that phone and
+is a comparison between builds, never an absolute; the profile of its drawing time is set aside.
+`phone.sh` now opens Kairo five times and prints the median the gate asks for. Still open: five
+launches on the oldest iPhone Kairo supports (guess: iPhone 12, unconfirmed).
