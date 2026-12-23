@@ -59,6 +59,11 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 20
         run: bash native/scripts/measure-launch.sh --against "$(cat native/scripts/launch-baseline)"
+      # A measurement: where the main thread spends the launch, from Time Profiler.
+      - name: Where a cold launch spends the main thread (Time Profiler)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: bash native/scripts/profile-launch.sh
       - name: Why it failed
         if: failure()
         run: |
