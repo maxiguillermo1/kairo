@@ -145,18 +145,24 @@ final class Timeline {
             calendarDay = today
             shownYear = DayKey.year(of: today)
         }
-        // What Today shows comes first: its day, whether Steps shows, and this month under it.
-        // The other tabs' reads follow, so the first frame a person can use is not held for them.
-        await load(day: today)
-        LaunchLog.phase("day")
-        if let read = await ask({ try $0.steps() }) {
-            update(\.steps, to: read)
+        // What Today shows comes first, in one trip to the core and applied together: its day,
+        // whether Steps shows, and this month under it. Each trip waited for the main thread and
+        // drew a half-read Today (run 51215526752: 891, 222 and 311 ms between the three reads,
+        // each under a millisecond in the core). The other tabs' reads follow.
+        let day = today
+        let year = DayKey.year(of: day)
+        if let read = await ask({ core in
+            (try core.dayView(day: day), try core.steps(), try core.yearMap(year: Int32(year)))
+        }) {
+            let (view, steps, map) = read
+            apply(view, on: day)
+            update(\.steps, to: steps)
+            apply(map, of: year)
         }
-        LaunchLog.phase("steps")
-        await loadYear(DayKey.year(of: today))
-        LaunchLog.phase("year")
+        LaunchLog.phase("today")
         LaunchLog.todayRead()
-        if shownYear != DayKey.year(of: today) {
+        await loadInsights(year)
+        if shownYear != year {
             await loadYear(shownYear)
         }
         await loadAverages()
@@ -180,11 +186,19 @@ final class Timeline {
     func loadYear(_ year: Int) async {
         // The map first: Today and the year draw it. The sentences open only from Your Year.
         if let map = await ask({ try $0.yearMap(year: Int32(year)) }) {
-            update(\.yearMaps[year], to: map)
-            if year == DayKey.year(of: today) {
-                feedWidgets()
-            }
+            apply(map, of: year)
         }
+        await loadInsights(year)
+    }
+
+    private func apply(_ map: YearMap, of year: Int) {
+        update(\.yearMaps[year], to: map)
+        if year == DayKey.year(of: today) {
+            feedWidgets()
+        }
+    }
+
+    private func loadInsights(_ year: Int) async {
         let day = today
         if let insights = await ask({ try $0.yearInsights(year: Int32(year), today: day) }) {
             update(\.insights[year], to: insights)
@@ -257,6 +271,10 @@ final class Timeline {
     /// Reads the day in one call to the core and keeps what changed.
     func load(day: String) async {
         guard let view = await ask({ try $0.dayView(day: day) }) else { return }
+        apply(view, on: day)
+    }
+
+    private func apply(_ view: DayView, on day: String) {
         update(\.entries[day], to: view.entry)
         update(\.habits[day], to: view.habits)
         update(\.reminders[day], to: view.reminders)

@@ -57,7 +57,7 @@ jobs:
       # A measurement: it does not fail the job. Gate 3's cold launch to a usable Today.
       - name: Cold launch to a usable Today (Release, ten years of days)
         if: ${{ !cancelled() }}
-        run: bash native/scripts/measure-launch.sh
+        run: bash native/scripts/measure-launch.sh --against HEAD~1
       - name: Why it failed
         if: failure()
         run: |
