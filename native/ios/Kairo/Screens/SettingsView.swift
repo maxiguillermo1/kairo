@@ -105,6 +105,7 @@ struct SettingsView: View {
             }
             .font(.subheadline)
             .listSectionSpacing(.compact)
+            .environment(\.defaultMinListRowHeight, Page.target)
             .contentMargins(.top, Space.xs, for: .scrollContent)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

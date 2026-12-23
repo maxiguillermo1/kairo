@@ -11,7 +11,7 @@ struct DayEditor<More: View>: View {
     /// How long a note may be, in Unicode scalars, as the core counts.
     static var noteLimit: Int { noteLengthLimit }
     let day: String
-    /// Opened as a sheet: the sheet's glass is the page, so none is drawn over it.
+    /// Opened as a sheet: the page is thin paper over the sheet's glass, and nothing on it is glass.
     var onSheet = false
     @ViewBuilder var more: () -> More
 
@@ -49,7 +49,8 @@ struct DayEditor<More: View>: View {
             .quietRows()
         }
         .compactList()
-        .background { DayWash(mood: timeline.shownMood(on: day), paper: !onSheet) }
+        .background { DayWash(mood: timeline.shownMood(on: day), onSheet: onSheet) }
+        .environment(\.onGlass, onSheet)
         .scrollDismissesKeyboard(.interactively)
         // One tick for a tap on a grade, none when a day's grade only arrives from storage.
         .sensoryFeedback(.selection, trigger: gradeTaps)
@@ -92,7 +93,8 @@ struct DayEditor<More: View>: View {
     private var dayHeader: some View {
         let mood = timeline.shownMood(on: day)
         return HStack(spacing: Space.s) {
-            Text(DayKey.title(for: day))
+            // The one place the date is written, so it says the year when it is not this one.
+            Text(DayKey.title(for: day, seenFrom: timeline.today))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color(.label))
                 .accessibilityAddTraits(.isHeader)

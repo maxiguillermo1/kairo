@@ -31,6 +31,7 @@ struct JournalView: View {
                 }
                 .listStyle(.plain)
                 .listSectionSpacing(0)
+                .environment(\.defaultMinListRowHeight, Page.target)
                 .contentMargins(.top, 0, for: .scrollContent)
             }
         }

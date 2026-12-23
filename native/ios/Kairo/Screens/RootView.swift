@@ -126,8 +126,8 @@ struct RootView: View {
         }
         .sheet(item: pickedDaySheet) { picked in
             NavigationStack {
+                // No title: the day's own header says its date.
                 DayEditor(day: picked.key, onSheet: true)
-                    .navigationTitle(DayKey.short(for: picked.key))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -167,6 +167,7 @@ struct RootView: View {
                     // and nothing typed for one day lands on the next.
                     .id(shownDay)
                     .navigationTitle(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
+                    .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if shownDay != timeline.today {

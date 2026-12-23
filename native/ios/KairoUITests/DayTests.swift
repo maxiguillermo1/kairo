@@ -406,7 +406,8 @@ final class DayTests: XCTestCase {
         XCTAssertTrue(earlier[1].exists && earlier[2].exists, "not every earlier year is shown")
         XCTAssertLessThan(earlier[0].frame.minX, earlier[2].frame.minX, "the nearest year is not first")
         earlier[2].tap()
-        let opened = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", String(year - 3))).firstMatch
+        // The day's whole date, not the bare year that On This Day itself shows.
+        let opened = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS ','", String(year - 3))).firstMatch
         expect(opened, within: 10, "a tap did not open that day")
     }
 

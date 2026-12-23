@@ -46,6 +46,12 @@ enum DayKey {
         return date.formatted(words.weekday(.wide).month(.wide).day())
     }
 
+    /// The same with its year, "Saturday, December 23, 2023", for a day not in `today`'s year.
+    static func title(for key: String, seenFrom today: String) -> String {
+        guard year(of: key) != year(of: today), let date = date(for: key) else { return title(for: key) }
+        return date.formatted(words.weekday(.wide).month(.wide).day().year())
+    }
+
     /// "December", in the phone's language. (A calendar built by hand has no locale, and its own
     /// month names come out as "M12".)
     static func monthName(_ month: Int) -> String {

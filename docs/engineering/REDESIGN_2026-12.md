@@ -171,8 +171,9 @@ removed then said nothing. What is here now says something or answers a finger.
 
 | Layer | Where | What it is for |
 |---|---|---|
+| Paper | A day opened as a sheet is 70 % paper over the glass; its chips are plain there | Clear glass let the year's dots through behind the note (run 51453537913). Color under the words, not a pattern |
 | Gradient | One per day: the day's own color from the top of its page, gone by 45 % down (`DayWash`) | The page says how the day was. No mood, no wash; none with Increase Contrast |
-| Transparency | Rows are a 5 % veil, not a gray (`Color.veil`); a day opened as a sheet draws no page | The day's color shows through its rows, and the year shows through the sheet's glass |
+| Transparency | Rows are a 5 % veil, not a gray (`Color.veil`); a day opened as a sheet has thin paper | The day's color shows through its rows, and the year shows through the sheet's glass |
 | Glass | Habit chips, clear until done and tinted when done, drawn in one pass (`GlassGroup`) | They are touched. With the system's bars, sheets and segmented control, and the drag preview |
 
 Not glass, on purpose: rows, notes, the year's days, the journal. Glass never sits on glass.

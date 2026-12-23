@@ -123,7 +123,7 @@ struct YearView: View {
                     Group {
                     if let map = timeline.yearMaps[timeline.shownYear] {
                         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
-                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters), spacing: Space.l) {
+                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters), spacing: Space.m) {
                             ForEach(map.months, id: \.month) { month in
                                 MonthMap(
                                     year: timeline.shownYear,
@@ -160,7 +160,7 @@ struct YearView: View {
                         .padding(.horizontal, Page.margin)
                         .padding(.top, Space.xs)
                         Legend()
-                            .padding(.top, Space.l)
+                            .padding(.top, Space.m)
                         // The average and Your year as two rows of one grouped section, as Settings
                         // sets rows.
                         let reflects = map.pattern != nil || !(timeline.insights[timeline.shownYear] ?? []).isEmpty
@@ -686,6 +686,7 @@ struct WeekList: View {
             .accessibilityAddTraits(day.day == timeline.pickedDay ? [.isSelected] : [])
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, Page.target)
         .contentMargins(.top, 0, for: .scrollContent)
     }
 

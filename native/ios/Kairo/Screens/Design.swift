@@ -174,23 +174,24 @@ extension Color {
 
 /// The page under a day: its color falling from the top and gone before the middle, so it says how
 /// the day was and leaves the rest of the page clear to read. None until the day has a mood, and
-/// none with Increase Contrast. `paper` is off on a sheet, whose own glass is the page.
+/// none with Increase Contrast. On a sheet the paper is thin, so the year behind is a tint of color
+/// under the words and not a pattern through them (seen in run 51453537913's screenshots).
 struct DayWash: View {
     @Environment(\.moodPalette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     let mood: MoodGrade?
-    let paper: Bool
+    var onSheet = false
 
     /// How strong the color is at the very top. `check_palette.py` reads these two and holds the
     /// date and the section names to them.
     static let lightStrength = 0.20
-    static let darkStrength = 0.30
+    static let darkStrength = 0.20
 
     var body: some View {
         ZStack {
-            if paper { Color(.systemBackground) }
+            Color(.systemBackground).opacity(onSheet ? 0.7 : 1)
             if let mood, contrast != .increased {
                 let color = mood.washColor(in: palette)
                 LinearGradient(
@@ -320,17 +321,30 @@ struct SectionTitle: View {
 
 /// A chip: clear glass until its thing is done, then glass filled with the tint. What sits on the tint is the
 /// page's own color, because the tint is near black in light and near white in dark.
+/// On a sheet, which is glass already, the same shapes are plain fills.
 struct ChipLook: ViewModifier {
+    @Environment(\.onGlass) private var onGlass
     let filled: Bool
 
     func body(content: Content) -> some View {
-        content
+        let chip = content
             .foregroundStyle(filled ? Color(.systemBackground) : Color(.label))
             .padding(.horizontal, 10)
             .frame(minHeight: Page.chip)
-            .glass(in: Capsule(), tint: filled ? .accentColor : nil)
-            .reach(from: Page.chip, limit: chipReach)
+        Group {
+            if onGlass {
+                chip.background(filled ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
+            } else {
+                chip.glass(in: Capsule(), tint: filled ? .accentColor : nil)
+            }
+        }
+        .reach(from: Page.chip, limit: chipReach)
     }
+}
+
+extension EnvironmentValues {
+    /// The page underneath is glass, so nothing on it should be.
+    @Entry var onGlass = false
 }
 
 /// A day's mood as a circle in its color with its letter, or a faint empty circle. The one badge

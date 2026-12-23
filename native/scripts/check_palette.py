@@ -319,7 +319,7 @@ def self_test():
     asset = '{"colors": [{"color": {"components": {"red": "0.110", "green": "0.110", "blue": "0.118"}}}]}'
     pale = asset.replace("0.110", "0.900")
     for name, found, expected in (
-        ("the wash as it ships", wash_problems({"first": palette()}, {"light": 0.2, "dark": 0.3, "title": 0.6}), None),
+        ("the wash as it ships", wash_problems({"first": palette()}, {"light": 0.2, "dark": 0.2, "title": 0.6}), None),
         ("a wash strong enough to swallow the date", wash_problems({"first": palette()}, {"light": 0.2, "dark": 1.5, "title": 0.6}), "the date over first"),
         ("section names too faint", wash_problems({"first": palette()}, {"light": 0.2, "dark": 0.3, "title": 0.45}), "the section names over first"),
         ("a tint the page's color reads on", tint_problems(asset, {"A.swift": "Color(.systemBackground)"}), None),
