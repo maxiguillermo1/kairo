@@ -18,6 +18,9 @@
 #   LAUNCH usable Today: median <ms> of <n> (range a to b)
 #   LAUNCH reads of everything begun by then: <counts>
 #
+# CI compares with the revision in native/scripts/launch-baseline: the last one before a launch
+# change, moved on once that change is measured.
+#
 # It does not fail: a Simulator on a shared CI Mac is a trend, not what a phone does. Mac only.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -77,14 +80,21 @@ xcrun simctl bootstatus "$DEVICE" -b > /dev/null
 xcrun simctl terminate "$DEVICE" "$BUNDLE" > /dev/null 2>&1 || true
 xcrun simctl uninstall "$DEVICE" "$BUNDLE" > /dev/null 2>&1 || true
 xcrun simctl install "$DEVICE" "${APPS[0]}" || { echo "measure-launch: the build did not install"; exit 0; }
-LOG="$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" data)/Documents/launch-log.jsonl"
+# Where the launch log is. Asked again after every install: installing a build moves the app's
+# data, with its store, to a new folder (run 51233148578 waited on the old one until the job's
+# time ran out).
+find_log() {
+  LOG="$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE" data)/Documents/launch-log.jsonl"
+  mkdir -p "$(dirname "$LOG")"
+}
+find_log
 
 # launch <arguments…>: open Kairo, wait for its next launch line, then end the process.
 launch() {
   local before
   before=$( [ -f "$LOG" ] && wc -l < "$LOG" || echo 0)
   xcrun simctl launch "$DEVICE" "$BUNDLE" "$@" > /dev/null
-  for _ in $(seq 240); do
+  for _ in $(seq 120); do
     [ "$( [ -f "$LOG" ] && wc -l < "$LOG" || echo 0)" -gt "$before" ] && break
     sleep 0.25
   done
@@ -96,12 +106,21 @@ launch() {
 launch -KairoDemo YES -KairoDemoYears 9
 # Each build in turn, installed over the other: the app's data stays, so both open the same store.
 : > "$OUT/lines.tsv"
+SILENT=0
 for _ in $(seq "$RUNS"); do
   for i in "${!APPS[@]}"; do
     xcrun simctl install "$DEVICE" "${APPS[$i]}" > /dev/null 2>&1
+    find_log
     : > "$LOG"
     launch -KairoDemo YES -KairoDemoOpenOnly YES
-    [ -s "$LOG" ] && printf '%s\t%s\n' "${LABELS[$i]}" "$(tail -1 "$LOG")" >> "$OUT/lines.tsv"
+    if [ -s "$LOG" ]; then
+      SILENT=0
+      printf '%s\t%s\n' "${LABELS[$i]}" "$(tail -1 "$LOG")" >> "$OUT/lines.tsv"
+    else
+      SILENT=$((SILENT + 1))
+      echo "measure-launch: ${LABELS[$i]} wrote no launch line within 30 s"
+      [ "$SILENT" -ge 3 ] && { echo "measure-launch: three launches in a row wrote nothing; stopping"; break 2; }
+    fi
   done
 done
 [ -n "$AGAINST" ] && git worktree remove --force "$BASE_TREE" > /dev/null 2>&1
