@@ -61,6 +61,7 @@ struct YourYear: View {
                 }
             }
             .font(.subheadline)
+            .onSheetPaper()
             .listSectionSpacing(.compact)
             .contentMargins(.top, Space.xs, for: .scrollContent)
             .navigationTitle(String(map.year))

@@ -320,6 +320,14 @@ final class DayTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(row.frame.height, 43.5, "\(field)'s row is too short to hit")
             XCTAssertLessThanOrEqual(row.frame.height, 46, "\(field)'s row is taller than it needs to be")
         }
+        // The field's words are 20 points of it; the rest of the row answers a finger too.
+        let add = app.textFields["new-reminder"]
+        app.cells.containing(.textField, identifier: "new-reminder").firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2)).tap()
+        waitUntil("the row's edge to give its field the keyboard") { (add.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+        // And the mark sits level with the words.
+        let mark = app.images["plus.circle.fill"].firstMatch
+        if mark.exists { XCTAssertEqual(mark.frame.midY, add.frame.midY, accuracy: 3, "the add mark is out of line with its words") }
     }
 
     /// The year is the product, so all of it is on the screen when Year opens: January clear of the

@@ -94,7 +94,7 @@ struct AddField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+        HStack(spacing: Space.m) {
             AddMark()
             TextField(name, text: $draft, prompt: Text(prompt).foregroundStyle(.tint), axis: .vertical)
                 .lineLimit(1...4)
@@ -111,6 +111,8 @@ struct AddField: View {
                 }
                 .onSubmit(keep)
         }
+        // The whole row is the field: its words alone are 20 points tall.
+        .wholeRow { focused = true }
     }
 
     private func keep() {
@@ -244,7 +246,6 @@ struct DayWash: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var lessMotion
-    @Environment(\.accessibilityReduceTransparency) private var lessGlass
     let mood: MoodGrade?
     var onSheet = false
 
@@ -255,7 +256,7 @@ struct DayWash: View {
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).opacity(onSheet && !lessGlass ? 0.7 : 1)
+            if onSheet { SheetPaper() } else { Color(.systemBackground) }
             if let mood, contrast != .increased {
                 let color = mood.washColor(in: palette)
                 LinearGradient(
@@ -274,6 +275,17 @@ struct DayWash: View {
         .animation(lessMotion ? nil : Motion.settle, value: mood)
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+}
+
+/// Thin paper on a sheet's glass, so what is behind tints it and is never read through the words on
+/// it: over clear glass, Today's words showed between the habits' (seen in the audit's pictures).
+/// Solid with Reduce Transparency.
+struct SheetPaper: View {
+    @Environment(\.accessibilityReduceTransparency) private var lessGlass
+
+    var body: some View {
+        Color(.systemBackground).opacity(lessGlass ? 1 : 0.8).ignoresSafeArea()
     }
 }
 
@@ -344,6 +356,19 @@ extension View {
     func quietRows() -> some View {
         listRowBackground(Color.veil)
             .listRowInsets(EdgeInsets(top: 6, leading: Space.l, bottom: 6, trailing: Space.l))
+    }
+
+    /// A list on a sheet: its page is `SheetPaper`.
+    func onSheetPaper() -> some View {
+        scrollContentBackground(.hidden).background { SheetPaper() }
+    }
+
+    /// A row whose field is smaller than a finger: a tap anywhere on it does what the field does.
+    /// 32 points and the row's insets make one touch target.
+    func wholeRow(_ act: @escaping () -> Void) -> some View {
+        frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: act)
     }
 
     /// A section's name row, close over the rows it names.

@@ -34,9 +34,9 @@ final class AccessibilityTests: XCTestCase {
     func testMonth() { everyLook("Month", ["-KairoTab", "year", "-KairoSpan", "month"]) }
     func testWeek() { everyLook("Week", ["-KairoTab", "year", "-KairoSpan", "week"]) }
     func testJournal() { everyLook("Journal", ["-KairoTab", "journal"]) }
-    func testADayOverTheYear() { everyLook("Day sheet", ["-KairoTab", "year", "-KairoOpen", "day"]) }
+    func testADayOverTheYear() { everyLook("Day sheet", ["-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
     func testSettings() { everyLook("Settings", ["-KairoOpen", "settings"]) }
-    func testYourYear() { everyLook("Your year", ["-KairoTab", "year", "-KairoOpen", "yourYear", "-KairoDemoYears", "2"]) }
+    func testYourYear() { everyLook("Your year", ["-KairoTab", "year", "-KairoOpen", "yourYear", "-KairoDemoYears", "2"]) { self.pullUp($0) } }
     func testShareYear() { everyLook("Share Year", ["-KairoTab", "year", "-KairoOpen", "share"]) }
 
     func testColors() {
@@ -48,6 +48,7 @@ final class AccessibilityTests: XCTestCase {
     func testHabitChooser() {
         everyLook("Habit chooser", []) { app in
             self.tap(app.buttons["Choose which habits show"], in: app)
+            self.pullUp(app)
         }
     }
 
@@ -57,6 +58,7 @@ final class AccessibilityTests: XCTestCase {
             self.find(row, in: app)
             row.press(forDuration: 1.2)
             self.tap(app.buttons["Set a Time"], in: app)
+            self.pullUp(app)
         }
     }
 
@@ -93,14 +95,16 @@ final class AccessibilityTests: XCTestCase {
 
     private func audit(_ app: XCUIApplication, _ screen: String) {
         // The system draws these and sets their sizes and contrast; what passes under them is blurred.
-        let bars = [app.navigationBars.firstMatch, app.tabBars.firstMatch].filter(\.exists).map(\.frame)
+        let bars = (app.navigationBars.allElementsBoundByIndex + [app.tabBars.firstMatch]).filter(\.exists).map(\.frame)
         let picture = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
         let place = Place(bars: bars, picture: picture.exists ? picture.frame : nil)
         var found: [String] = []
-        for attempt in 1...3 {
-            found = []
+        // One kind at a time: all at once, the year's 358 days ran the audit out of time three times
+        // over (run 51514089345).
+        let kinds: [XCUIAccessibilityAuditType] = [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .dynamicType, .textClipped, .trait]
+        for kind in kinds { for attempt in 1...3 {
             do {
-                try app.performAccessibilityAudit { issue in
+                try app.performAccessibilityAudit(for: kind) { issue in
                     let allowed = Self.exception(issue, in: place)
                     let line = "\(Self.name(of: issue.auditType)) | \(issue.compactDescription) | \(Self.describe(issue))"
                     print("AUDIT \(allowed.map { "allowed (\($0))" } ?? "FOUND") | \(screen) | \(line)")
@@ -110,9 +114,9 @@ final class AccessibilityTests: XCTestCase {
                 break
             } catch {
                 // "Audit failed to complete in time" on a stalled CI Mac (run 51502838485).
-                if attempt == 3 { XCTFail("\(screen) could not be audited: \(error)") }
+                if attempt == 3 { XCTFail("\(screen) could not be audited for \(Self.name(of: kind)): \(error)") }
             }
-        }
+        } }
         if !found.isEmpty { printPicture(of: screen) }
         XCTAssertTrue(found.isEmpty, "\(screen) has \(found.count): " + found.joined(separator: " ;; "))
     }
@@ -122,7 +126,7 @@ final class AccessibilityTests: XCTestCase {
     /// unsupported", so what it cannot see is measured here: the smallest style is 40 points there.
     private func everyTextIsLarge(_ app: XCUIApplication, _ screen: String) {
         let picture = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
-        let skip = [app.navigationBars.firstMatch, app.tabBars.firstMatch, picture, app.segmentedControls.firstMatch, app.pickerWheels.firstMatch]
+        let skip = (app.navigationBars.allElementsBoundByIndex + [app.tabBars.firstMatch, picture, app.segmentedControls.firstMatch, app.pickerWheels.firstMatch])
             .filter(\.exists).map(\.frame)
         for text in app.staticTexts.allElementsBoundByIndex where text.exists {
             let frame = text.frame
@@ -159,6 +163,9 @@ final class AccessibilityTests: XCTestCase {
             // Twelve months on one screen make a day smaller than a finger. Month and Today's own
             // month show the same days large, and VoiceOver reaches each one here.
             if element.label.contains("mood") { return "a day of the year map" }
+            if ["new-reminder", "new-goal", "day-note"].contains(element.identifier) {
+                return "its whole row takes the tap; DayTests.testARowIsOneTouchTargetTall taps the edge"
+            }
             if ![.button, .textField, .switch, .link, .cell, .segmentedControl, .stepper].contains(element.elementType) {
                 return "not something to touch"
             }
@@ -243,6 +250,14 @@ final class AccessibilityTests: XCTestCase {
     }
 
     // MARK: Getting there
+
+    /// A sheet at half height cuts off what grows, so each is judged at its full height, where a
+    /// person who needs large text reads it.
+    private func pullUp(_ app: XCUIApplication) {
+        guard let bar = app.navigationBars.allElementsBoundByIndex.last(where: \.isHittable) else { return }
+        let grip = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2))
+        grip.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)))
+    }
 
     /// Scrolls what is in front until `element` is made.
     private func find(_ element: XCUIElement, in app: XCUIApplication, line: UInt = #line) {

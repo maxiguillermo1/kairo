@@ -135,6 +135,7 @@ private struct ReminderTimeSheet: View {
             }
             .padding()
             }
+            .background { SheetPaper() }
             .navigationTitle(reminder.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

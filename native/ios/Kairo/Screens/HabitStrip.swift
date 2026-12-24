@@ -126,6 +126,7 @@ private struct HabitChooser: View {
                 }
             }
             .listStyle(.plain)
+            .onSheetPaper()
             .navigationTitle("Habits")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -239,6 +240,7 @@ private struct StepsGoalSheet: View {
             .padding(.horizontal, Page.margin)
             .padding(.top, 8)
             }
+            .background { SheetPaper() }
             .navigationTitle("Steps")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

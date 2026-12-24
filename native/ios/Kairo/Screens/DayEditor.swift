@@ -219,6 +219,7 @@ struct DayEditor<More: View>: View {
         .onChange(of: noteFocused) { _, focused in
             if !focused { saveNote() }
         }
+        .wholeRow { if entry != nil { noteFocused = true } }
         // Saved a moment after the typing stops, so closing the app mid-note loses nothing.
         .task(id: note) {
             try? await Task.sleep(for: .milliseconds(800))
