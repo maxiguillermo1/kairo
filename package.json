@@ -60,15 +60,15 @@
     "@react-navigation/native-stack": "^7.0.0",
     "@shopify/flash-list": "~2.3.2",
     "@supabase/supabase-js": "2.105.4",
-    "expo": "~58.1.2",
+    "expo": "~58.1.4",
     "expo-apple-authentication": "~58.0.3",
     "expo-asset": "~58.0.21",
-    "expo-blur": "~58.0.6",
+    "expo-blur": "~58.0.7",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
-    "expo-dev-client": "~58.0.22",
+    "expo-dev-client": "~58.0.23",
     "expo-document-picker": "~58.0.5",
-    "expo-file-system": "~58.0.17",
+    "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",
     "expo-image-manipulator": "~58.0.16",
@@ -78,7 +78,7 @@
     "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.15",
-    "expo-sqlite": "~58.0.18",
+    "expo-sqlite": "~58.0.19",
     "expo-status-bar": "~58.0.6",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
@@ -88,7 +88,7 @@
     "react-native-reorderable-list": "0.18.3",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
-    "react-native-worklets": "0.13.0"
+    "react-native-worklets": "0.13.3"
   },
   "devDependencies": {
     "@babel/core": "^7.29.17",
@@ -103,7 +103,7 @@
     "fast-check": "^4.11.0",
     "globals": "^14.0.0",
     "jest": "~30.5.2",
-    "jest-expo": "~58.0.16",
+    "jest-expo": "~58.0.17",
     "react-test-renderer": "19.3.0"
   },
   "private": true
