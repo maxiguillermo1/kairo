@@ -6,7 +6,6 @@ import SwiftUI
 struct GoalList: View {
     @Environment(Timeline.self) private var timeline
     let day: String
-    @State private var draft = ""
     @State private var taps = 0
 
     private var goals: [DayGoal] { timeline.goals[day] ?? [] }
@@ -23,7 +22,7 @@ struct GoalList: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(goal.title)
                                 .foregroundStyle(.primary)
-                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
                             Text(standing(goal))
                                 .font(.caption)
                                 .foregroundStyle(Color.quiet)
@@ -49,13 +48,8 @@ struct GoalList: View {
                 }
                 .accessibilityAction(named: "Remove Goal") { timeline.removeGoal(goal.id, on: day) }
             }
-            HStack(spacing: 12) {
-                AddMark()
-                TextField("Goal", text: $draft, prompt: Text("New Goal, 30 Days").foregroundStyle(.tint))
-                    .submitLabel(.done)
-                    .accessibilityLabel("Add a goal")
-                    .accessibilityIdentifier("new-goal")
-                    .onSubmit { add() }
+            AddField(prompt: "New Goal, 30 Days", name: "Add a goal", identifier: "new-goal") { title in
+                await timeline.addGoal(title, on: day)
             }
             // On this one row: a section's modifiers land on every row in it.
             .sensoryFeedback(.selection, trigger: taps)
@@ -71,17 +65,6 @@ struct GoalList: View {
         }
         let streak = goal.streak > 1 ? " · \(goal.streak) in a row" : ""
         return "\(goal.loggedDays) of \(goal.lengthDays) days\(streak)"
-    }
-
-    private func add() {
-        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            draft = ""
-            return
-        }
-        Task {
-            if await timeline.addGoal(title, on: day) { draft = "" }
-        }
     }
 }
 

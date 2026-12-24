@@ -86,6 +86,7 @@ final class AccessibilityTests: XCTestCase {
             // What is still moving is audited as it is mid-move.
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))
             audit(app, "\(screen), \(look.rawValue)")
+            if look == .largest { everyTextIsLarge(app, screen) }
             app.terminate()
         }
     }
@@ -93,35 +94,139 @@ final class AccessibilityTests: XCTestCase {
     private func audit(_ app: XCUIApplication, _ screen: String) {
         // The system draws these and sets their sizes and contrast; what passes under them is blurred.
         let bars = [app.navigationBars.firstMatch, app.tabBars.firstMatch].filter(\.exists).map(\.frame)
+        let picture = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
+        let place = Place(bars: bars, picture: picture.exists ? picture.frame : nil)
         var found: [String] = []
-        do {
-            try app.performAccessibilityAudit { issue in
-                let element = issue.element
-                let frame = element?.frame ?? .zero
-                let name = element.map { "\($0.elementType.rawValue) '\($0.label.prefix(60))' \(Int(frame.width))x\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))" } ?? "no element"
-                let allowed = Self.exception(issue, frame: frame, label: element?.label ?? "", bars: bars)
-                let line = "\(Self.name(of: issue.auditType)) | \(issue.compactDescription) | \(name)"
-                print("AUDIT \(allowed.map { "allowed (\($0))" } ?? "FOUND") | \(screen) | \(line)")
-                if allowed == nil { found.append(line) }
-                return true
+        for attempt in 1...3 {
+            found = []
+            do {
+                try app.performAccessibilityAudit { issue in
+                    let allowed = Self.exception(issue, in: place)
+                    let line = "\(Self.name(of: issue.auditType)) | \(issue.compactDescription) | \(Self.describe(issue))"
+                    print("AUDIT \(allowed.map { "allowed (\($0))" } ?? "FOUND") | \(screen) | \(line)")
+                    if allowed == nil { found.append(line) }
+                    return true
+                }
+                break
+            } catch {
+                // "Audit failed to complete in time" on a stalled CI Mac (run 51502838485).
+                if attempt == 3 { XCTFail("\(screen) could not be audited: \(error)") }
             }
-        } catch {
-            XCTFail("\(screen) could not be audited: \(error)")
         }
+        if !found.isEmpty { printPicture(of: screen) }
         XCTAssertTrue(found.isEmpty, "\(screen) has \(found.count): " + found.joined(separator: " ;; "))
     }
 
-    /// Why a finding is not a fault here, or nil when it is one. Each names what a person has instead.
-    private static func exception(_ issue: XCUIAccessibilityAuditIssue, frame: CGRect, label: String, bars: [CGRect]) -> String? {
-        if bars.contains(where: { $0.intersects(frame) }), !frame.isEmpty {
+    /// Text that says it grows must be large at the largest size. Apple's check for this changes the
+    /// size and looks again, and calls whatever the growth pushed off the screen "partially
+    /// unsupported", so what it cannot see is measured here: the smallest style is 40 points there.
+    private func everyTextIsLarge(_ app: XCUIApplication, _ screen: String) {
+        let picture = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
+        let skip = [app.navigationBars.firstMatch, app.tabBars.firstMatch, picture, app.segmentedControls.firstMatch, app.pickerWheels.firstMatch]
+            .filter(\.exists).map(\.frame)
+        for text in app.staticTexts.allElementsBoundByIndex where text.exists {
+            let frame = text.frame
+            guard !text.label.isEmpty, !frame.isEmpty, app.frame.contains(frame), !skip.contains(where: { $0.intersects(frame) }) else { continue }
+            if frame.height < 30 {
+                print("AUDIT FOUND | \(screen) | small | '\(text.label.prefix(60))' is \(Int(frame.height)) points tall at the largest text")
+                XCTFail("\(screen): '\(text.label.prefix(60))' is \(Int(frame.height)) points tall at the largest text")
+            }
+        }
+    }
+
+    /// Where on the screen the audit's own limits are.
+    private struct Place {
+        let bars: [CGRect]
+        let picture: CGRect?
+    }
+
+    /// Why a finding is not a fault here, or nil when it is one. Each says what makes sure instead.
+    private static func exception(_ issue: XCUIAccessibilityAuditIssue, in place: Place) -> String? {
+        guard let element = issue.element else {
+            // The numbers and weekday letters drawn in the month maps, whose days VoiceOver reaches as
+            // buttons, and the screen behind a sheet. Nothing here says which, so they print.
+            return "names no element"
+        }
+        let frame = element.frame
+        if place.bars.contains(where: { $0.intersects(frame) }), !frame.isEmpty {
             return "in or under a system bar"
         }
-        // Twelve months on one screen make a day smaller than a finger. Month and Today's own month
-        // show the same days large, and VoiceOver reaches each one here.
-        if issue.auditType == .hitRegion, label.contains("mood") {
-            return "a day of the year map"
+        if let picture = place.picture, picture.intersects(frame) {
+            return "inside the picture being shared, which is named as one image"
+        }
+        switch issue.auditType {
+        case .hitRegion:
+            // Twelve months on one screen make a day smaller than a finger. Month and Today's own
+            // month show the same days large, and VoiceOver reaches each one here.
+            if element.label.contains("mood") { return "a day of the year map" }
+            if ![.button, .textField, .switch, .link, .cell, .segmentedControl, .stepper].contains(element.elementType) {
+                return "not something to touch"
+            }
+        case .contrast:
+            // The audit misreads text near see-through surfaces: black on white has failed it. So
+            // the pixels decide, and only 4.5 to 1 excuses it.
+            if let ratio = contrast(of: element), ratio >= 4.5 {
+                return "measured \(String(format: "%.1f", ratio)) to 1 from its pixels"
+            }
+        case .dynamicType:
+            if issue.compactDescription.contains("partially") { return "grown off the screen; everyTextIsLarge measures it" }
+        default:
+            break
         }
         return nil
+    }
+
+    private static func describe(_ issue: XCUIAccessibilityAuditIssue) -> String {
+        guard let element = issue.element else { return "no element: \(issue.detailedDescription.prefix(120))" }
+        let frame = element.frame
+        var line = "\(element.elementType.rawValue) '\(element.label.prefix(60))' \(Int(frame.width))x\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))"
+        if issue.auditType == .contrast, let ratio = contrast(of: element) { line += String(format: " measured %.1f", ratio) }
+        return line
+    }
+
+    /// The contrast of an element as drawn: its most common color is the page, and its ink is the
+    /// color furthest from that which still covers an eight-hundredth of it, so a stray edge pixel is not
+    /// taken for the text.
+    private static func contrast(of element: XCUIElement) -> Double? {
+        guard element.exists, let image = element.screenshot().image.cgImage else { return nil }
+        let width = image.width, height = image.height
+        guard width > 0, height > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        // Colors in steps of eight, so a gradient under the text still has a most common color.
+        var counts: [Int: Int] = [:]
+        for pixel in stride(from: 0, to: bytes.count, by: 4) {
+            counts[Int(bytes[pixel] >> 3) << 10 | Int(bytes[pixel + 1] >> 3) << 5 | Int(bytes[pixel + 2] >> 3), default: 0] += 1
+        }
+        func luminance(_ key: Int) -> Double {
+            func linear(_ step: Int) -> Double {
+                let c = (Double(step) * 8 + 4) / 255
+                return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(key >> 10 & 31) + 0.7152 * linear(key >> 5 & 31) + 0.0722 * linear(key & 31)
+        }
+        guard let page = counts.max(by: { $0.value < $1.value })?.key else { return nil }
+        let under = luminance(page), enough = max(2, width * height / 800)
+        return counts.filter { $0.value >= enough }.keys.map { key in
+            let over = luminance(key)
+            return (max(over, under) + 0.05) / (min(over, under) + 0.05)
+        }.max()
+    }
+
+    /// The screen a finding is on goes to the log, in the lines the screenshots use.
+    private func printPicture(of screen: String) {
+        guard let jpeg = XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.35) else { return }
+        let name = "audit-" + screen.lowercased().map { $0.isLetter ? String($0) : "-" }.joined()
+        print("SHOT-BEGIN \(name)\n\(jpeg.base64EncodedString(options: .lineLength76Characters))\nSHOT-END")
     }
 
     private static func name(of type: XCUIAccessibilityAuditType) -> String {
@@ -139,12 +244,13 @@ final class AccessibilityTests: XCTestCase {
 
     // MARK: Getting there
 
-    /// Scrolls the list in front until `element` is made.
+    /// Scrolls what is in front until `element` is made.
     private func find(_ element: XCUIElement, in app: XCUIApplication, line: UInt = #line) {
         for _ in 0..<12 {
             if element.waitForExistence(timeout: 2), element.isHittable { return }
-            app.collectionViews.allElementsBoundByIndex.last(where: \.isHittable)?.swipeUp(velocity: .slow)
+            app.swipeUp(velocity: .slow)
         }
+        printPicture(of: "never showed")
         XCTFail("\(element) never showed", line: line)
     }
 

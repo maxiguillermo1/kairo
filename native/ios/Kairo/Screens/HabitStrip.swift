@@ -227,9 +227,11 @@ private struct StepsGoalSheet: View {
                     .font(.caption)
                     .foregroundStyle(Color.quiet)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Hide Steps", role: .destructive) {
+                Button(role: .destructive) {
                     timeline.setSteps(shown: false, goal: timeline.steps.goal)
                     dismiss()
+                } label: {
+                    Text("Hide Steps").foregroundStyle(Color.alarm)
                 }
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)

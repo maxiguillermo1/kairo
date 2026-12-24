@@ -152,7 +152,10 @@ xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -skip-testing:KairoUITests/FluidityTests test > "$LOG" 2>&1 || true
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -90 || true
 # Everything Apple's accessibility audit found, screen by screen (AccessibilityTests).
-grep -E "^AUDIT" "$LOG" | sort | uniq -c | cut -c1-260 | head -200 || true
+grep -E "^AUDIT FOUND" "$LOG" | sort | uniq -c | cut -c1-260 | head -400 || true
+grep -E "^AUDIT allowed" "$LOG" | cut -d'|' -f1-3 | sort | uniq -c | cut -c1-200 | head -200 || true
+# The screens those are on, and any the tests lost their way on.
+sed -n '/^SHOT-BEGIN audit-/,/^SHOT-END/p' "$LOG" || true
 if ! grep -q "TEST SUCCEEDED" "$LOG"; then
   # Each failed test, step by step, with what was on the screen when it gave up.
   awk '/^Test Case .* started\.$/ { block = "" }

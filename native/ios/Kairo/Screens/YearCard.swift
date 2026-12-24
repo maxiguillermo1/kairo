@@ -205,6 +205,7 @@ struct ShareYearSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Preview of the \(format.name.lowercased()) picture of \(String(map.year)), \(dark ? "dark" : "light")")
+                        .accessibilityAddTraits(.isImage)
                         .accessibilityIdentifier("share-preview")
                 }
                 .animation(Motion.unless(lessMotion, Motion.settle), value: format)

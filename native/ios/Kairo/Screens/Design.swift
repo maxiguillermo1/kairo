@@ -60,10 +60,11 @@ struct DoneMark: View {
     let done: Bool
 
     var body: some View {
-        // Reminders' own circle: hollow until done, then filled in the app's tint.
+        // Reminders' own circle, hollow until done, then filled in the app's tint. Its line is 3 to 1
+        // on the page, which a control's outline needs to be seen (WCAG 2.2, 1.4.11).
         Image(systemName: done ? "checkmark.circle.fill" : "circle")
             .font(.body.weight(.light))
-            .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiaryLabel)))
+            .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.45)))
             .accessibilityHidden(true)
     }
 }
@@ -76,6 +77,54 @@ struct AddMark: View {
             .font(.body)
             .foregroundStyle(.tint)
             .accessibilityHidden(true)
+    }
+}
+
+/// The last row of a list that grows: the add mark and a field whose Return adds what was typed. It
+/// wraps, so at the largest text its words are never cut off. `add` answers whether the core kept
+/// the words; they stay in the field until it has.
+struct AddField: View {
+    let prompt: String
+    let name: String
+    let identifier: String
+    let add: (String) async -> Bool
+    @State private var draft = ""
+    /// The core is keeping the words, so a second Return cannot add them twice.
+    @State private var keeping = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+            AddMark()
+            TextField(name, text: $draft, prompt: Text(prompt).foregroundStyle(.tint), axis: .vertical)
+                .lineLimit(1...4)
+                .submitLabel(.done)
+                .focused($focused)
+                .accessibilityLabel(name)
+                .accessibilityIdentifier(identifier)
+                // A field that wraps takes Return as a new line, so the new line is the Return.
+                .onChange(of: draft) { _, text in
+                    guard text.contains(where: \.isNewline) else { return }
+                    draft = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+                    focused = false
+                    keep()
+                }
+                .onSubmit(keep)
+        }
+    }
+
+    private func keep() {
+        guard !keeping else { return }
+        let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else {
+            draft = ""
+            return
+        }
+        keeping = true
+        Task {
+            if await add(words) { draft = "" }
+            keeping = false
+        }
     }
 }
 
@@ -175,6 +224,12 @@ extension Color {
         UIColor.label.resolvedColor(with: traits).withAlphaComponent(traits.accessibilityContrast == .high ? 0.8 : quietStrength)
     })
     static let quietStrength: CGFloat = 0.6
+
+    /// What cannot be undone: the system's red, deepened in light and lifted in dark until its words
+    /// read at 4.5 to 1, which the system's own is just short of.
+    static let alarm = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.45, blue: 0.43, alpha: 1) : UIColor(red: 0.78, green: 0.05, blue: 0.09, alpha: 1)
+    })
 
     /// A row's surface: the text color, very thin, so what is under the row shows through it.
     static let veil = Color.primary.opacity(0.05)

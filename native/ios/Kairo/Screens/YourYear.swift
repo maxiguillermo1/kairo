@@ -57,7 +57,7 @@ struct YourYear: View {
                             .accessibilityIdentifier("habit-pattern")
                     }
                 } footer: {
-                    Text("Worked out from the days you gave a color. A day with no color is left out, not counted as low.")
+                    Text("Worked out from the days you gave a color. A day with no color is left out, not counted as low.").foregroundStyle(Color.quiet)
                 }
             }
             .font(.subheadline)

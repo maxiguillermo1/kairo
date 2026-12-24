@@ -6,7 +6,6 @@ struct ReminderList: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.dynamicTypeSize) private var textSize
     let day: String
-    @State private var draft = ""
     @State private var doneTaps = 0
     /// The reminder whose time of day is being set.
     @State private var timing: DayReminder?
@@ -56,13 +55,8 @@ struct ReminderList: View {
             }
 
             // Reminders' own "New Reminder" row: the mark and the words in the app's tint.
-            HStack(spacing: 12) {
-                AddMark()
-                TextField("Reminder", text: $draft, prompt: Text("New Reminder").foregroundStyle(.tint))
-                    .submitLabel(.done)
-                    .accessibilityLabel("Add a reminder")
-                    .accessibilityIdentifier("new-reminder")
-                    .onSubmit { add() }
+            AddField(prompt: "New Reminder", name: "Add a reminder", identifier: "new-reminder") { title in
+                await timeline.addReminder(title, on: day)
             }
             // On this one row, not the section: a section's modifiers land on every row in it.
             // One tick for a tap, none when a day's reminders only arrive from storage.
@@ -75,18 +69,6 @@ struct ReminderList: View {
             }
         } header: {
             SectionTitle("Reminders")
-        }
-    }
-
-    private func add() {
-        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            draft = ""
-            return
-        }
-        // The words stay in the field until the core has kept them.
-        Task {
-            if await timeline.addReminder(title, on: day) { draft = "" }
         }
     }
 
@@ -142,9 +124,11 @@ private struct ReminderTimeSheet: View {
                     .foregroundStyle(Color.quiet)
                     .multilineTextAlignment(.center)
                 if reminder.remindMinutes != nil {
-                    Button("Remove Time", role: .destructive) {
+                    Button(role: .destructive) {
                         save(nil)
                         dismiss()
+                    } label: {
+                        Text("Remove Time").foregroundStyle(Color.alarm)
                     }
                     .frame(minHeight: 44)
                 }

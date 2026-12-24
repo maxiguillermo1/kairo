@@ -43,7 +43,7 @@ struct SettingsView: View {
                         }
                     ))
                 } footer: {
-                    Text("Kairo asks each time you come back to it, and the app switcher shows none of your days.")
+                    Text("Kairo asks each time you come back to it, and the app switcher shows none of your days.").foregroundStyle(Color.quiet)
                 }
 
                 Section {
@@ -85,22 +85,24 @@ struct SettingsView: View {
                     }
                     .disabled(reading)
                 } header: {
-                    Text("Your data")
+                    SectionTitle("Your data")
                 } footer: {
-                    Text("Everything stays on this iPhone; Kairo sends nothing anywhere. An export holds your days, habits, reminders and goals, and photos stay here. Bringing one in keeps the newer change of any day both have. Steps are read from Health and never kept.")
+                    Text("Everything stays on this iPhone; Kairo sends nothing anywhere. An export holds your days, habits, reminders and goals, and photos stay here. Bringing one in keeps the newer change of any day both have. Steps are read from Health and never kept.").foregroundStyle(Color.quiet)
                 }
 
                 Section {
-                    Button("Clear All Data", role: .destructive) { confirming = true }
+                    Button(role: .destructive) { confirming = true } label: {
+                        Text("Clear All Data").foregroundStyle(Color.alarm)
+                    }
                 } footer: {
-                    Text("Removes every day, reminder, habit, goal and photo from Kairo on this iPhone. Your photo library is not changed.")
+                    Text("Removes every day, reminder, habit, goal and photo from Kairo on this iPhone. Your photo library is not changed.").foregroundStyle(Color.quiet)
                 }
 
                 Section {
                     Link("Privacy Policy", destination: URL(string: "https://github.com/maxiguillermo1/kairo/blob/main/docs/PRIVACY.md")!)
                     LabeledContent("Version", value: version)
                 } header: {
-                    Text("About")
+                    SectionTitle("About")
                 }
             }
             .font(.subheadline)
@@ -238,7 +240,7 @@ private struct PaletteChooser: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             } footer: {
-                Text("How each day's mood is colored, on the year, in the journal, in widgets and in a shared year.")
+                Text("How each day's mood is colored, on the year, in the journal, in widgets and in a shared year.").foregroundStyle(Color.quiet)
             }
         }
         .font(.subheadline)
