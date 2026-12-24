@@ -51,10 +51,13 @@ struct YourYear: View {
                     }
                     if let pattern = map.pattern {
                         // It went together with better days, which is not the same as causing them.
-                        let icon = Text(Image(systemName: pattern.habit.symbol)).foregroundStyle(.tint)
-                        Text("\(icon) \(pattern.label) days averaged \(pattern.with)%, other days \(pattern.without)%.")
-                            .accessibilityLabel("\(pattern.label) days averaged \(pattern.with) percent, other days \(pattern.without) percent")
-                            .accessibilityIdentifier("habit-pattern")
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                            Image(systemName: pattern.habit.symbol)
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                            Text("\(pattern.label) days averaged \(pattern.with)%, other days \(pattern.without)%.")
+                                .accessibilityIdentifier("habit-pattern")
+                        }
                     }
                 } footer: {
                     Text("Worked out from the days you gave a color. A day with no color is left out, not counted as low.").foregroundStyle(Color.quiet)

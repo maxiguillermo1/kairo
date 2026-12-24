@@ -96,6 +96,7 @@ private struct HabitChooser: View {
                                     .foregroundStyle(.primary)
                                 Text("From the Health app, against a goal you set")
                                     .font(.caption)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .foregroundStyle(Color.quiet)
                             }
                             Spacer(minLength: 0)

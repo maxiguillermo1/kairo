@@ -115,15 +115,18 @@ struct DayEditor<More: View>: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.subheadline)
                         .foregroundStyle(Color.quiet)
-                        .frame(minWidth: Page.target, alignment: .trailing)
-                        // As far as the bar above and the grades below leave room for.
-                        .reach(from: 20, limit: 10)
+                        // A menu answers only where its label is, so the label is the header's height.
+                        .frame(minWidth: Page.target, minHeight: 32, alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("More for this day")
             }
         }
         .animation(Motion.unless(lessMotion, Motion.select), value: mood)
-        .headerRow()
+        // The menu's height with or without it, so picking a mood moves nothing below.
+        .frame(minHeight: 32)
+        .textCase(nil)
+        .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
     }
 
     @Environment(\.dynamicTypeSize) private var textSize

@@ -80,8 +80,9 @@ struct AddMark: View {
     }
 }
 
-/// The last row of a list that grows: the add mark and a field whose Return adds what was typed. It
-/// wraps, so at the largest text its words are never cut off. `add` answers whether the core kept
+/// The last row of a list that grows: the add mark and a field whose Return adds what was typed. At
+/// the accessibility text sizes it wraps, so its words are never cut off; at the others it is one
+/// line, because a wrapping field measured itself two lines tall on a sheet. `add` answers whether the core kept
 /// the words; they stay in the field until it has.
 struct AddField: View {
     let prompt: String
@@ -91,12 +92,13 @@ struct AddField: View {
     @State private var draft = ""
     /// The core is keeping the words, so a second Return cannot add them twice.
     @State private var keeping = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: Space.m) {
             AddMark()
-            TextField(name, text: $draft, prompt: Text(prompt).foregroundStyle(.tint), axis: .vertical)
+            TextField(name, text: $draft, prompt: Text(prompt).foregroundStyle(.tint), axis: textSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(1...4)
                 .submitLabel(.done)
                 .focused($focused)

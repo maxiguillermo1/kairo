@@ -128,9 +128,11 @@ private struct ReminderTimeSheet: View {
                         save(nil)
                         dismiss()
                     } label: {
-                        Text("Remove Time").foregroundStyle(Color.alarm)
+                        Text("Remove Time")
+                            .foregroundStyle(Color.alarm)
+                            .frame(minWidth: Page.target, minHeight: Page.target)
+                            .contentShape(Rectangle())
                     }
-                    .frame(minHeight: 44)
                 }
             }
             .padding()
