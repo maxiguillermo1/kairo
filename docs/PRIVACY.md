@@ -1,6 +1,6 @@
 # Kairo Privacy Policy
 
-**Last updated:** 2026-12-13  
+**Last updated:** 2026-12-24  
 **Applies to:** Kairo mobile app (iOS / Android), version 0.6.x and later unless superseded.
 
 ## Summary
@@ -13,7 +13,7 @@ Kairo **does not**:
 
 - Require an account for core journaling
 - Sell your data or use third-party advertising SDKs in the foundation product
-- Schedule push notifications or read your contacts, location, or microphone (foundation release)
+- Send push notifications or read your contacts, location, or microphone (foundation release)
 - Read your photo library. A photo you add to a day comes through the iPhone's own photo picker, so Kairo receives only that photo. Kairo keeps a copy **on this device only**: it is never synced or uploaded, even when you are signed in
 
 ## Kairo for iPhone (the native app)
@@ -22,6 +22,7 @@ The native iPhone app sends nothing anywhere. It has no account and no sync yet,
 
 - **Days, notes, habits, reminders and photos** stay in the app's own storage on your iPhone. Photos come through the iPhone's photo picker, so Kairo receives only the ones you choose, and keeps copies on this iPhone only.
 - **Steps.** If you turn on the Steps habit, Kairo asks to *read* your step count from the Health app. It reads the count for the day it shows, compares it with your goal, and keeps nothing: no step count is stored, synced or sent. Kairo never writes to Health. You can turn it off in Settings → Health → Data Access & Devices.
+- **Evening Reminder.** Off unless you turn it on. Your iPhone then shows one question in the evening on days you have not logged. The iPhone schedules it itself: no server is involved, and it never shows a mood or a note.
 - **Widgets.** The app writes this month's colors and today's grade to a file the Kairo widgets read, inside a folder only Kairo and its widgets can open.
 - **Sealed while locked.** Kairo's files use iOS Data Protection: they can't be read while your iPhone is locked, except the small widget file, so the Lock Screen widget can draw.
 - **Lock with Face ID.** If you turn it on in Settings, Kairo asks for Face ID, Touch ID or your passcode each time you come back to it, and the app switcher shows none of your days. iOS does the check; Kairo never sees your face or passcode.

@@ -13,6 +13,9 @@ struct RootView: View {
     @State private var tab = RootView.firstTab
     @State private var leftPane = RootView.firstTab == .journal ? LeftPane.journal : LeftPane.year
     @State private var settingsShown = false
+    @State private var welcoming = WelcomeView.due
+    @Environment(EveningReminder.self) private var evening
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
 
     enum Tab: Hashable {
         case today, year, journal
@@ -44,6 +47,12 @@ struct RootView: View {
                 } description: {
                     Text("They are still on this iPhone. Close Kairo fully, by swiping it away in the app switcher, and open it again.")
                 }
+            } else if welcoming {
+                WelcomeView {
+                    WelcomeView.seen()
+                    withAnimation(Motion.unless(lessMotion, Motion.settle)) { welcoming = false }
+                }
+                .transition(.opacity)
             } else if widthClass == .regular {
                 wide
             } else {
@@ -53,6 +62,14 @@ struct RootView: View {
         .showsProblems()
         .onAppear { LaunchLog.firstScreen() }
         .sheet(isPresented: $settingsShown) { SettingsView() }
+        // The evening question opens the day it asked about, which by the next morning is yesterday.
+        .onChange(of: evening.tapped, initial: true) { _, day in
+            guard let day else { return }
+            evening.tapped = nil
+            settingsShown = false
+            tab = .today
+            timeline.pickedDay = day == DayKey.key(for: Date()) ? nil : day
+        }
         #if DEBUG
         // A screenshot of Settings: a Debug build launched with `-KairoOpen settings`.
         .task {

@@ -230,6 +230,14 @@ pub fn step_day(day: String, span: Span, by: i32) -> Result<String, KairoError> 
         })
 }
 
+/// The days whose evening asks for a mood, soonest first: the next fourteen, without today once it
+/// has a mood or its time has come. `now` and `at` are minutes after midnight.
+#[uniffi::export]
+pub fn evening_days(today: String, now: u16, at: u16, logged: bool) -> Result<Vec<String>, KairoError> {
+    let days = kairo_core::evenings(Day::parse(&today)?, now, at, logged)?;
+    Ok(days.into_iter().map(Day::key).collect())
+}
+
 /// One colored cell of the year map.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DayMood {

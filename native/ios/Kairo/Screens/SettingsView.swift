@@ -47,6 +47,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    EveningReminderRows()
+                    #if DEBUG
+                    if UserDefaults.standard.bool(forKey: "KairoProbe") { HeldEvenings() }
+                    #endif
+                } footer: {
+                    Text(EveningReminderRows.promise).foregroundStyle(Color.quiet)
+                }
+
+                Section {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases, id: \.self) { choice in
                             Text(choice.name).tag(choice)
@@ -224,6 +233,23 @@ struct ExportFile: FileDocument {
         FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }
+
+#if DEBUG
+/// What iOS holds for the evenings to come, read again each second for a UI test.
+private struct HeldEvenings: View {
+    @State private var held = ""
+
+    var body: some View {
+        Text(held)
+            .task {
+                while !Task.isCancelled {
+                    held = await EveningReminder.held()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+    }
+}
+#endif
 
 /// Settings → Colors: the five palettes, one checked.
 private struct PaletteChooser: View {

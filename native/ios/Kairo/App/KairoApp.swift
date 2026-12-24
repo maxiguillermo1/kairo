@@ -5,18 +5,21 @@ import UIKit
 struct KairoApp: App {
     @State private var timeline: Timeline
     @State private var lock = PrivacyLock()
+    @State private var evening: EveningReminder
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
+        _evening = State(initialValue: EveningReminder())
     }
 
     var body: some Scene {
         WindowGroup {
             let covered = lock.enabled && (lock.sealed || scenePhase != .active)
             RootView()
+                .modifier(FollowsToday())
                 .accessibilityHidden(covered)
                 // The cover is its own window above every sheet; an overlay here would sit under
                 // any sheet left open, and the app switcher's picture would show that sheet.
@@ -30,6 +33,7 @@ struct KairoApp: App {
                 .onChange(of: palette) { _, _ in timeline.feedWidgets() }
                 .environment(timeline)
                 .environment(lock)
+                .environment(evening)
                 .preferredColorScheme(appearance.scheme)
                 .task {
                     lock.sceneChanged(to: .active)
@@ -69,8 +73,10 @@ struct KairoApp: App {
         do {
             let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             FileSeal.seal(folder)
+            let path = folder.appendingPathComponent(file).path
+            if !demo, !FileManager.default.fileExists(atPath: path) { WelcomeView.storeWasNew() }
             let core = try Kairo.open(
-                path: folder.appendingPathComponent(file).path,
+                path: path,
                 photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : "day-photos").path
             )
             // `-KairoDemoOpenOnly YES` opens the demo file as it is, so a launch measured after the

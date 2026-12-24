@@ -38,6 +38,19 @@ final class AccessibilityTests: XCTestCase {
     func testJournal() { everyLook("Journal", ["-KairoTab", "journal"]) }
     func testADayOverTheYear() { everyLook("Day sheet", ["-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
     func testSettings() { everyLook("Settings", ["-KairoOpen", "settings"]) }
+    func testWelcome() {
+        everyLook("Welcome", ["-KairoWelcome", "YES"], demo: false, opensOn: { $0.buttons["Start"] })
+    }
+
+    func testEveningReminder() {
+        everyLook("Evening reminder", ["-KairoOpen", "settings"], environment: ["KAIRO_NOTIFY_ANSWER": "yes"]) { app in
+            let toggle = app.switches["Evening Reminder"]
+            self.find(toggle, in: app)
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 15), "turned on, the reminder shows no time")
+        }
+    }
+
     func testYourYear() { everyLook("Your year", ["-KairoTab", "year", "-KairoOpen", "yourYear", "-KairoDemoYears", "2"]) { self.pullUp($0) } }
     func testShareYear() { everyLook("Share Year", ["-KairoTab", "year", "-KairoOpen", "share"]) }
 
@@ -80,12 +93,13 @@ final class AccessibilityTests: XCTestCase {
 
     // MARK: The audit
 
-    private func everyLook(_ screen: String, _ arguments: [String], demo: Bool = true, tooSlow: XCUIAccessibilityAuditType = [], then open: (XCUIApplication) -> Void = { _ in }) {
+    private func everyLook(_ screen: String, _ arguments: [String], demo: Bool = true, environment: [String: String] = [:], tooSlow: XCUIAccessibilityAuditType = [], opensOn: (XCUIApplication) -> XCUIElement = { $0.navigationBars.firstMatch }, then open: (XCUIApplication) -> Void = { _ in }) {
         for look in Look.allCases {
             let app = XCUIApplication()
             app.launchArguments = (demo ? ["-KairoDemo", "YES"] : []) + ["-KairoPalette", "current", "-KairoStore", "audit-\(UUID().uuidString).db"] + look.arguments + arguments
+            app.launchEnvironment = environment
             app.launch()
-            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 40), "\(screen) never opened in \(look.rawValue)")
+            XCTAssertTrue(opensOn(app).waitForExistence(timeout: 40), "\(screen) never opened in \(look.rawValue)")
             open(app)
             // What is still moving is audited as it is mid-move.
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))

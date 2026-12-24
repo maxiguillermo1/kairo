@@ -221,6 +221,16 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: `cargo test` in `native/` on any machine; `.github/workflows/native.yml` builds the app on a Mac runner and drives it in an iPhone Simulator; `bash ~/Developer/kairo/scripts/ios/phone.sh` puts it on the iPhone beside the React Native Kairo.
 - **Failure mode**: two apps for a while. The native one has its own app id (`com.maxiguillermo.kairo.native`) and its own data until it takes over the real id, which is when the React Native app's data is read in.
 
+### 26) Native Kairo may ask once in the evening, off until turned on
+
+- **Decision** (2026-12-24, by the lead under Maxi's "You are the lead now … do what you think is best", in answer to this exact question): the native app has one notification, "How was today?", at a time the person picks (8:30 PM to start). It is off until they turn it on, in the welcome or in Settings, which is when iOS asks for permission. The reminders on a day stay in-app and send nothing.
+- **Why**: the year map is only worth having after months of days, and nothing brought a person back to add one (inferred; no retention data exists yet).
+- **What keeps it calm**: a day that has a mood is not asked about. Fourteen evenings are set ahead and set again on each opening, so a person who stops opening Kairo stops being asked. The words never hold a mood or a note, so a locked phone shows nothing private. No badge.
+- **Privacy**: the iPhone schedules and shows it (`UNUserNotificationCenter`, local requests only). There is no push token, no server and no network call.
+- **Shape**: the core says which evenings (`kairo-core/src/evening.rs`), `EveningReminder.swift` hands them to iOS. A tap opens the day that was asked about, which by the next morning is yesterday.
+- **Verify**: the core's tests and property (three planted breaks each failed one), and `EveningTests.swift`: iOS's own queue follows today's mood, a refusal says where to change it, and a real banner arrives and opens Today.
+- **Failure mode**: a mood added anywhere but in the app (a future widget button, or sync in 1.1) would not take tonight's question away until Kairo next opens. Whoever adds one sets the evenings again there.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.

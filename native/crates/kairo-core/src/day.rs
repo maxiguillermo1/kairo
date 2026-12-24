@@ -60,6 +60,12 @@ impl Day {
         Day::from_ymd(before.year(), before.month(), before.day())
     }
 
+    /// The day after, or none after the year 9999.
+    pub fn next(self) -> Option<Day> {
+        let after = self.0.succ_opt()?;
+        Day::from_ymd(after.year(), after.month(), after.day())
+    }
+
     /// 0 for Sunday through 6 for Saturday.
     pub fn weekday(self) -> u32 {
         self.0.weekday().num_days_from_sunday()

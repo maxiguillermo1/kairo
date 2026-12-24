@@ -123,7 +123,7 @@ When the hook reports an error, fix the code. Do not disable the rule.
 - A day's photo stays on the phone (`docs/DECISIONS.md` § 24). Don't add `Documents/day-photos` to sync, export, the outbox or any network call, and don't let a sync merge or a sign-out remove a photo, without a product decision. The picker stays the system one, which needs no permission.
 - A screen that hides the tab bar also calls `useShowTabBarOnScreenBlur(showTabBar)`.
 - A screen that loads on focus also reloads when a sync pull lands, with `useReloadAfterPull` (row 67). Its reload compares a cache generation first, a heavy one checks focus, and an editor reloads only while the person hasn't touched it.
-- The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision.
+- The user-facing name is Reminders. The route stays `Todo`. Reminder times are in-app cues. No OS notifications without a product decision. The one there is: native Kairo's evening question, local and off until turned on (`docs/DECISIONS.md` § 26).
 - No new network calls without a privacy review: its row in `docs/engineering/NETWORK_CALLS.md` says what it sends, when and why, and `npm run check:network-calls` fails until it has one. No raw journal upload without explicit opt-in (`docs/AGENTS.md`). Mood entry notes upload only while the user has turned on Account → Sync journal notes (`syncJournalNotes`, off by default, one choice for the account; turning it off removes notes from the cloud; `src/cloud/sync/notePolicy.js`, `docs/DECISIONS.md` § 20). Goal progress notes and reminder titles still sync. Don't widen what sync uploads without a product decision.
 
 ## Done means

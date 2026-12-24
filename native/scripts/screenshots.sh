@@ -97,6 +97,10 @@ if [ -n "$PHONE" ]; then
   EXTRA="-KairoDemoYears 3" shoot "$PHONE" phone-years light large today
   # A person on their first day: nothing graded yet.
   DEMO=NO EXTRA="-KairoStore first-day.db" shoot "$PHONE" phone-new light large today year
+  # The welcome a new Kairo opens with, each on a store of its own, so each is new.
+  DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome light large today
+  DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-dark dark large today
+  DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-xxl light accessibility-extra-extra-extra-large today
   # The calendar's other two views.
   EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year
@@ -113,6 +117,7 @@ if [ -n "$SMALL" ]; then
   start "$SMALL"
   shoot "$SMALL" small light large today year
   shoot "$SMALL" small-dark dark large year
+  DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$SMALL" small-welcome light large today
   finish "$SMALL"
 else
   echo "No small iPhone Simulator here: the tightest layout was not photographed."

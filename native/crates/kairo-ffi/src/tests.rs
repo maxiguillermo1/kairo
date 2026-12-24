@@ -492,6 +492,15 @@ fn a_week_view_is_the_days_week_with_their_entries() {
 }
 
 #[test]
+fn evening_days_leaves_out_a_day_with_a_mood_and_refuses_what_is_no_day() {
+    let asked = |logged| evening_days("2026-12-24".into(), 600, 1230, logged).unwrap();
+    assert_eq!(asked(false)[0], "2026-12-24");
+    assert_eq!(asked(true)[0], "2026-12-25");
+    assert!(evening_days("tonight".into(), 600, 1230, false).is_err());
+    assert!(evening_days("2026-12-24".into(), 600, 1440, false).is_err());
+}
+
+#[test]
 fn step_day_moves_by_its_span_and_refuses_past_the_calendar() {
     assert_eq!(
         step_day("2026-01-31".into(), Span::Month, 1).unwrap(),
