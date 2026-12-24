@@ -92,7 +92,7 @@ struct KairoApp: App {
                 let today = DayKey.key(for: Date())
                 _ = try core.setHabitChecked(day: today, habit: .workout, checked: true)
                 _ = try core.setHabitChecked(day: today, habit: .drinkWater, checked: true)
-                if try core.dayReminders(day: today).isEmpty {
+                if try core.dayView(day: today).reminders.isEmpty {
                     _ = try core.addReminder(day: today, title: "Call Mom")
                     let both = try core.addReminder(day: today, title: "Water the plants before leaving")
                     if let first = both.first { try core.setReminderDone(id: first.id, done: true) }
