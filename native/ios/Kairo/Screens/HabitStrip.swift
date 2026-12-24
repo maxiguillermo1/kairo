@@ -94,7 +94,7 @@ private struct HabitChooser: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Steps")
                                     .foregroundStyle(.primary)
-                                Text("From the Health app, against a goal you set")
+                                Text("From the Health app")
                                     .font(.caption)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .foregroundStyle(Color.quiet)

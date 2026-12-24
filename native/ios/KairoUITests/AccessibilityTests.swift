@@ -108,9 +108,16 @@ final class AccessibilityTests: XCTestCase {
             do {
                 try app.performAccessibilityAudit(for: kind) { issue in
                     let allowed = Self.exception(issue, in: place)
-                    let line = "\(Self.name(of: issue.auditType)) | \(issue.compactDescription) | \(Self.describe(issue))"
-                    print("AUDIT \(allowed.map { "allowed (\($0))" } ?? "FOUND") | \(screen) | \(line)")
-                    if allowed == nil { found.append(line) }
+                    let kind = Self.name(of: issue.auditType)
+                    if let allowed {
+                        // Not described: each look at an element reads the whole screen again, and the
+                        // year has hundreds (its audit took 19 minutes, run 51536486257).
+                        print("AUDIT allowed (\(allowed)) | \(screen) | \(kind)\(issue.element == nil ? " | \(issue.detailedDescription.prefix(120))" : "")")
+                    } else {
+                        let line = "\(kind) | \(issue.compactDescription) | \(Self.describe(issue))"
+                        print("AUDIT FOUND | \(screen) | \(line)")
+                        found.append(line)
+                    }
                     return true
                 }
                 break
@@ -153,6 +160,9 @@ final class AccessibilityTests: XCTestCase {
             // buttons, and the screen behind a sheet. Nothing here says which, so they print.
             return "names no element"
         }
+        // Twelve months on one screen make a day smaller than a finger. Month and Today's own month
+        // show the same days large, and VoiceOver reaches each one here. First, because there are 358.
+        if issue.auditType == .hitRegion, element.label.contains("mood") { return "a day of the year map" }
         let frame = element.frame
         if place.bars.contains(where: { $0.intersects(frame) }), !frame.isEmpty {
             return "in or under a system bar"
@@ -162,9 +172,6 @@ final class AccessibilityTests: XCTestCase {
         }
         switch issue.auditType {
         case .hitRegion:
-            // Twelve months on one screen make a day smaller than a finger. Month and Today's own
-            // month show the same days large, and VoiceOver reaches each one here.
-            if element.label.contains("mood") { return "a day of the year map" }
             if ["new-reminder", "new-goal", "day-note"].contains(element.identifier) {
                 return "its whole row takes the tap; DayTests.testARowIsOneTouchTargetTall taps the edge"
             }
@@ -258,7 +265,8 @@ final class AccessibilityTests: XCTestCase {
     private func pullUp(_ app: XCUIApplication) {
         for _ in 0..<3 {
             guard let bar = app.navigationBars.allElementsBoundByIndex.last(where: \.isHittable), bar.frame.minY > app.frame.height * 0.2 else { return }
-            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2))
+            // By its grabber, just above the bar's middle.
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 6))
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)))
             RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         }
