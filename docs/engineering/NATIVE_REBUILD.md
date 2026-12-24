@@ -294,3 +294,10 @@ excused only by 4.5 to 1 measured from the element's own pixels.
 
 Not covered by any of this, and open for gate 5: a person using VoiceOver, Voice Control and Switch
 Control on an iPhone.
+
+**What the new look costs at launch** (run 51551412088, launched in turns, seven each, CI's Simulator):
+first frame 994 ms against 1,019, usable Today 2,187 ms against 1,790 at `bfc6a26` (+397 ms, more
+than the ±200 ms of noise). Today now draws glass chips and this month on its first screen. A phone
+runs about four times faster than that Simulator, so about 100 ms there (inferred, not measured);
+`phone.sh` gives the real number, last 549 ms before the new look. Picking moods is 52 % faster than
+`b2c7dc7`, and a tab switch takes 0.12 s in the app.
