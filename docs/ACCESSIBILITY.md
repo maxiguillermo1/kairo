@@ -35,6 +35,13 @@ Kairo **v0.6** accessibility should feel as calm and intentional as the visual p
 - **Contrast.** `src/theme/AppThemeContext.test.jsx` checks every text colour under Increase Contrast against 4.5:1, in light and dark, with the WCAG 2.2 formula (`src/theme/testing/contrast.js`, checked against the spec's reference values), and fails if the default palette's text contrast drops below today's.
 - **Every pressable has a role and a name VoiceOver can read.** ESLint's `kairo/pressable-has-name` (`scripts/eslint/pressableHasName.cjs`) fails a `Pressable` or `Touchable` in `src` with no `accessibilityRole`, or with no `accessibilityLabel` and no text inside, unless it is hidden from VoiceOver, like a sheet's backdrop. Screens are compiled JSX, so JSX accessibility linters can't read them.
 
+### Native Kairo
+
+- **Apple's audit on every screen.** `native/ios/KairoUITests/AccessibilityTests.swift` runs `performAccessibilityAudit` (contrast, touch size, names, traits, Dynamic Type, cut-off text) on thirteen screens in light, dark and at the largest text. A finding fails the build unless `exception(_:)` names why it is not a fault. The days of the year map are smaller than a finger: Month, Today's own month and VoiceOver reach the same days.
+- **At the accessibility text sizes the six grades are six large buttons**, because a segmented control's letters never grow.
+- **Quiet text is one color** (`Color.quiet`), 4.5 to 1 on every page and over every day's wash, stronger with Increase Contrast. `check_palette.py` holds it.
+- **The system's settings.** Increase Contrast drops the wash. Reduce Transparency makes a day's sheet solid. Reduce Motion stops springs. Differentiate Without Color puts a letter in every day. Smart Invert leaves mood colors and photos as they are.
+
 VoiceOver rotor order, live regions on device, and Reduce Motion **across all screens** still require the manual matrix below before App Store submission.
 
 - VoiceOver tab navigation, modal open/close, settings switches, mood picker, Journal edit/delete, Calendar day edit, and Reminders actions.

@@ -93,7 +93,7 @@ struct ReminderList: View {
     private func words(_ reminder: DayReminder) -> some View {
         Text(reminder.title)
             .strikethrough(reminder.done)
-            .foregroundStyle(reminder.done ? Color.secondary : Color.primary)
+            .foregroundStyle(reminder.done ? Color.quiet : Color.primary)
             .multilineTextAlignment(.leading)
     }
 
@@ -103,7 +103,7 @@ struct ReminderList: View {
             Text(ReminderTime.label(minutes: minutes))
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.quiet)
         }
     }
 
@@ -139,7 +139,7 @@ private struct ReminderTimeSheet: View {
                     .labelsHidden()
                 Text("Kairo shows this time beside the reminder. It does not send a notification.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quiet)
                     .multilineTextAlignment(.center)
                 if reminder.remindMinutes != nil {
                     Button("Remove Time", role: .destructive) {

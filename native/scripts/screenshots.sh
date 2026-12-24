@@ -80,8 +80,9 @@ if [ -n "$PHONE" ]; then
   # Glass and transparency where they are hardest: habits done, and a day opened over the year.
   EXTRA="-KairoOpen day" shoot "$PHONE" phone-day light large year
   EXTRA="-KairoOpen day" shoot "$PHONE" phone-day-dark dark large year
-  EXTRA="-KairoHabitsDone YES" shoot "$PHONE" phone-habits light large today
-  EXTRA="-KairoHabitsDone YES" shoot "$PHONE" phone-habits-dark dark large today
+  EXTRA="-KairoFullDay YES" shoot "$PHONE" phone-full light large today
+  EXTRA="-KairoFullDay YES" shoot "$PHONE" phone-full-dark dark large today
+  EXTRA="-KairoFullDay YES" shoot "$PHONE" phone-full-xxl dark accessibility-extra-extra-extra-large today
   shoot "$PHONE" phone-xxl light accessibility-extra-extra-extra-large today year journal
   # What a person who has turned on Differentiate Without Color sees: a letter in each cell.
   EXTRA="-KairoLetters YES" shoot "$PHONE" phone-letters light large year

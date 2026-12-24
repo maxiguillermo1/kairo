@@ -114,7 +114,7 @@ struct DayEditor<More: View>: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.subheadline)
-                        .foregroundStyle(Color(.secondaryLabel))
+                        .foregroundStyle(Color.quiet)
                         .frame(minWidth: Page.target, alignment: .trailing)
                         // As far as the bar above and the grades below leave room for.
                         .reach(from: 20, limit: 10)
@@ -126,8 +126,42 @@ struct DayEditor<More: View>: View {
         .headerRow()
     }
 
-    /// The six grades as the system's segmented control.
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// The six grades: the system's segmented control, or at the accessibility text sizes six large
+    /// buttons, because a segmented control's letters never grow (seen at the largest size).
+    @ViewBuilder
     private var moodPicker: some View {
+        if textSize.isAccessibilitySize {
+            largeMoods
+        } else {
+            moodSegments
+        }
+    }
+
+    private var largeMoods: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s), count: 3), spacing: Space.s) {
+            ForEach(MoodGrade.all, id: \.self) { grade in
+                let chosen = timeline.shownMood(on: day) == grade
+                Button { pick(grade) } label: {
+                    Text(grade.letter)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(chosen ? Color(.systemBackground) : Color(.label))
+                        .frame(maxWidth: .infinity, minHeight: Page.target)
+                        .background(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("\(grade.letter), \(grade.meaning)")
+                .accessibilityAddTraits(chosen ? [.isSelected] : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("large-moods")
+        .listRowSeparator(.hidden)
+    }
+
+    private var moodSegments: some View {
         Picker("Mood", selection: Binding(
             get: { timeline.shownMood(on: day) },
             set: { grade in if let grade { pick(grade) } }
@@ -152,7 +186,7 @@ struct DayEditor<More: View>: View {
         TextField(
             "Note",
             text: $note,
-            prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a note"),
+            prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a note").foregroundStyle(Color.quiet),
             axis: .vertical
         )
         .lineLimit(1...8)
@@ -221,7 +255,7 @@ private struct OnThisDay: View {
                                 Text(String(DayKey.year(of: entry.day)))
                                     .font(.caption2.weight(.medium))
                                     .monospacedDigit()
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.quiet)
                             }
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())

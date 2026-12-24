@@ -96,7 +96,7 @@ private struct HabitChooser: View {
                                     .foregroundStyle(.primary)
                                 Text("From the Health app, against a goal you set")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.quiet)
                             }
                             Spacer(minLength: 0)
                         }
@@ -194,7 +194,7 @@ private struct StepsChip: View {
         }
         .sheet(isPresented: $editing) {
             StepsGoalSheet()
-                .presentationDetents([.height(280)])
+                .presentationDetents([.height(280), .large])
         }
     }
 }
@@ -206,7 +206,8 @@ private struct StepsGoalSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
+            // It scrolls, and the sheet can be pulled up, so large text is never cut off.
+            ScrollView { VStack(spacing: 16) {
                 Stepper(value: Binding(
                     get: { Int(timeline.steps.goal) },
                     set: { timeline.setSteps(shown: true, goal: UInt32(clamping: $0)) }
@@ -214,7 +215,7 @@ private struct StepsGoalSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Daily goal")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.quiet)
                         Text("\(timeline.steps.goal.formatted()) steps")
                             .font(.title3.weight(.semibold))
                             .monospacedDigit()
@@ -224,7 +225,7 @@ private struct StepsGoalSheet: View {
                 // iOS never tells an app whether it may read Health, so the way to check is shown.
                 Text("Steps come from the Health app. If they stay at 0, open Settings, then Health, then Data Access & Devices, then Kairo Native, and turn on Steps.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quiet)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Hide Steps", role: .destructive) {
                     timeline.setSteps(shown: false, goal: timeline.steps.goal)
@@ -235,6 +236,7 @@ private struct StepsGoalSheet: View {
             }
             .padding(.horizontal, Page.margin)
             .padding(.top, 8)
+            }
             .navigationTitle("Steps")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

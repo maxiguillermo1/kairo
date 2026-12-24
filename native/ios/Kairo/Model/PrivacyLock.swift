@@ -145,8 +145,8 @@ struct LockCover: View {
     var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "lock.fill")
-                .font(.system(size: 34, weight: .regular))
-                .foregroundStyle(.secondary)
+                .font(.largeTitle)
+                .foregroundStyle(Color.quiet)
                 .accessibilityHidden(true)
             Button {
                 Task { await lock.unlock() }

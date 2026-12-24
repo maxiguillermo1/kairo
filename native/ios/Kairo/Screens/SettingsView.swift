@@ -276,7 +276,7 @@ private struct PaletteRow: View {
                 Text(palette.name)
                 Text(palette.detail)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quiet)
             }
         }
         .accessibilityElement(children: .combine)

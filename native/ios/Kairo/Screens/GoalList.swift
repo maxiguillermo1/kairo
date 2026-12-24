@@ -26,7 +26,7 @@ struct GoalList: View {
                                 .lineLimit(2)
                             Text(standing(goal))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.quiet)
                                 .monospacedDigit()
                         }
                         Spacer(minLength: 0)

@@ -23,7 +23,9 @@ struct DayPhoto: View {
                     HStack(spacing: 8) {
                         ForEach(Array(paths.enumerated()), id: \.element) { place, path in
                             PhotoTile(path: path)
+                                .accessibilityElement(children: .ignore)
                                 .accessibilityLabel("Photo \(place + 1) of \(paths.count)")
+                                .accessibilityAddTraits(.isImage)
                                 .contextMenu {
                                     Button("Remove Photo", systemImage: "trash", role: .destructive) {
                                         timeline.removePhoto(path, on: day)
@@ -114,6 +116,7 @@ private struct PhotoTile: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
+                        .accessibilityIgnoresInvertColors()
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

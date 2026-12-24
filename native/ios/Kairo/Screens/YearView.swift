@@ -347,7 +347,7 @@ private struct ScrubLabel: View {
                 Text(DayKey.glance(for: key))
                     .font(.subheadline.weight(.semibold))
                 if mood == nil {
-                    Text("No mood").font(.subheadline).foregroundStyle(.secondary)
+                    Text("No mood").font(.subheadline).foregroundStyle(Color.quiet)
                 }
             }
             .padding(.horizontal, 14)
@@ -445,7 +445,7 @@ struct MonthMap: View, Equatable {
             Text(DayKey.monthShort(Int(shape.month)))
                 // This month reads first, in full ink and bold.
                 .font(.caption.weight(isThisMonth ? .bold : .semibold))
-                .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.quiet))
                 .opacity(named ? 1 : 0)
                 .frame(height: named ? nil : 0)
                 .accessibilityAddTraits(.isHeader)
@@ -456,7 +456,7 @@ struct MonthMap: View, Equatable {
                     ForEach(Array(MonthMap.weekdays.enumerated()), id: \.offset) { _, letter in
                         Text(letter)
                             .font(.system(size: weekdaySize, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.quiet)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -515,6 +515,8 @@ struct MonthMap: View, Equatable {
                         }
                     }
                 }
+                // The colors are the meaning, so Smart Invert leaves them.
+                .accessibilityIgnoresInvertColors()
                 .contentShape(Rectangle())
                 .gesture(
                     SpatialTapGesture().onEnded { tap in
@@ -620,7 +622,7 @@ private struct Legend: View {
                     .frame(width: swatch, height: swatch)
                 Text(grade.letter)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quiet)
             }
         }
     }
@@ -667,7 +669,7 @@ struct WeekList: View {
                         if let note = day.entry?.note, !note.isEmpty {
                             Text(note)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.quiet)
                                 .lineLimit(2)
                         }
                     }
@@ -819,7 +821,7 @@ struct AverageLine: View {
                 HStack(spacing: 6) {
                     Text("\(average.percent)%")
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.quiet)
                         .contentTransition(.numericText())
                     Text(average.grade.letter)
                         .font(.caption2.weight(.bold))
@@ -832,14 +834,14 @@ struct AverageLine: View {
                         Text(change == 0 ? "same as \(before)" : "\(change > 0 ? "▲" : "▼") \(abs(change))")
                             .font(.footnote)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.quiet)
                             .fixedSize()
                             .contentTransition(.numericText())
                             .accessibilityHidden(true)
                     }
                 }
             } else {
-                Text("No moods yet").foregroundStyle(.secondary)
+                Text("No moods yet").foregroundStyle(Color.quiet)
             }
         }
         .padding(.horizontal, 16)

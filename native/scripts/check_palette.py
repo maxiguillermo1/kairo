@@ -265,7 +265,7 @@ def wash_problems(palettes, strengths):
 def read_wash(design):
     out = {}
     for key, pattern in (("light", r"static let lightStrength = ([0-9.]+)"), ("dark", r"static let darkStrength = ([0-9.]+)"),
-                         ("title", r"static let strength = ([0-9.]+)")):  # fmt: skip
+                         ("title", r"static let quietStrength: CGFloat = ([0-9.]+)")):  # fmt: skip
         found = re.search(pattern, design)
         if not found:
             raise SystemExit(f"FAILED: the wash's {key} strength is not in Design.swift")

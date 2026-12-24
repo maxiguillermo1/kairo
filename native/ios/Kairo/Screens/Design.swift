@@ -168,6 +168,14 @@ struct AppearanceToggle: View {
 }
 
 extension Color {
+    /// Text that comes second: 4.5 to 1 on every page Kairo draws, which the system's secondary gray
+    /// is not (3.4 to 1 on white), and stronger with Increase Contrast. `check_palette.py` reads
+    /// `quietStrength` and holds it over every day's wash.
+    static let quiet = Color(UIColor { traits in
+        UIColor.label.resolvedColor(with: traits).withAlphaComponent(traits.accessibilityContrast == .high ? 0.8 : quietStrength)
+    })
+    static let quietStrength: CGFloat = 0.6
+
     /// A row's surface: the text color, very thin, so what is under the row shows through it.
     static let veil = Color.primary.opacity(0.05)
 }
@@ -181,6 +189,7 @@ struct DayWash: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @Environment(\.accessibilityReduceTransparency) private var lessGlass
     let mood: MoodGrade?
     var onSheet = false
 
@@ -191,7 +200,7 @@ struct DayWash: View {
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).opacity(onSheet ? 0.7 : 1)
+            Color(.systemBackground).opacity(onSheet && !lessGlass ? 0.7 : 1)
             if let mood, contrast != .increased {
                 let color = mood.washColor(in: palette)
                 LinearGradient(
@@ -305,16 +314,13 @@ struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
 
-    /// Quiet, and still 4.5 to 1 over the strongest wash, which the system's secondary gray is not
-    /// (3.3 to 1). `check_palette.py` reads this.
-    static let strength = 0.6
 
     var body: some View {
         Text(text)
             .font(.footnote.weight(.semibold))
             // Its own gray: a list already grays its headers, and `.secondary` there grays the gray,
             // which left these names close to invisible.
-            .foregroundStyle(Color.primary.opacity(SectionTitle.strength))
+            .foregroundStyle(Color.quiet)
             .headerRow()
     }
 }
@@ -361,6 +367,8 @@ struct MoodBadge: View {
                 .foregroundStyle(mood.inkOnBloom(in: palette))
                 .frame(width: side, height: side)
                 .background(mood.bloom(in: palette), in: Circle())
+                // The color is the meaning, so Smart Invert leaves it.
+                .accessibilityIgnoresInvertColors()
         } else {
             Circle()
                 .fill(Color.primary.opacity(DayPaint.emptyDayOpacity))

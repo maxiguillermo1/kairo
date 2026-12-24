@@ -86,11 +86,20 @@ struct KairoApp: App {
                 }
             }
             #if DEBUG
-            // `-KairoHabitsDone YES`: two of today's habits done, for a screenshot of them so.
-            if demo, UserDefaults.standard.bool(forKey: "KairoHabitsDone") {
+            // `-KairoFullDay YES`: today with something in every section, for screenshots and the
+            // accessibility audit: two habits done, two reminders (one done, one with a time), a goal.
+            if demo, UserDefaults.standard.bool(forKey: "KairoFullDay") {
                 let today = DayKey.key(for: Date())
                 _ = try core.setHabitChecked(day: today, habit: .workout, checked: true)
                 _ = try core.setHabitChecked(day: today, habit: .drinkWater, checked: true)
+                if try core.dayReminders(day: today).isEmpty {
+                    _ = try core.addReminder(day: today, title: "Call Mom")
+                    let both = try core.addReminder(day: today, title: "Water the plants before leaving")
+                    if let first = both.first { try core.setReminderDone(id: first.id, done: true) }
+                    if let last = both.last { try core.setReminderTime(id: last.id, minutes: 9 * 60 + 30) }
+                    let goals = try core.addGoal(day: today, title: "Stretch every morning", days: 0)
+                    if let goal = goals.first { _ = try core.setGoalDone(id: goal.id, day: today, done: true) }
+                }
             }
             #endif
             LaunchLog.phase("opened")

@@ -150,7 +150,9 @@ xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
   -skip-testing:KairoUITests/FluidityTests test > "$LOG" 2>&1 || true
-grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
+grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -90 || true
+# Everything Apple's accessibility audit found, screen by screen (AccessibilityTests).
+grep -E "^AUDIT" "$LOG" | sort | uniq -c | cut -c1-260 | head -200 || true
 if ! grep -q "TEST SUCCEEDED" "$LOG"; then
   # Each failed test, step by step, with what was on the screen when it gave up.
   awk '/^Test Case .* started\.$/ { block = "" }
