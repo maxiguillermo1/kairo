@@ -270,3 +270,27 @@ inside gate 3's 1,000 ms. So the Simulator runs about 3.5 to 4 times slower than
 is a comparison between builds, never an absolute; the profile of its drawing time is set aside.
 `phone.sh` now opens Kairo five times and prints the median the gate asks for. Still open: five
 launches on the oldest iPhone Kairo supports (guess: iPhone 12, unconfirmed).
+
+## Accessibility on every native screen (gate 5, 2026-12-24)
+
+Apple's audit (`performAccessibilityAudit`) runs on thirteen screens in light, dark and at the
+largest text, and passes (run 51551412088). It started at over a hundred findings (run 51502838485).
+
+| Real, and fixed | How it was found |
+|---|---|
+| The six grades stayed tiny at the largest text; six large buttons there now | screenshot |
+| Second-rank text 3.4 to 1 on white; one color at 4.5 or better | `check_palette.py`, audit |
+| Settings' notes and Clear All Data just under 4.5 to 1 | audit |
+| The day's menu and Remove Time answered on 16 to 18 points | audit |
+| Today's words showed through the Habits sheet, the year through Your Year; thin paper now | the audit's pictures |
+| New Reminder and New Goal cut off large text | audit |
+| Days still to come in Week at 2.7 to 1 | audit, measured from pixels |
+| The key's color names were wrong in Natural and Nordic for VoiceOver | reading the code |
+
+Excused, each with its reason in the test: the year map's days are smaller than a finger (Month,
+Today's month and VoiceOver reach the same days); what the system draws in its bars; the picture
+Share Year sends. The audit misreads contrast near see-through surfaces, so a contrast finding is
+excused only by 4.5 to 1 measured from the element's own pixels.
+
+Not covered by any of this, and open for gate 5: a person using VoiceOver, Voice Control and Switch
+Control on an iPhone.
