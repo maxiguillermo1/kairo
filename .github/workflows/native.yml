@@ -50,20 +50,15 @@ jobs:
       - name: Hold and drag across the year, recorded, frames into the log
         if: ${{ !cancelled() }}
         run: bash native/scripts/record-drag.sh
-      # A measurement: it does not fail the job. Compare FLUID lines between revisions.
-      - name: How quick Kairo feels (Release, demo year), against the baseline revision
-        if: ${{ !cancelled() }}
-        run: bash native/scripts/measure-fluid.sh --against "$(cat native/scripts/fluid-baseline)"
       # A measurement: it does not fail the job. Gate 3's cold launch to a usable Today.
       - name: Cold launch to a usable Today (Release, ten years of days)
         if: ${{ !cancelled() }}
         timeout-minutes: 20
         run: bash native/scripts/measure-launch.sh --against "$(cat native/scripts/launch-baseline)"
-      # A measurement: where the main thread spends the launch, from Time Profiler.
-      - name: Where a cold launch spends the main thread (Time Profiler)
+      # A measurement: it does not fail the job. Compare FLUID lines between revisions.
+      - name: How quick Kairo feels (Release, demo year), against the baseline revision
         if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        run: bash native/scripts/profile-launch.sh
+        run: bash native/scripts/measure-fluid.sh --against "$(cat native/scripts/fluid-baseline)"
       - name: Why it failed
         if: failure()
         run: |

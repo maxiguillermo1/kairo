@@ -65,13 +65,18 @@ final class DayTests: XCTestCase {
     }
 
     private func waitUntil(_ what: String, timeout: TimeInterval = 10, _ condition: @escaping () -> Bool) {
+        // Seconds and looks both: a CI Mac can stall for ten seconds inside one look, and a habit was
+        // called undone while the screen it then printed showed it done (run 51467194050; the same
+        // test once took 128 s and passed, run 51270706645).
         let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
+        var looks = 0
+        while Date() < deadline || looks < 20 {
             if condition() { return }
+            looks += 1
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
         printScreen()
-        XCTFail("waited \(Int(timeout)) s for: \(what)")
+        XCTFail("waited \(Int(timeout)) s and \(looks) looks for: \(what)")
     }
 
     func testAMoodAndANoteAreKeptAndShownAgainAfterTheAppCloses() {
