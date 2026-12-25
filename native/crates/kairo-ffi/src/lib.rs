@@ -249,8 +249,6 @@ pub struct DayMood {
     /// How many things the day holds besides its mood: a note, each habit done, each reminder
     /// done, each goal shown up for, each photo.
     pub moments: u32,
-    /// How its shape is drawn for that many: 0 is a circle (`kairo_core::petals`).
-    pub petals: u32,
 }
 
 /// What a calendar needs to draw one month.
@@ -770,7 +768,6 @@ impl Kairo {
                         day_of_month: day.day_of_month(),
                         mood: mood.into(),
                         moments: held,
-                        petals: kairo_core::petals(held),
                     }
                 })
                 .collect(),
@@ -883,8 +880,8 @@ impl Kairo {
         Ok(())
     }
 
-    /// Gives the demo year's days things besides their moods, a fixed few each, so the day shapes
-    /// can be looked at. Only on the demo file.
+    /// Gives the demo year's days things besides their moods, a fixed few each, so what a day
+    /// holds can be looked at. Only on the demo file.
     pub fn fill_demo_moments(&self, year: i32, through_day: String) -> Result<(), KairoError> {
         let through = Day::parse(&through_day)?;
         let mut store = self.store()?;

@@ -73,7 +73,7 @@ struct SettingsView: View {
                     }
                     Toggle("Kairo 2 Look", isOn: $dayShapes)
                 } footer: {
-                    Text("A quiet page where the moods are the only color, and a day grows petals as it fills: a note, habits and reminders done, goals and photos.").foregroundStyle(Color.quiet)
+                    Text("A quiet page where the moods are the only color.").foregroundStyle(Color.quiet)
                 }
 
                 Section {

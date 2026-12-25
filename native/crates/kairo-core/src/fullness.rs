@@ -4,21 +4,6 @@ use rusqlite::params;
 
 use crate::{CoreError, Day, Habit, Store};
 
-/// The most petals a day's shape grows. Past this a fuller day looks the same: more would not be
-/// seen at the size a day is drawn in the year.
-pub const PETALS_MOST: u32 = 8;
-
-/// How a day's shape is drawn from how much it holds besides its mood. A day with only a mood is
-/// a circle, which is 0 petals. The first thing kept makes three petals and each one after adds a
-/// petal, so every moment up to the sixth changes the shape.
-pub fn petals(moments: u32) -> u32 {
-    if moments == 0 {
-        0
-    } else {
-        moments.saturating_add(2).min(PETALS_MOST)
-    }
-}
-
 impl Store {
     /// For each day from `first` to `last` that holds any: how many things it holds besides its
     /// mood. A note is one. So is each habit checked off that still shows, each reminder done and
@@ -76,13 +61,6 @@ mod tests {
 
     fn day(n: u32) -> Day {
         Day::from_ymd(2026, 3, n).unwrap()
-    }
-
-    #[test]
-    fn a_day_with_only_a_mood_is_a_circle_and_each_moment_changes_the_shape() {
-        assert_eq!(petals(0), 0);
-        assert_eq!((1..=8).map(petals).collect::<Vec<_>>(), [3, 4, 5, 6, 7, 8, 8, 8]);
-        assert_eq!(petals(u32::MAX), PETALS_MOST);
     }
 
     #[test]

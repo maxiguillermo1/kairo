@@ -477,7 +477,6 @@ struct MonthMap: View, Equatable {
                     MonthDraws.count += 1
                     #endif
                     let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
-                    let petals = shaped ? Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), Int($0.petals)) }) : [:]
                     for day in 1...Int(shape.days) {
                         let cellRect = frame(of: day, cell: cell)
                         let key = DayKey.key(year: year, month: Int(shape.month), day: day)
@@ -487,7 +486,7 @@ struct MonthMap: View, Equatable {
                         let ring: CGFloat? = key == picked || key == looking ? max(2, cell * 0.06) : (key == today ? max(1.5, cell * 0.045) : nil)
                         let rect = ring.map { cellRect.insetBy(dx: $0 + max(1, cell * 0.07), dy: $0 + max(1, cell * 0.07)) } ?? cellRect
                         // The first Kairo's days: a circle, in the grade's bloom.
-                        let path = DayShape.path(in: rect, petals: petals[day] ?? 0)
+                        let path = Path(ellipseIn: rect)
                         if let mood = moods[day] {
                             context.fill(
                                 path,

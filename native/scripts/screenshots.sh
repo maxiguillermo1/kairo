@@ -101,8 +101,8 @@ if [ -n "$PHONE" ]; then
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome light large today
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-dark dark large today
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-xxl light accessibility-extra-extra-extra-large today
-  # Kairo 2 (Settings → Kairo 2 Look): paper, sheets, lowercase names, and each day drawn with
-  # petals for how much it holds. Every tab, light and dark, and the views that differ most.
+  # Kairo 2 (Settings → Kairo 2 Look): paper, sheets and lowercase names. Every tab, light and
+  # dark, and the views that differ most.
   K2="-dayShapes YES -KairoDemoMoments YES"
   EXTRA="$K2 -KairoFullDay YES" shoot "$PHONE" phone-shapes light large today year journal
   EXTRA="$K2 -KairoFullDay YES" shoot "$PHONE" phone-shapes-dark dark large today year journal
