@@ -132,19 +132,47 @@ if [ "${1:-}" = "--no-sim" ]; then
   exit 0
 fi
 
-step "UI tests in an iPhone Simulator"
-# The newest iPhone that is not an iPhone Duo: a Duo Simulator cannot be driven by a test
-# (Media Vault's DECISIONS, R34).
-DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+# simulator <prefix> [not prefix]: the newest available one whose name starts with the prefix.
+simulator() {
+  xcrun simctl list devices available -j | python3 -c '
 import json, sys
+want, skip = sys.argv[1], sys.argv[2]
 for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
     for device in devices if "iOS" in runtime else []:
         name = device["name"]
-        if name.startswith("iPhone") and not name.startswith("iPhone Duo"):
+        if name.startswith(want) and not (skip and name.startswith(skip)):
             print(device["udid"])
             sys.exit(0)
-')
+' "$1" "${2:-}"
+}
+# The newest iPhone that is not an iPhone Duo: a Duo Simulator cannot be driven by a test
+# (Media Vault's DECISIONS, R34).
+DEVICE=$(simulator "iPhone" "iPhone Duo")
 [ -n "$DEVICE" ] || fail "no iPhone Simulator is installed"
+
+step "The calendar under a finger, in the wide layout"
+# An iPad stands in for the opened Duo: the same two halves, and a test can drive it. The iPhone
+# runs the same tests with all the others below.
+PAD=$(simulator "iPad")
+if [ -n "$PAD" ]; then
+  LOG="$OUT/xcodebuild-uitests-wide.log"
+  xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
+    -destination "id=$PAD" -derivedDataPath build/ios \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+    -only-testing:KairoUITests/CalendarTouchTests test > "$LOG" 2>&1 || true
+  grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -40 || true
+  xcrun simctl shutdown "$PAD" 2>/dev/null || true
+  xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug -destination "id=$DEVICE" -derivedDataPath build/ios \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+    -only-testing:KairoUITests/CalendarTouchTests test 2>&1 | grep -E "error:|Test Case .*(passed|failed)" | cut -c1-400 | sed 's/^/IPHONE /' || true
+  grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests in the wide layout, see native/$LOG"
+  [ "$(grep -cE "Test Case .* passed" "$LOG")" -ge 3 ] || fail "fewer than three tests ran in the wide layout, see native/$LOG"
+  pass "the calendar scrolls and turns in the wide layout"
+else
+  echo "note: no iPad Simulator here, so the wide layout was not driven"
+fi
+
+step "UI tests in an iPhone Simulator"
 LOG="$OUT/xcodebuild-uitests.log"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \

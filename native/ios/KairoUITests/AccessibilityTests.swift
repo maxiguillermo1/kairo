@@ -39,7 +39,7 @@ final class AccessibilityTests: XCTestCase {
     func testADayOverTheYear() { everyLook("Day sheet", ["-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
     func testSettings() { everyLook("Settings", ["-KairoOpen", "settings"]) }
     func testWelcome() {
-        everyLook("Welcome", ["-KairoWelcome", "YES"], demo: false, opensOn: { $0.buttons["Start"] })
+        everyLook("Welcome", ["-KairoWelcome", "YES"], demo: false, opensOn: "Start")
     }
 
     func testEveningReminder() {
@@ -93,13 +93,14 @@ final class AccessibilityTests: XCTestCase {
 
     // MARK: The audit
 
-    private func everyLook(_ screen: String, _ arguments: [String], demo: Bool = true, environment: [String: String] = [:], tooSlow: XCUIAccessibilityAuditType = [], opensOn: (XCUIApplication) -> XCUIElement = { $0.navigationBars.firstMatch }, then open: (XCUIApplication) -> Void = { _ in }) {
+    private func everyLook(_ screen: String, _ arguments: [String], demo: Bool = true, environment: [String: String] = [:], tooSlow: XCUIAccessibilityAuditType = [], opensOn button: String? = nil, then open: (XCUIApplication) -> Void = { _ in }) {
         for look in Look.allCases {
             let app = XCUIApplication()
             app.launchArguments = (demo ? ["-KairoDemo", "YES"] : []) + ["-KairoPalette", "current", "-KairoStore", "audit-\(UUID().uuidString).db"] + look.arguments + arguments
             app.launchEnvironment = environment
             app.launch()
-            XCTAssertTrue(opensOn(app).waitForExistence(timeout: 40), "\(screen) never opened in \(look.rawValue)")
+            let first = button.map { app.buttons[$0] } ?? app.navigationBars.firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 40), "\(screen) never opened in \(look.rawValue)")
             open(app)
             // What is still moving is audited as it is mid-move.
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))
