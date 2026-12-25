@@ -114,7 +114,8 @@ struct RootView: View {
                 .id(timeline.today)
                 .navigationTitle("Today".quiet(two))
                 // A small title over a compact page (Maxi, 2026-12-18).
-                .navigationBarTitleDisplayMode(.inline)
+                // Kairo 2 opens a tab under a large title, which folds into the bar as the page scrolls.
+                .navigationBarTitleDisplayMode(two ? .large : .inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         AppearanceToggle()
@@ -136,7 +137,8 @@ struct RootView: View {
             NavigationStack {
                 JournalView()
                     .navigationTitle("Journal".quiet(two))
-                    .navigationBarTitleDisplayMode(.inline)
+                    // Kairo 2 opens a tab under a large title, which folds into the bar as the page scrolls.
+                    .navigationBarTitleDisplayMode(two ? .large : .inline)
             }
             .onAppear { TabTiming.shown() }
             .tabItem { TabLabel("Journal", symbol: "book") }

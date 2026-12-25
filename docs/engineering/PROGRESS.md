@@ -29,7 +29,7 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 |---|---|---|
 | 1 No data loss | Partly | Core tests; sync is not in 1.0; an iPhone backup restore is not tried on a phone |
 | 2 Stability | No data | Needs two weeks of TestFlight |
-| 3 Speed | Passes on Maxi's phone | Median 193 ms over five launches at `df3113c` (172 to 390), limit 1,000. Not measured on an iPhone 13 |
+| 3 Speed | Passes on Maxi's phone | Median 185 ms over five launches at `ee6385b` (176 to 333), limit 1,000. Not measured on an iPhone 13 |
 | 4 Privacy | Passes for 1.0 | No network calls; manifest checked in each build |
 | 5 Accessibility | Partly | Apple's audit passes on 19 screens in the Simulator, four of them in Kairo 2 Look; nobody has used VoiceOver on a phone |
 | 6 Release | Partly | One command written; never uploaded |
@@ -37,6 +37,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
+
+- **2026-12-25** Maxi's iPhone at `ee6385b`, five launches (`phone.sh`): usable Today median 185 ms (176 to 333), first frame 75 ms. Gate 3's 1,000 ms passes on this phone with the safety copy in; it was 193 ms at `df3113c`. He saw no redesign: Kairo 2 Look is off by default, and switched on it is a quiet change. Next: a large title on Today and Journal in this look, and a quick compile-only CI job so a Swift error shows in minutes.
 
 - **2026-12-25** Run 51801254885 at `ec5e82c` passed in full (55 UI tests, iPad touch tests, no warnings, no unexcused audit finding). Showing Today's three launch reads together did not clearly help: usable Today was +170 ms (+11.7 %) over `bfc6a26` against +273 ms (+13.4 %) the run before, on a faster Mac, which is inside run-to-run noise, and the day's own content appeared later. Reverted. What the phases show instead: the first read's answer waits about 440 ms behind the first screen's own drawing in both builds, and the month's read then takes about 270 ms that the core does not account for (0.5 ms there). That needs `profile-launch.sh` on a Mac. Kairo 2 Look read on Your Year, Share Year, a first day and the two-pane layout in light and dark: clean; the Share, Habits and Steps sheet titles were still capitalized, fixed.
 

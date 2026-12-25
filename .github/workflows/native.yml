@@ -31,6 +31,18 @@ jobs:
       - name: Every check (native/scripts/verify.sh)
         run: bash scripts/verify.sh
 
+  # Says within minutes whether the app compiles, with no warning, while the long job below runs.
+  ios-compile:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build the app for the Simulator, no warnings allowed
+        run: bash native/scripts/build.sh --no-sim
+
   ios:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26
