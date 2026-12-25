@@ -122,7 +122,7 @@ struct SettingsView: View {
             .listSectionSpacing(.compact)
             .environment(\.defaultMinListRowHeight, Page.target)
             .contentMargins(.top, Space.xs, for: .scrollContent)
-            .navigationTitle("Settings")
+            .navigationTitle("Settings".quiet(kairoTwo))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -258,6 +258,7 @@ private struct HeldEvenings: View {
 /// Settings → Colors: the five palettes, one checked.
 private struct PaletteChooser: View {
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
+    @Environment(\.kairoTwo) private var two
 
     var body: some View {
         List {
@@ -275,7 +276,7 @@ private struct PaletteChooser: View {
         }
         .font(.subheadline)
         .contentMargins(.top, Space.xs, for: .scrollContent)
-        .navigationTitle("Colors")
+        .navigationTitle("Colors".quiet(two))
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: palette)
     }

@@ -30,12 +30,14 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 2 Stability | No data | Needs two weeks of TestFlight |
 | 3 Speed | Passes on Maxi's phone | Median 193 ms over five launches at `df3113c` (172 to 390), limit 1,000. Not measured on an iPhone 13 |
 | 4 Privacy | Passes for 1.0 | No network calls; manifest checked in each build |
-| 5 Accessibility | Partly | Apple's audit passes on 15 screens in the Simulator; nobody has used VoiceOver on a phone |
+| 5 Accessibility | Partly | Apple's audit passes on 19 screens in the Simulator, four of them in Kairo 2 Look; nobody has used VoiceOver on a phone |
 | 6 Release | Partly | One command written; never uploaded |
 | 7 Platform | Passes | iOS 26 SDK, no compiler warnings |
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
+
+- **2026-12-25** Run 51731866382 at `4aa7092` passed in full on CI's Mac: 55 UI tests on an iPhone plus the three calendar touch tests on an iPad, no compiler warnings, Apple's audit on 19 screens (four in Kairo 2 Look). The rescue test now ruins the store as real damage does; with the write-ahead log still there SQLite reads the days from the log and nothing is lost, which the core now holds too. Launch in the Simulator, in turns of 7 against `bfc6a26`: first frame 1,001 to 1,041 ms, usable Today 1,958 to 2,179 ms (+221 ms, +11.3 %). Kairo 2 Look read screen by screen from the screenshots: lowercase was missing on the day's date, Settings, Colors and Choose, fixed after this run.
 
 - **2026-12-24, late** Kairo 2 Look is paper, sheets and lowercase names. The lobed day shapes were removed: Kairo keeps a look of its own (decision 28). The count of what a day holds stays in the core.
 

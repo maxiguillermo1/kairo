@@ -7,6 +7,7 @@ struct DayEditor<More: View>: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.moodPalette) private var palette
+    @Environment(\.kairoTwo) private var two
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     /// How long a note may be, in Unicode scalars, as the core counts.
     static var noteLimit: Int { noteLengthLimit }
@@ -94,7 +95,7 @@ struct DayEditor<More: View>: View {
         let mood = timeline.shownMood(on: day)
         return HStack(spacing: Space.s) {
             // The one place the date is written, so it says the year when it is not this one.
-            Text(DayKey.title(for: day, seenFrom: timeline.today))
+            Text(DayKey.title(for: day, seenFrom: timeline.today).quiet(two))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color(.label))
                 .accessibilityAddTraits(.isHeader)

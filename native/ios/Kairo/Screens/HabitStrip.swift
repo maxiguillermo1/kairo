@@ -23,6 +23,7 @@ let chipReach: CGFloat = 3
 /// The day's habits: a tap checks one off or clears it. Context for the day's color, not a score.
 struct HabitStrip: View {
     @Environment(Timeline.self) private var timeline
+    @Environment(\.kairoTwo) private var two
     let day: String
     @State private var choosing = false
     @State private var taps = 0
@@ -65,7 +66,7 @@ struct HabitStrip: View {
             HStack {
                 SectionTitle("Habits")
                 Spacer()
-                Button("Choose") { choosing = true }
+                Button("Choose".quiet(two)) { choosing = true }
                     .font(.footnote)
                     .reach(from: 18, limit: 10)
                     .accessibilityLabel("Choose which habits show")
