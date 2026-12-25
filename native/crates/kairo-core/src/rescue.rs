@@ -233,6 +233,38 @@ mod tests {
         }
     }
 
+    /// The app as it is killed: the store is never closed, so its newest changes are still in the
+    /// write-ahead log. The main file is then ruined. Whatever SQLite makes of that, the days must
+    /// be there afterwards, and never an empty store opened as if nothing had happened.
+    #[test]
+    fn a_file_ruined_under_a_live_log_still_gives_the_days() {
+        for ruin in ["short", "long"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            let mut store = Store::open(&path).unwrap();
+            store.set_mood(day(1), Mood::B, 1).unwrap();
+            store.keep_copy().unwrap();
+            store.set_mood(day(2), Mood::A, 2).unwrap();
+            // Killed: no close, so no checkpoint.
+            std::mem::forget(store);
+            let size = fs::metadata(&path).unwrap().len() as usize;
+            fs::write(
+                &path,
+                if ruin == "short" {
+                    b"ruined".to_vec()
+                } else {
+                    vec![0x5a; size.max(8192)]
+                },
+            )
+            .unwrap();
+            let (store, opened) = Store::open_or_rescue(&path).unwrap();
+            assert!(
+                store.entry(day(1)).unwrap().is_some(),
+                "{ruin}: the days are gone, and it opened {opened:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_missing_file_comes_back_from_its_copy() {
         let dir = tempfile::tempdir().unwrap();

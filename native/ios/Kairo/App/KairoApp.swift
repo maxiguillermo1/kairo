@@ -80,8 +80,13 @@ struct KairoApp: App {
             let path = folder.appendingPathComponent(file).path
             if !demo, !FileManager.default.fileExists(atPath: path) { WelcomeView.storeWasNew() }
             #if DEBUG
-            // `-KairoDamage YES`: the store's file is ruined before it opens, for the rescue's test.
-            if UserDefaults.standard.bool(forKey: "KairoDamage") { try Data("ruined".utf8).write(to: URL(fileURLWithPath: path)) }
+            // `-KairoDamage YES`: the store's file is ruined before it opens, for the rescue's test, and
+            // its write-ahead log is gone with it. With the log still there SQLite reads the days
+            // from the log and nothing is lost (run 51723064838, and the core's test of that).
+            if UserDefaults.standard.bool(forKey: "KairoDamage") {
+                try Data("ruined".utf8).write(to: URL(fileURLWithPath: path))
+                for end in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + end) }
+            }
             #endif
             let core = try Kairo.open(
                 path: path,
