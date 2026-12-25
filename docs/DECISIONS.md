@@ -248,7 +248,9 @@ If you change one of these, update this doc and the relevant module comments.
 - **Accessibility**: VoiceOver reads what the shape shows ("holds 3 more things"). The shape never replaces the color or, with Differentiate Without Color, the letter.
 - **Cost** (measured in the cloud session, ten years of days): the year map's read went from 0.2 ms to 0.5 ms.
 - **Verify**: three core tests and one through the Swift API with a goal and a photo; six planted breaks each failed one. `DayTests.testADayHoldsMoreAsItFillsWhenDayShapesIsOn` drives it in the app. The drawing itself is judged from CI's screenshots (`phone-shapes`).
-- **Not done yet**: the shape does not animate as it changes, and the journal, the week, the widgets and the shared picture still draw circles.
+- **The look that goes with it** (Maxi, 2026-12-24: "it's perfect how I want the design so combine it with the core"): the same switch, named Kairo 2 Look, also lays every page on gray paper with near-white sheets for rows, sets titles, tabs and section names in lowercase, drops the day's color wash and the glass in the page, and leaves the moods as the only color. Layout, controls and every feature are unchanged. It follows the taste study Maxi made ("Taste · Day shapes"), not another app's screens, name or marks.
+- **Checked how**: Apple's audit runs on Today, Year, Journal and a day sheet in this look, in light, dark and at the largest text, and CI photographs every tab in it (`phone-shapes…`). Until those have been read, the look is unproven on a screen.
+- **Not done yet**: the shape does not animate as it changes; the journal, the week, the widgets and the shared picture still draw circles; Settings keeps the system's grouped look; the large light title of the study is not in the app.
 
 ### Good vs bad extensions
 

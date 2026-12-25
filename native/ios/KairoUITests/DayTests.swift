@@ -149,10 +149,11 @@ final class DayTests: XCTestCase {
         waitUntil("the picked mood to show as chosen") { good.isSelected }
         let cell = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "mood B, Good, today")).firstMatch
         func yearSays(_ value: String, _ why: String) {
-            app.tabBars.buttons["Year"].tap()
+            // Kairo 2 names its tabs in lowercase.
+            app.tabBars.buttons["year"].tap()
             expect(cell, within: 15, "the year map did not color today")
             waitUntil(why) { (cell.value as? String ?? "") == value }
-            app.tabBars.buttons["Today"].tap()
+            app.tabBars.buttons["today"].tap()
         }
         yearSays("", "a day with only a mood to hold nothing more")
         let workout = app.buttons["Workout"]

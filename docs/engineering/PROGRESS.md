@@ -37,6 +37,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 
 ## Log
 
+- **2026-12-24** Kairo 2 Look joins Day Shapes under one Settings switch: paper, sheets, lowercase names, no wash or glass in the page. Pushed blind (no Swift compiler here); CI's screenshots and audit decide.
+
 - **2026-12-24** Day Shapes behind a Settings switch (decision 28): the core counts what a day holds and says its petals, the year and month draw them.
 
 - **2026-12-24** Kairo 2 design study made: Today, Year in color, Year in ink, Journal. No app code changed for it yet.

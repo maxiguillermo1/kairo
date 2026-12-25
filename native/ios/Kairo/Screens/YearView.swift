@@ -6,6 +6,7 @@ import SwiftUI
 struct YearView: View {
     @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
+    @Environment(\.dayShapes) private var shaped
     /// The open Duo has no tabs, so there the title's menu also leads to the journal.
     var pane: Binding<RootView.LeftPane>? = nil
 
@@ -22,7 +23,8 @@ struct YearView: View {
             guard scrubbed == nil, by < 0 || !timeline.calendarAtToday else { return }
             step(by)
         }))
-        .navigationTitle(title)
+        .modifier(OnPaper())
+        .navigationTitle(title.quiet(shaped))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(PlaceMenu(pane: pane) {
             if timeline.span == .year, let map = timeline.yearMaps[timeline.shownYear] {
@@ -447,7 +449,7 @@ struct MonthMap: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: size == .month ? 12 : (named ? 7 : 4)) {
-            Text(DayKey.monthShort(Int(shape.month)))
+            Text(DayKey.monthShort(Int(shape.month)).quiet(shaped))
                 // This month reads first, in full ink and bold.
                 .font(.caption.weight(isThisMonth ? .bold : .semibold))
                 .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.quiet))
@@ -686,6 +688,7 @@ struct WeekList: View {
             }
             .buttonStyle(PressStyle())
             .listRowInsets(EdgeInsets(top: 5, leading: Page.margin, bottom: 5, trailing: Page.margin))
+            .modifier(PaperRow())
             .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + 38 }
             // No line above the first day: the list starts under the bar, not under a rule.
             .listSectionSeparator(.hidden, edges: .top)
@@ -865,11 +868,12 @@ extension YearMap: Identifiable {
 
 /// Rows on one rounded surface, as an inset grouped section is set, for a page that is not a list.
 struct RowGroup<Content: View>: View {
+    @Environment(\.dayShapes) private var two
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: 0) { content() }
             .font(.subheadline)
-            .background(Color.veil, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(two ? Color.sheet : Color.veil, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

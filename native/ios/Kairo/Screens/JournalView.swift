@@ -20,6 +20,7 @@ struct JournalView: View {
                                         }
                                     }
                                     .listRowInsets(EdgeInsets(top: 5, leading: Page.margin, bottom: 5, trailing: Page.margin))
+                                    .modifier(PaperRow())
                                     // The line starts under the words, as the week's does.
                                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 38 }
                             }
@@ -35,6 +36,7 @@ struct JournalView: View {
                 .contentMargins(.top, 0, for: .scrollContent)
             }
         }
+        .modifier(OnPaper())
     }
 
     /// The journal cut into months, newest first, as the entries already are. A day key starts

@@ -101,10 +101,16 @@ if [ -n "$PHONE" ]; then
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome light large today
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-dark dark large today
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-xxl light accessibility-extra-extra-extra-large today
-  # Day Shapes: each day drawn with petals for how much it holds, light and dark.
-  EXTRA="-dayShapes YES -KairoDemoMoments YES" shoot "$PHONE" phone-shapes light large today year
-  EXTRA="-dayShapes YES -KairoDemoMoments YES" shoot "$PHONE" phone-shapes-dark dark large year
-  EXTRA="-dayShapes YES -KairoDemoMoments YES -KairoSpan month" shoot "$PHONE" phone-shapes-month light large year
+  # Kairo 2 (Settings → Kairo 2 Look): paper, sheets, lowercase names, and each day drawn with
+  # petals for how much it holds. Every tab, light and dark, and the views that differ most.
+  K2="-dayShapes YES -KairoDemoMoments YES"
+  EXTRA="$K2 -KairoFullDay YES" shoot "$PHONE" phone-shapes light large today year journal
+  EXTRA="$K2 -KairoFullDay YES" shoot "$PHONE" phone-shapes-dark dark large today year journal
+  EXTRA="$K2 -KairoSpan month" shoot "$PHONE" phone-shapes-month light large year
+  EXTRA="$K2 -KairoSpan week" shoot "$PHONE" phone-shapes-week light large year
+  EXTRA="$K2 -KairoOpen day" shoot "$PHONE" phone-shapes-day light large year
+  EXTRA="$K2 -KairoOpen settings" shoot "$PHONE" phone-shapes-settings light large today
+  EXTRA="$K2 -KairoFullDay YES" shoot "$PHONE" phone-shapes-xxl light accessibility-extra-extra-extra-large today year
   # The calendar's other two views.
   EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year

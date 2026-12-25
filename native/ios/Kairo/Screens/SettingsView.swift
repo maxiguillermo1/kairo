@@ -71,9 +71,9 @@ struct SettingsView: View {
                                 .accessibilityLabel(palette.name)
                         }
                     }
-                    Toggle("Day Shapes", isOn: $dayShapes)
+                    Toggle("Kairo 2 Look", isOn: $dayShapes)
                 } footer: {
-                    Text("With Day Shapes on, a day grows petals as it fills: a note, habits and reminders done, goals and photos.").foregroundStyle(Color.quiet)
+                    Text("A quiet page where the moods are the only color, and a day grows petals as it fills: a note, habits and reminders done, goals and photos.").foregroundStyle(Color.quiet)
                 }
 
                 Section {

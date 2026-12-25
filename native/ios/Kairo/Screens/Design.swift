@@ -237,6 +237,47 @@ extension Color {
 
     /// A row's surface: the text color, very thin, so what is under the row shows through it.
     static let veil = Color.primary.opacity(0.05)
+
+    /// Kairo 2 (decision 28): gray paper under every page and near-white sheets on it, so the moods
+    /// are the only color on a screen. In dark, the same step up from page to sheet.
+    static let paper = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 0.055, green: 0.055, blue: 0.06, alpha: 1) : UIColor(red: 0.957, green: 0.957, blue: 0.957, alpha: 1)
+    })
+    static let sheet = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 0.11, green: 0.11, blue: 0.118, alpha: 1) : UIColor(red: 0.988, green: 0.988, blue: 0.988, alpha: 1)
+    })
+}
+
+extension String {
+    /// Kairo 2 sets its titles and names in lowercase. VoiceOver reads them the same.
+    func quiet(_ two: Bool) -> String { two ? lowercased() : self }
+}
+
+/// A row's surface: a veil over the day's color, or in Kairo 2 a sheet on the paper.
+struct RowPaper: View {
+    @Environment(\.dayShapes) private var two
+
+    var body: some View { two ? Color.sheet : Color.veil }
+}
+
+/// In Kairo 2, a screen that scrolls lies on the paper. Otherwise it is left as the system sets it.
+struct OnPaper: ViewModifier {
+    @Environment(\.dayShapes) private var two
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(two ? .hidden : .automatic)
+            .background { if two { Color.paper.ignoresSafeArea() } }
+    }
+}
+
+/// A plain list's row, which in Kairo 2 is the paper itself.
+struct PaperRow: ViewModifier {
+    @Environment(\.dayShapes) private var two
+
+    func body(content: Content) -> some View {
+        content.listRowBackground(two ? Color.paper : nil)
+    }
 }
 
 /// The page under a day: its color falling from the top and gone before the middle, so it says how
@@ -248,6 +289,7 @@ struct DayWash: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @Environment(\.dayShapes) private var two
     let mood: MoodGrade?
     var onSheet = false
 
@@ -258,8 +300,9 @@ struct DayWash: View {
 
     var body: some View {
         ZStack {
-            if onSheet { SheetPaper() } else { Color(.systemBackground) }
-            if let mood, contrast != .increased {
+            if onSheet { SheetPaper() } else if two { Color.paper } else { Color(.systemBackground) }
+            // In Kairo 2 the day's color is in its shape, and the page stays paper.
+            if let mood, contrast != .increased, !two {
                 let color = mood.washColor(in: palette)
                 LinearGradient(
                     stops: [
@@ -285,9 +328,10 @@ struct DayWash: View {
 /// Solid with Reduce Transparency.
 struct SheetPaper: View {
     @Environment(\.accessibilityReduceTransparency) private var lessGlass
+    @Environment(\.dayShapes) private var two
 
     var body: some View {
-        Color(.systemBackground).opacity(lessGlass ? 1 : 0.8).ignoresSafeArea()
+        (two ? Color.paper : Color(.systemBackground)).opacity(lessGlass ? 1 : 0.8).ignoresSafeArea()
     }
 }
 
@@ -356,7 +400,7 @@ extension View {
     /// Rows on a veil over the page. The insets are given because the system's own add
     /// to the row's height: rows asked to be 40 points were drawn 52 (measured, run 51270706645).
     func quietRows() -> some View {
-        listRowBackground(Color.veil)
+        listRowBackground(RowPaper())
             .listRowInsets(EdgeInsets(top: 6, leading: Space.l, bottom: 6, trailing: Space.l))
     }
 
@@ -393,12 +437,12 @@ extension View {
 
 /// A section's name in a list: small and gray, so the rows under it lead.
 struct SectionTitle: View {
+    @Environment(\.dayShapes) private var two
     let text: String
     init(_ text: String) { self.text = text }
 
-
     var body: some View {
-        Text(text)
+        Text(text.quiet(two))
             .font(.footnote.weight(.semibold))
             // Its own gray: a list already grays its headers, and `.secondary` there grays the gray,
             // which left these names close to invisible.
@@ -412,6 +456,7 @@ struct SectionTitle: View {
 /// On a sheet, which is glass already, the same shapes are plain fills.
 struct ChipLook: ViewModifier {
     @Environment(\.onGlass) private var onGlass
+    @Environment(\.dayShapes) private var two
     let filled: Bool
 
     func body(content: Content) -> some View {
@@ -420,7 +465,8 @@ struct ChipLook: ViewModifier {
             .padding(.horizontal, 10)
             .frame(minHeight: Page.chip)
         Group {
-            if onGlass {
+            // Kairo 2 has no glass in the page: a chip is ink when done and a quiet fill until then.
+            if onGlass || two {
                 chip.background(filled ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
             } else {
                 chip.glass(in: Capsule(), tint: filled ? .accentColor : nil)

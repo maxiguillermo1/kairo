@@ -10,6 +10,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dayShapes) private var two
     @State private var tab = RootView.firstTab
     @State private var leftPane = RootView.firstTab == .journal ? LeftPane.journal : LeftPane.year
     @State private var settingsShown = false
@@ -111,7 +112,7 @@ struct RootView: View {
                 }
                 // A new day is a new editor: the old one saves its note as it goes.
                 .id(timeline.today)
-                .navigationTitle("Today")
+                .navigationTitle("Today".quiet(two))
                 // A small title over a compact page (Maxi, 2026-12-18).
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -134,7 +135,7 @@ struct RootView: View {
 
             NavigationStack {
                 JournalView()
-                    .navigationTitle("Journal")
+                    .navigationTitle("Journal".quiet(two))
                     .navigationBarTitleDisplayMode(.inline)
             }
             .onAppear { TabTiming.shown() }
@@ -164,7 +165,7 @@ struct RootView: View {
                 Group {
                     if leftPane == .journal {
                         JournalView()
-                            .navigationTitle("Journal")
+                            .navigationTitle("Journal".quiet(two))
                             .navigationBarTitleDisplayMode(.inline)
                             .modifier(PlaceMenu(pane: $leftPane) { EmptyView() })
                     } else {
@@ -183,7 +184,7 @@ struct RootView: View {
                     // Another day is another editor: the one being left saves its note as it goes,
                     // and nothing typed for one day lands on the next.
                     .id(shownDay)
-                    .navigationTitle(shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay))
+                    .navigationTitle((shownDay == timeline.today ? "Today" : DayKey.short(for: shownDay)).quiet(two))
                     .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -216,6 +217,7 @@ struct RootView: View {
 /// A tab's name and its symbol in outline. The system would fill the symbol, and three solid
 /// shapes in a row are the heaviest thing on the screen.
 private struct TabLabel: View {
+    @Environment(\.dayShapes) private var two
     let name: String
     let symbol: String
 
@@ -225,7 +227,7 @@ private struct TabLabel: View {
     }
 
     var body: some View {
-        Label(name, systemImage: symbol)
+        Label(name.quiet(two), systemImage: symbol)
             .environment(\.symbolVariants, .none)
     }
 }
