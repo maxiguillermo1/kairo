@@ -37,6 +37,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 
 ## Log
 
+- **2026-12-25** Run 51754097250 at `2f41152` passed in full after GitHub dropped its first try for want of a Mac: 55 UI tests, the iPad calendar tests, no warnings, no unexcused audit finding. The lowercase fixes show on screen in Kairo 2 Look (the day's date, Settings, Choose; Colors compiled and was not photographed). Launch in the Simulator against `bfc6a26`, 7 each in turns: first frame 1,054 to 1,012 ms, usable Today 2,030 to 2,303 ms (+273 ms, +13.4 %).
+
 - **2026-12-25** Run 51731866382 at `4aa7092` passed in full on CI's Mac: 55 UI tests on an iPhone plus the three calendar touch tests on an iPad, no compiler warnings, Apple's audit on 19 screens (four in Kairo 2 Look). The rescue test now ruins the store as real damage does; with the write-ahead log still there SQLite reads the days from the log and nothing is lost, which the core now holds too. Launch in the Simulator, in turns of 7 against `bfc6a26`: first frame 1,001 to 1,041 ms, usable Today 1,958 to 2,179 ms (+221 ms, +11.3 %). Kairo 2 Look read screen by screen from the screenshots: lowercase was missing on the day's date, Settings, Colors and Choose, fixed after this run.
 
 - **2026-12-24, late** Kairo 2 Look is paper, sheets and lowercase names. The lobed day shapes were removed: Kairo keeps a look of its own (decision 28). The count of what a day holds stays in the core.
