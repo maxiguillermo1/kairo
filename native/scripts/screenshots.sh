@@ -111,6 +111,10 @@ if [ -n "$PHONE" ]; then
   EXTRA="$K2 -KairoOpen day" shoot "$PHONE" phone-two-day light large year
   EXTRA="$K2 -KairoOpen settings" shoot "$PHONE" phone-two-settings light large today
   EXTRA="$K2 -KairoFullDay YES" shoot "$PHONE" phone-two-xxl light accessibility-extra-extra-extra-large today year
+  # The sheets and the first day in this look, which the tabs above do not show.
+  EXTRA="$K2 -KairoDemoYears 3 -KairoOpen yourYear" shoot "$PHONE" phone-two-yours light large year
+  EXTRA="$K2 -KairoOpen share" shoot "$PHONE" phone-two-share light large year
+  DEMO=NO EXTRA="-kairoTwo YES -KairoStore first-day-two.db" shoot "$PHONE" phone-two-new light large today
   # The calendar's other two views.
   EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year
@@ -163,6 +167,9 @@ if [ -n "$PAD" ]; then
   shoot "$PAD" pad light large today year journal
   shoot "$PAD" pad-dark dark large today
   EXTRA="-KairoSpan week" shoot "$PAD" pad-week dark large today
+  # Kairo 2 Look in the two halves the opened Duo gets.
+  EXTRA="-kairoTwo YES -KairoDemoMoments YES -KairoFullDay YES" shoot "$PAD" pad-two light large today
+  EXTRA="-kairoTwo YES -KairoDemoMoments YES" shoot "$PAD" pad-two-dark dark large today
   finish "$PAD"
 else
   echo "No iPad Simulator here: the wide layout was not photographed."

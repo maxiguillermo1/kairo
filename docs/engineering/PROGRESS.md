@@ -9,7 +9,7 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 3. Say where the privacy policy will live. Settings links to GitHub today.
 4. Try VoiceOver on the phone: pick a mood, add a note, open a day from the year.
 5. Decide whether the repository stays public.
-6. Kairo 2 look: choose year in color or in ink, and say whether the "lull" film is your own work (study: https://claude.ai/artifact/5eUmRcSF2gJP1dqHifW3aq).
+6. Kairo 2: pick a direction of Kairo's own, beyond the quiet page (study: https://claude.ai/artifact/5eUmRcSF2gJP1dqHifW3aq).
 
 ## Next, in order
 
@@ -36,6 +36,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
+
+- **2026-12-25** Final check of Kairo 2 Look. Core checks pass; every Kairo 2 screen from run 51754097250 read and clean; the classic look is unchanged with the switch off. One finding: Today's day, Steps and month were shown one at a time at launch, each read waiting behind the drawing of the last (day at 1,630 ms, Steps at 2,136, month at 2,300, where the core answers each in under 1 ms). They are now read first and shown together; the next run measures it. Screenshots added for this look's sheets, first day and the wide layout.
 
 - **2026-12-25** Run 51754097250 at `2f41152` passed in full after GitHub dropped its first try for want of a Mac: 55 UI tests, the iPad calendar tests, no warnings, no unexcused audit finding. The lowercase fixes show on screen in Kairo 2 Look (the day's date, Settings, Choose; Colors compiled and was not photographed). Launch in the Simulator against `bfc6a26`, 7 each in turns: first frame 1,054 to 1,012 ms, usable Today 2,030 to 2,303 ms (+273 ms, +13.4 %).
 
