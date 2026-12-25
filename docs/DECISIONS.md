@@ -245,7 +245,7 @@ If you change one of these, update this doc and the relevant module comments.
 - **Decision** (2026-12-24): Settings → Kairo 2 Look lays every page on gray paper with near-white sheets for rows, sets titles, tabs and section names in lowercase, and drops the day's color wash and the glass in the page. Layout, controls and every feature are unchanged. Off by default until it has been seen on a phone.
 - **Its own look**: Kairo 2 takes no other app's shapes, type, screens, name or marks. An experiment that drew each day as a lobed shape was removed the same evening for that reason. Kairo's mark is the year in its bloom colors.
 - **Kept from the experiment**: the core counts what a day holds besides its mood (`Store::moments`: a note, each habit done that still shows, each reminder done, each goal shown up for, each photo), and in this look VoiceOver reads it on each day of the year.
-- **Verify**: two core tests and one through the Swift API with a goal and a photo; `DayTests.testADayHoldsMoreAsItFillsWhenDayShapesIsOn`; Apple's audit on Today, Year, Journal and a day sheet in this look; CI's `phone-shapes` screenshots.
+- **Verify**: two core tests and one through the Swift API with a goal and a photo; `DayTests.testADayHoldsMoreAsItFillsInKairoTwo`; Apple's audit on Today, Year, Journal and a day sheet in this look; CI's `phone-two` screenshots.
 - **Open**: what else Kairo's second version should change.
 
 ### Good vs bad extensions

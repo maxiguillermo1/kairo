@@ -10,7 +10,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.horizontalSizeClass) private var widthClass
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
     @State private var tab = RootView.firstTab
     @State private var leftPane = RootView.firstTab == .journal ? LeftPane.journal : LeftPane.year
     @State private var settingsShown = false
@@ -217,7 +217,7 @@ struct RootView: View {
 /// A tab's name and its symbol in outline. The system would fill the symbol, and three solid
 /// shapes in a row are the heaviest thing on the screen.
 private struct TabLabel: View {
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
     let name: String
     let symbol: String
 

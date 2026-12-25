@@ -14,7 +14,7 @@ struct SettingsView: View {
     @State private var making = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
-    @AppStorage(DayShape.key) private var dayShapes = false
+    @AppStorage(KairoTwo.key) private var kairoTwo = false
 
     private struct Outcome: Identifiable {
         let id = UUID()
@@ -71,7 +71,7 @@ struct SettingsView: View {
                                 .accessibilityLabel(palette.name)
                         }
                     }
-                    Toggle("Kairo 2 Look", isOn: $dayShapes)
+                    Toggle("Kairo 2 Look", isOn: $kairoTwo)
                 } footer: {
                     Text("A quiet page where the moods are the only color.").foregroundStyle(Color.quiet)
                 }

@@ -6,7 +6,7 @@ import SwiftUI
 struct YearView: View {
     @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
-    @Environment(\.dayShapes) private var shaped
+    @Environment(\.kairoTwo) private var shaped
     /// The open Duo has no tabs, so there the title's menu also leads to the journal.
     var pane: Binding<RootView.LeftPane>? = nil
 
@@ -384,7 +384,7 @@ enum MonthDraws {
 /// One month, drawn in a single pass. A tap finds its day from where it landed.
 struct MonthMap: View, Equatable {
     @Environment(\.moodPalette) private var palette
-    @Environment(\.dayShapes) private var shaped
+    @Environment(\.kairoTwo) private var shaped
     let year: Int
     let shape: MonthShape
     let days: [DayMood]
@@ -547,7 +547,7 @@ struct MonthMap: View, Equatable {
                                 Rectangle()
                                     .frame(width: rect.width, height: rect.height)
                                     .accessibilityLabel(spoken(day: day, key: key))
-                                    .accessibilityValue(shaped ? DayShape.spoken(moments: days.first { Int($0.dayOfMonth) == day }?.moments ?? 0) : "")
+                                    .accessibilityValue(shaped ? KairoTwo.spoken(moments: days.first { Int($0.dayOfMonth) == day }?.moments ?? 0) : "")
                                     .accessibilityAddTraits(key == picked ? [.isButton, .isSelected] : .isButton)
                                     .accessibilityAction { pick(key) }
                                     .position(x: rect.midX, y: rect.midY)
@@ -867,7 +867,7 @@ extension YearMap: Identifiable {
 
 /// Rows on one rounded surface, as an inset grouped section is set, for a page that is not a list.
 struct RowGroup<Content: View>: View {
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
     @ViewBuilder var content: () -> Content
 
     var body: some View {

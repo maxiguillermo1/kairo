@@ -137,11 +137,11 @@ final class DayTests: XCTestCase {
         waitUntil("the mood to come back from the copy") { good.isSelected }
     }
 
-    /// Day Shapes (Settings): today's day in the year says how much it holds, and each thing kept
-    /// or taken back changes it at once. VoiceOver is told what the shape shows.
-    func testADayHoldsMoreAsItFillsWhenDayShapesIsOn() {
+    /// Kairo 2 Look (Settings): today's day in the year says how much it holds, and each thing kept
+    /// or taken back changes it at once. VoiceOver is told.
+    func testADayHoldsMoreAsItFillsInKairoTwo() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoStore", "shapes-\(UUID().uuidString).db", "-dayShapes", "YES"]
+        app.launchArguments = ["-KairoStore", "two-\(UUID().uuidString).db", "-kairoTwo", "YES"]
         app.launch()
         let good = mood(app, "B")
         expect(good, within: 30, "Today never showed its mood buttons")

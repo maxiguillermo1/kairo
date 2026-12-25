@@ -52,10 +52,10 @@ final class AccessibilityTests: XCTestCase {
     }
 
     // Kairo 2 (Settings → Kairo 2 Look): the same audit on its paper, sheets and day shapes.
-    func testKairoTwoToday() { everyLook("Kairo 2 today", ["-dayShapes", "YES", "-KairoFullDay", "YES", "-KairoDemoMoments", "YES"]) }
-    func testKairoTwoYear() { everyLook("Kairo 2 year", ["-dayShapes", "YES", "-KairoDemoMoments", "YES", "-KairoTab", "year"], tooSlow: [.elementDetection]) }
-    func testKairoTwoJournal() { everyLook("Kairo 2 journal", ["-dayShapes", "YES", "-KairoTab", "journal"]) }
-    func testKairoTwoADay() { everyLook("Kairo 2 day sheet", ["-dayShapes", "YES", "-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
+    func testKairoTwoToday() { everyLook("Kairo 2 today", ["-kairoTwo", "YES", "-KairoFullDay", "YES", "-KairoDemoMoments", "YES"]) }
+    func testKairoTwoYear() { everyLook("Kairo 2 year", ["-kairoTwo", "YES", "-KairoDemoMoments", "YES", "-KairoTab", "year"], tooSlow: [.elementDetection]) }
+    func testKairoTwoJournal() { everyLook("Kairo 2 journal", ["-kairoTwo", "YES", "-KairoTab", "journal"]) }
+    func testKairoTwoADay() { everyLook("Kairo 2 day sheet", ["-kairoTwo", "YES", "-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
 
     func testYourYear() { everyLook("Your year", ["-KairoTab", "year", "-KairoOpen", "yourYear", "-KairoDemoYears", "2"]) { self.pullUp($0) } }
     func testShareYear() { everyLook("Share Year", ["-KairoTab", "year", "-KairoOpen", "share"]) }

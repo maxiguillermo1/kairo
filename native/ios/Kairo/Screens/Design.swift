@@ -255,14 +255,14 @@ extension String {
 
 /// A row's surface: a veil over the day's color, or in Kairo 2 a sheet on the paper.
 struct RowPaper: View {
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
 
     var body: some View { two ? Color.sheet : Color.veil }
 }
 
 /// In Kairo 2, a screen that scrolls lies on the paper. Otherwise it is left as the system sets it.
 struct OnPaper: ViewModifier {
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
 
     func body(content: Content) -> some View {
         content
@@ -273,7 +273,7 @@ struct OnPaper: ViewModifier {
 
 /// A plain list's row, which in Kairo 2 is the paper itself.
 struct PaperRow: ViewModifier {
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
 
     func body(content: Content) -> some View {
         content.listRowBackground(two ? Color.paper : nil)
@@ -289,7 +289,7 @@ struct DayWash: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var lessMotion
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
     let mood: MoodGrade?
     var onSheet = false
 
@@ -328,7 +328,7 @@ struct DayWash: View {
 /// Solid with Reduce Transparency.
 struct SheetPaper: View {
     @Environment(\.accessibilityReduceTransparency) private var lessGlass
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
 
     var body: some View {
         (two ? Color.paper : Color(.systemBackground)).opacity(lessGlass ? 1 : 0.8).ignoresSafeArea()
@@ -437,7 +437,7 @@ extension View {
 
 /// A section's name in a list: small and gray, so the rows under it lead.
 struct SectionTitle: View {
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -456,7 +456,7 @@ struct SectionTitle: View {
 /// On a sheet, which is glass already, the same shapes are plain fills.
 struct ChipLook: ViewModifier {
     @Environment(\.onGlass) private var onGlass
-    @Environment(\.dayShapes) private var two
+    @Environment(\.kairoTwo) private var two
     let filled: Bool
 
     func body(content: Content) -> some View {

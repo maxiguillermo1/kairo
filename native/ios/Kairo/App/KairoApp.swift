@@ -9,7 +9,7 @@ struct KairoApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
-    @AppStorage(DayShape.key) private var dayShapes = false
+    @AppStorage(KairoTwo.key) private var kairoTwo = false
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
@@ -31,7 +31,7 @@ struct KairoApp: App {
                 .onChange(of: lock.enabled) { _, _ in timeline.feedWidgets() }
                 // Every screen draws moods in the palette chosen in Settings, and so do the widgets.
                 .environment(\.moodPalette, palette)
-                .environment(\.dayShapes, dayShapes)
+                .environment(\.kairoTwo, kairoTwo)
                 .onChange(of: palette) { _, _ in timeline.feedWidgets() }
                 .environment(timeline)
                 .environment(lock)
