@@ -449,7 +449,8 @@ struct MonthMap: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: size == .month ? 12 : (named ? 7 : 4)) {
-            Text(DayKey.monthShort(Int(shape.month)).quiet(shaped))
+            // Kairo 2 writes a month as the design does: "dec."
+            Text(DayKey.monthShort(Int(shape.month)).quiet(shaped) + (shaped ? "." : ""))
                 // This month reads first, in full ink and bold.
                 .font(.caption.weight(isThisMonth ? .bold : .semibold))
                 .foregroundStyle(isThisMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.quiet))

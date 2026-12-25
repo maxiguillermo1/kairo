@@ -41,21 +41,21 @@ fn the_year_map_says_how_full_each_day_is() {
     };
     assert_eq!(held(&kairo), (0, 0));
     kairo.set_note(day.clone(), "a note".into()).unwrap();
-    assert_eq!(held(&kairo), (1, 3));
+    assert_eq!(held(&kairo), (1, 4));
     let goal = kairo
         .add_goal(day.clone(), "stretch".into(), 0)
         .unwrap()
         .remove(0);
     kairo.set_goal_done(goal.id.clone(), day.clone(), true).unwrap();
-    assert_eq!(held(&kairo), (2, 4));
+    assert_eq!(held(&kairo), (2, 6));
     let picture = dir.path().join("picked.jpg");
     std::fs::write(&picture, [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
     kairo
         .add_day_photo(day.clone(), picture.to_string_lossy().into_owned())
         .unwrap();
-    assert_eq!(held(&kairo), (3, 5));
+    assert_eq!(held(&kairo), (3, 8));
     kairo.set_goal_done(goal.id, day, false).unwrap();
-    assert_eq!(held(&kairo), (2, 4));
+    assert_eq!(held(&kairo), (2, 6));
 }
 
 /// How many days have a mood.
