@@ -9,7 +9,6 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 3. Say where the privacy policy will live. Settings links to GitHub today.
 4. Try VoiceOver on the phone: pick a mood, add a note, open a day from the year.
 5. Decide whether the repository stays public.
-7. Send the Figma file for Kairo 2, or its frames exported at 1×.
 6. Kairo 2 look: choose year in color or in ink, and say whether the "lull" film is your own work (study: https://claude.ai/artifact/5eUmRcSF2gJP1dqHifW3aq).
 
 ## Next, in order
@@ -37,8 +36,6 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
-
-- **2026-12-24** Kairo 2 is Maxi's own Figma design, to be matched one to one (`KAIRO2_SPEC.md`). The day shape now follows it exactly: measured from his film, 2n lobes for n things, a pure wave, depths 0.36 and 0.245. Asked Maxi for the Figma file.
 
 - **2026-12-24** Kairo 2 Look joins Day Shapes under one Settings switch: paper, sheets, lowercase names, no wash or glass in the page. Pushed blind (no Swift compiler here); CI's screenshots and audit decide.
 
