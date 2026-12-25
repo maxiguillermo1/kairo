@@ -43,6 +43,8 @@ struct KairoApp: App {
                     lock.sceneChanged(to: phase)
                     if phase == .active {
                         Task { await timeline.refresh() }
+                    } else if phase == .background {
+                        Task { await timeline.keepCopy() }
                     }
                 }
                 // Midnight, or the clock or time zone being set, while Kairo is open: "Today" moves on.
@@ -75,6 +77,10 @@ struct KairoApp: App {
             FileSeal.seal(folder)
             let path = folder.appendingPathComponent(file).path
             if !demo, !FileManager.default.fileExists(atPath: path) { WelcomeView.storeWasNew() }
+            #if DEBUG
+            // `-KairoDamage YES`: the store's file is ruined before it opens, for the rescue's test.
+            if UserDefaults.standard.bool(forKey: "KairoDamage") { try Data("ruined".utf8).write(to: URL(fileURLWithPath: path)) }
+            #endif
             let core = try Kairo.open(
                 path: path,
                 photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : "day-photos").path
@@ -109,7 +115,7 @@ struct KairoApp: App {
             }
             #endif
             LaunchLog.phase("opened")
-            return Timeline(core: core)
+            return Timeline(core: core, problem: core.rescuedFrom().map(Timeline.rescued))
         } catch {
             return Timeline(core: nil, problem: Timeline.message(of: error))
         }

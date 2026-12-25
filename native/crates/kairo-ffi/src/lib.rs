@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kairo_core::{
     CoreError, Day, Entry, GoalDetails, GoalKind, GoalLength, GoalProgress, GoalStatus, Habit, HabitDay,
-    Mood, PhotoStore, ReactNativeExport, Reminder, Span as CoreSpan, StepsGoal, Store,
+    Mood, Opened, PhotoStore, ReactNativeExport, Reminder, Span as CoreSpan, StepsGoal, Store,
 };
 
 uniffi::setup_scaffolding!();
@@ -433,6 +433,7 @@ pub struct Kairo {
     photos: Mutex<PhotoStore>,
     /// This phone's own id, kept in the file since its first open.
     device: String,
+    rescued_from: Option<i64>,
 }
 
 fn paths(files: Vec<PathBuf>) -> Vec<String> {
@@ -443,8 +444,11 @@ fn paths(files: Vec<PathBuf>) -> Vec<String> {
 }
 
 fn wall_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+    ms_of(SystemTime::now())
+}
+
+fn ms_of(time: SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH)
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
@@ -530,7 +534,7 @@ impl Kairo {
     /// The file's own folder must exist.
     #[uniffi::constructor]
     pub fn open(path: String, photos_folder: String) -> Result<Arc<Self>, KairoError> {
-        let mut store = Store::open(&PathBuf::from(path))?;
+        let (mut store, opened) = Store::open_or_rescue(&PathBuf::from(path))?;
         // Random bits from the standard library's hasher seed. Only the first open's are kept.
         let candidate = format!(
             "{:012x}",
@@ -541,7 +545,23 @@ impl Kairo {
             store: Mutex::new(store),
             photos: Mutex::new(PhotoStore::open(&PathBuf::from(photos_folder))?),
             device,
+            rescued_from: match opened {
+                Opened::AsKept => None,
+                Opened::FromCopy(made) => Some(ms_of(made)),
+            },
         }))
+    }
+
+    /// When the store was found damaged as it opened and its copy took its place: the time that
+    /// copy was made, in milliseconds since 1970. Days changed after it are not in it.
+    pub fn rescued_from(&self) -> Option<i64> {
+        self.rescued_from
+    }
+
+    /// Makes the store's safety copy again when something changed since the last one. True when it
+    /// made one. For when the person leaves the app, and after a launch.
+    pub fn keep_copy(&self) -> Result<bool, KairoError> {
+        Ok(self.store()?.keep_copy()?)
     }
 
     /// Copies the file at `source_path` in as one more photo for the day, and returns the day's

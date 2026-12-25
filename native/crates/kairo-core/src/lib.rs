@@ -18,6 +18,7 @@ mod insight;
 mod mood;
 mod pattern;
 mod photos;
+mod rescue;
 mod steps;
 mod store;
 
@@ -41,6 +42,7 @@ pub use insight::{
 pub use mood::Mood;
 pub use pattern::{PATTERN_MIN_DAYS, PATTERN_MIN_GAP, Pattern, strongest_pattern};
 pub use photos::PhotoStore;
+pub use rescue::Opened;
 pub use steps::StepsGoal;
 pub use store::{
     Entry, MINUTES_IN_A_DAY, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note,

@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -123,6 +123,10 @@ pub(crate) fn normalize_reminder_title(title: &str) -> Option<String> {
 /// The file that holds every day. One connection, used from one thread at a time.
 pub struct Store {
     pub(crate) conn: Connection,
+    /// None in memory.
+    pub(crate) path: Option<PathBuf>,
+    /// SQLite's count of rows this connection had changed when the copy beside the store was made.
+    pub(crate) copied_at: u64,
 }
 
 impl Store {
@@ -132,7 +136,9 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         // A deleted row is overwritten with zeros, so a removed note is not left in free pages.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        Store::prepare(conn)
+        let mut store = Store::prepare(conn)?;
+        store.path = Some(path.to_owned());
+        Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Store, CoreError> {
@@ -254,7 +260,11 @@ impl Store {
             tx.execute_batch(crate::goal::SCHEMA_7)?;
             tx.commit()?;
         }
-        Ok(Store { conn })
+        Ok(Store {
+            conn,
+            path: None,
+            copied_at: 0,
+        })
     }
 
     /// The day's reminders in the order they were made. Deleted ones are not shown.
@@ -675,7 +685,7 @@ impl Store {
     fn forget_old_pages(&self) -> Result<(), CoreError> {
         self.conn
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        Ok(())
+        self.forget_copies()
     }
 
     /// This phone's own id, which goes into the ids of things made here. The first call keeps
@@ -1015,6 +1025,9 @@ mod tests {
                 store.set_mood(d, Mood::B, 1_000 + n).unwrap();
                 store.set_note(d, words, 2_000 + n).unwrap();
             }
+            // The safety copy, and a damaged file once set aside, hold the note too.
+            store.keep_copy().unwrap();
+            std::fs::copy(&path, dir.path().join("kairo.db-damaged")).unwrap();
             if clear == "all" {
                 store.clear_all().unwrap();
             } else {

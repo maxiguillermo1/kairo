@@ -231,6 +231,15 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: the core's tests and property (three planted breaks each failed one), and `EveningTests.swift`: iOS's own queue follows today's mood, a refusal says where to change it, and a real banner arrives and opens Today.
 - **Failure mode**: a mood added anywhere but in the app (a future widget button, or sync in 1.1) would not take tonight's question away until Kairo next opens. Whoever adds one sets the evenings again there.
 
+### 27) Native Kairo keeps one safety copy of its store, and opens from it when the store is damaged
+
+- **Decision** (2026-12-24, by the lead under Maxi's go-ahead to harden data integrity and recovery): the core keeps a whole copy of the store beside it (`kairo.db-copy`), made when the person leaves the app and something has changed. Each launch reads every page of the store. If it is damaged, the copy takes its place, the damaged file is set aside, and Kairo says so, with the time of the copy.
+- **Why**: 1.0 has no account, so the phone holds the only copy of someone's days. A damaged file left them at "Kairo can't open your days" with no way on.
+- **Cost** (measured in the cloud session, ten years of days, 380 KB): 3 ms more to open, 5 ms to copy. Not measured on a phone.
+- **What it does not do**: it is on the same phone, so it does not help with a lost phone. Photos are files of their own and are not in it. A newer Kairo's file and a locked phone are not damage and never fall back to the copy.
+- **Privacy**: deleting a day and Clear All Data also remove the copy and any damaged file set aside, so nothing deleted outlives them there. A note that was edited, not deleted, can stay in the copy until the next time the person leaves the app.
+- **Verify**: `kairo-core/src/rescue.rs`, with five planted breaks that each failed a test. One of them showed that SQLite copies a damaged store without an error, which is why the check comes first. `DayTests.testDaysComeBackWhenTheStoreIsDamaged` ruins the real file between two launches.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.

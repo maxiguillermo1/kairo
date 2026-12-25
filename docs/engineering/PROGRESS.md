@@ -9,8 +9,11 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 3. Say where the privacy policy will live. Settings links to GitHub today.
 4. Try VoiceOver on the phone: pick a mood, add a note, open a day from the year.
 5. Decide whether the repository stays public.
+6. Kairo 2 look: choose year in color or in ink, and say whether the "lull" film is your own work (study: https://claude.ai/artifact/5eUmRcSF2gJP1dqHifW3aq).
 
 ## Next, in order
+
+0. Kairo 2 (Maxi, 2026-12-24): a redesign toward one ink on a pale page, lowercase type, days as dots, the mood color the only color. Layout and core stay. Build it behind `-KairoLook two`, apart from the shipping look, once Maxi picks from the study. Not a copy of any other app's screens, name or marks.
 
 1. A finger on every screen: the calendar was frozen and no test touched it. Drive scroll, swipe and fold on each.
 2. The first 60 seconds: from the welcome to a first mood with nothing in the way.
@@ -33,6 +36,10 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
+
+- **2026-12-24** Kairo 2 design study made: Today, Year in color, Year in ink, Journal. No app code changed for it yet.
+- **2026-12-24** A safety copy of the store and a rescue when the store is damaged (decision 27). Core: eight tests, five planted breaks caught. The UI test that ruins the real file has not run on a Mac yet.
+- **2026-12-24** The calendar fix passed CI's build step at `11a96bf`, which runs the touch tests on an iPhone and an iPad.
 
 - **2026-12-24** The calendar was frozen under a finger: SwiftUI's press-and-drag took every touch. Found by Maxi on his Duo, reproduced on an iPhone and an iPad by `CalendarTouchTests` at `bfcc1b9`, and read with UIKit's recognizers since. Swiping sideways now turns the year, month or week.
 - **2026-12-24** A welcome for a new Kairo and one evening question, off until turned on (decision 26). 46 UI tests passed at `df3113c`, one of them tapping a real banner.

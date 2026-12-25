@@ -117,6 +117,26 @@ final class DayTests: XCTestCase {
         waitUntil("the note to come back after a relaunch") { (noteAgain.value as? String) == "Walked by the river" }
     }
 
+    /// The file with every day in it is ruined between two launches: the days come back from the copy
+    /// Kairo made on the way out, and the person is told.
+    func testDaysComeBackWhenTheStoreIsDamaged() {
+        let app = launch(store: "damage-\(UUID().uuidString).db")
+        let good = mood(app, "B")
+        expect(good, within: 30, "Today never showed its mood buttons")
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        app.terminate()
+        app.launchArguments += ["-KairoDamage", "YES"]
+        app.launch()
+        let told = app.alerts.firstMatch
+        expect(told, within: 40, "nothing said the file had been damaged")
+        XCTAssertTrue(told.staticTexts.allElementsBoundByIndex.contains { $0.label.contains("its own copy from") }, told.debugDescription)
+        told.buttons.firstMatch.tap()
+        waitUntil("the mood to come back from the copy") { good.isSelected }
+    }
+
     func testAHabitIsCheckedOffAndStillDoneAfterTheAppCloses() {
         let store = "uitest-\(UUID().uuidString).db"
         var app = launch(store: store)

@@ -1,0 +1,341 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use rusqlite::ErrorCode;
+
+use crate::{CoreError, Store};
+
+/// Opening a store whose file was damaged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opened {
+    /// The file was sound, or new.
+    AsKept,
+    /// The file was damaged or missing. The copy made at this time took its place, and the damaged
+    /// file was set aside beside it.
+    FromCopy(SystemTime),
+}
+
+/// `name.db` keeps its copy at `name.db-copy`.
+pub(crate) fn beside(path: &Path, end: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(end);
+    PathBuf::from(name)
+}
+
+fn is_damage(err: &CoreError) -> bool {
+    matches!(
+        err,
+        CoreError::Storage(rusqlite::Error::SqliteFailure(inner, _))
+            if matches!(inner.code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+    )
+}
+
+fn files(err: std::io::Error) -> CoreError {
+    CoreError::Files(err.to_string())
+}
+
+fn remove(path: &Path) -> Result<(), CoreError> {
+    match fs::remove_file(path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(files(err)),
+        _ => Ok(()),
+    }
+}
+
+impl Store {
+    /// Opens the file, and when it is damaged puts the last copy in its place. With no sound copy
+    /// the error is the damage itself and no file has been touched. Any other error, a newer
+    /// Kairo's file or a locked phone, is not damage and is returned as it is.
+    pub fn open_or_rescue(path: &Path) -> Result<(Store, Opened), CoreError> {
+        let copy = beside(path, "-copy");
+        let damage = if !path.exists() && copy.exists() {
+            None
+        } else {
+            match Store::open(path).and_then(|store| store.sound().map(|()| store)) {
+                Ok(store) => return Ok((store, Opened::AsKept)),
+                Err(err) if is_damage(&err) => Some(err),
+                Err(err) => return Err(err),
+            }
+        };
+        let made = match Store::usable_copy(&copy) {
+            Ok(made) => made,
+            Err(err) => return Err(damage.unwrap_or(err)),
+        };
+        // In this order a kill at any point leaves the damaged file or the whole copy at `path`,
+        // never nothing: the next open then rescues again or finds a sound file.
+        let coming = beside(path, "-coming");
+        fs::copy(&copy, &coming).map_err(files)?;
+        fs::File::open(&coming)
+            .and_then(|file| file.sync_all())
+            .map_err(files)?;
+        if path.exists() {
+            fs::copy(path, beside(path, "-damaged")).map_err(files)?;
+        }
+        // The damaged file's log must not be replayed into the copy.
+        remove(&beside(path, "-wal"))?;
+        remove(&beside(path, "-shm"))?;
+        fs::rename(&coming, path).map_err(files)?;
+        Ok((Store::open(path)?, Opened::FromCopy(made)))
+    }
+
+    /// When the copy was made, if it can be opened and is sound.
+    fn usable_copy(copy: &Path) -> Result<SystemTime, CoreError> {
+        let made = fs::metadata(copy)
+            .and_then(|about| about.modified())
+            .map_err(files)?;
+        // Read only: looking at the copy must not change it.
+        let conn = rusqlite::Connection::open_with_flags(copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Store::check(&conn)?;
+        Ok(made)
+    }
+
+    /// Reads every page and says whether SQLite finds them whole.
+    pub fn sound(&self) -> Result<(), CoreError> {
+        Store::check(&self.conn)
+    }
+
+    fn check(conn: &rusqlite::Connection) -> Result<(), CoreError> {
+        let said: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+        if said == "ok" {
+            return Ok(());
+        }
+        Err(CoreError::Storage(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+            Some(said),
+        )))
+    }
+
+    /// Makes a whole copy of the store beside it, for `open_or_rescue`, unless the one there already
+    /// holds everything. True when it made one. A damaged store is never copied over a sound copy,
+    /// and the new copy is complete before it takes the old one's name.
+    pub fn keep_copy(&mut self) -> Result<bool, CoreError> {
+        let Some(path) = &self.path else { return Ok(false) };
+        let copy = beside(path, "-copy");
+        let changes = self.conn.total_changes();
+        if changes == self.copied_at && copy.exists() {
+            return Ok(false);
+        }
+        self.sound()?;
+        let coming = beside(path, "-copy-coming");
+        remove(&coming)?;
+        self.conn.execute("VACUUM INTO ?1", [coming.to_string_lossy()])?;
+        fs::File::open(&coming)
+            .and_then(|file| file.sync_all())
+            .map_err(files)?;
+        fs::rename(&coming, copy).map_err(files)?;
+        self.copied_at = changes;
+        Ok(true)
+    }
+
+    /// Removes every other file that could still hold what the person just deleted.
+    pub(crate) fn forget_copies(&self) -> Result<(), CoreError> {
+        let Some(path) = &self.path else { return Ok(()) };
+        for end in ["-copy", "-copy-coming", "-coming", "-damaged"] {
+            remove(&beside(path, end))?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Day, Mood};
+
+    fn day(n: u32) -> Day {
+        Day::from_ymd(2026, 1 + n / 28, 1 + n % 28).unwrap()
+    }
+
+    /// A year of days with a copy made after 200 of them, and the file closed.
+    fn kept(path: &Path) {
+        let mut store = Store::open(path).unwrap();
+        for n in 0..300 {
+            store.set_mood(day(n), Mood::B, i64::from(n)).unwrap();
+            store
+                .set_note(day(n), &format!("note {n} {}", "x".repeat(200)), i64::from(n))
+                .unwrap();
+            if n == 199 {
+                store.keep_copy().unwrap();
+            }
+        }
+    }
+
+    fn damage(path: &Path, from: usize) {
+        let mut bytes = fs::read(path).unwrap();
+        for byte in bytes.iter_mut().skip(from).take(9_000) {
+            *byte = 0x5a;
+        }
+        fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn a_copy_is_made_again_only_when_something_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        let mut store = Store::open(&path).unwrap();
+        assert!(store.keep_copy().unwrap(), "there was none");
+        assert!(!store.keep_copy().unwrap());
+        store.set_mood(day(0), Mood::A, 1).unwrap();
+        assert!(store.keep_copy().unwrap(), "a mood is not in the copy");
+        store.delete_day(day(0), 2).unwrap();
+        assert!(
+            !beside(&path, "-copy").exists(),
+            "the copy still held a deleted day"
+        );
+        assert!(store.keep_copy().unwrap());
+        drop(store);
+        assert!(
+            !Store::open(&path).unwrap().keep_copy().unwrap(),
+            "a launch with nothing new copied again"
+        );
+    }
+
+    #[test]
+    fn a_sound_file_opens_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        assert_eq!(
+            Store::open_or_rescue(&path).unwrap().1,
+            Opened::AsKept,
+            "a new file"
+        );
+        kept(&path);
+        let (store, opened) = Store::open_or_rescue(&path).unwrap();
+        assert_eq!(opened, Opened::AsKept);
+        assert!(store.entry(day(299)).unwrap().is_some());
+    }
+
+    /// Damage at the start, where SQLite sees it at once, and in the middle, where only reading the
+    /// page shows it.
+    #[test]
+    fn a_damaged_file_comes_back_from_its_copy_and_is_set_aside() {
+        for from in [0, 20_000] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            kept(&path);
+            damage(&path, from);
+            let broken = fs::read(&path).unwrap();
+            let (mut store, opened) = Store::open_or_rescue(&path).unwrap();
+            assert!(
+                matches!(opened, Opened::FromCopy(_)),
+                "damage at {from} went unseen"
+            );
+            assert!(store.entry(day(199)).unwrap().is_some());
+            assert!(store.entry(day(200)).unwrap().is_none(), "from after the copy");
+            assert_eq!(fs::read(beside(&path, "-damaged")).unwrap(), broken);
+            store.set_mood(day(200), Mood::A, 9_000).unwrap();
+            drop(store);
+            assert_eq!(
+                Store::open_or_rescue(&path).unwrap().1,
+                Opened::AsKept,
+                "rescued once is enough"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_file_comes_back_from_its_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        fs::remove_file(&path).unwrap();
+        let (store, opened) = Store::open_or_rescue(&path).unwrap();
+        assert!(matches!(opened, Opened::FromCopy(_)));
+        assert!(store.entry(day(0)).unwrap().is_some());
+    }
+
+    #[test]
+    fn damage_with_no_sound_copy_is_an_error_and_touches_nothing() {
+        for copy_too in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            kept(&path);
+            if copy_too {
+                damage(&beside(&path, "-copy"), 20_000);
+            } else {
+                fs::remove_file(beside(&path, "-copy")).unwrap();
+            }
+            damage(&path, 0);
+            let before = fs::read(&path).unwrap();
+            assert!(Store::open_or_rescue(&path).is_err());
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+    }
+
+    /// A newer Kairo's file is whole. Going back to a copy would throw its days away.
+    #[test]
+    fn a_newer_kairos_file_is_not_damage() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 999)
+            .unwrap();
+        assert!(matches!(
+            Store::open_or_rescue(&path),
+            Err(CoreError::NewerSchema { .. })
+        ));
+        assert!(!beside(&path, "-damaged").exists());
+    }
+
+    /// One damaged stretch at every few pages, in zeros and in noise: whenever a copy is made, it is
+    /// of a store with nothing wrong.
+    #[test]
+    fn a_damaged_store_is_never_copied_over_a_sound_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        let whole = fs::read(&path).unwrap();
+        let before = fs::read(beside(&path, "-copy")).unwrap();
+        let mut refused = 0;
+        for at in (0..whole.len()).step_by(3_000) {
+            for fill in [0, 0x5a] {
+                let mut bytes = whole.clone();
+                bytes.iter_mut().skip(at).take(600).for_each(|byte| *byte = fill);
+                fs::write(&path, bytes).unwrap();
+                fs::write(beside(&path, "-copy"), &before).unwrap();
+                let Ok(mut store) = Store::open(&path) else {
+                    continue;
+                };
+                let sound = store.sound().is_ok();
+                store.copied_at = u64::MAX;
+                if store.keep_copy().is_ok() {
+                    assert!(sound, "a store damaged at {at} was copied");
+                } else {
+                    refused += 1;
+                    assert_eq!(fs::read(beside(&path, "-copy")).unwrap(), before);
+                }
+            }
+        }
+        assert!(refused > 10, "only {refused} damaged stores were met");
+    }
+
+    /// A kill between any two steps of a rescue leaves the days there for the next open.
+    #[test]
+    fn a_rescue_cut_short_is_finished_by_the_next_open() {
+        for steps in 1..=4 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            kept(&path);
+            damage(&path, 0);
+            let copy = beside(&path, "-copy");
+            fs::copy(&copy, beside(&path, "-coming")).unwrap();
+            if steps >= 2 {
+                fs::copy(&path, beside(&path, "-damaged")).unwrap();
+            }
+            if steps >= 3 {
+                let _ = fs::remove_file(beside(&path, "-wal"));
+                let _ = fs::remove_file(beside(&path, "-shm"));
+            }
+            if steps >= 4 {
+                fs::rename(beside(&path, "-coming"), &path).unwrap();
+            }
+            let (store, _) = Store::open_or_rescue(&path).unwrap();
+            assert!(
+                store.entry(day(199)).unwrap().is_some(),
+                "cut short after step {steps}"
+            );
+        }
+    }
+}

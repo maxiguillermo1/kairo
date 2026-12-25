@@ -114,6 +114,18 @@ final class Timeline {
         return error.localizedDescription
     }
 
+    /// What a person is told when the store was damaged and the safety copy took its place.
+    static func rescued(from madeMs: Int64) -> String {
+        let made = Date(timeIntervalSince1970: Double(madeMs) / 1000).formatted(date: .abbreviated, time: .shortened)
+        return "Kairo's file was damaged, so it went back to its own copy from \(made). Anything you changed after that needs adding again."
+    }
+
+    /// Makes the safety copy again when something changed. It fails quietly: the days are in the
+    /// store itself, and a damaged one is rescued, and said so, the next time Kairo opens.
+    func keepCopy() async {
+        _ = await attempt { try $0.keepCopy() }
+    }
+
     /// Reads everything the screens show. Called at launch, when the app comes back to the front,
     /// and when the day changes under it (midnight, or the clock or time zone being set).
     func refresh() async {
@@ -129,6 +141,7 @@ final class Timeline {
             await readEverything()
         } while today != DayKey.key(for: Date()) || storeReplaced != seen
         refreshing = false
+        await keepCopy()
     }
 
     private var refreshing = false

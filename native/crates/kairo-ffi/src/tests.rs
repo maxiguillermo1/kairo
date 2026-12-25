@@ -10,6 +10,25 @@ fn open() -> (tempfile::TempDir, Arc<Kairo>) {
     (dir, kairo)
 }
 
+#[test]
+fn a_damaged_store_opens_from_its_copy_and_says_when_that_was_made() {
+    let (dir, kairo) = open();
+    let db = dir.path().join("kairo.db");
+    assert_eq!(kairo.rescued_from(), None);
+    kairo.set_mood("2026-12-24".into(), MoodGrade::A).unwrap();
+    assert!(kairo.keep_copy().unwrap());
+    let made = wall_ms();
+    drop(kairo);
+    std::fs::write(&db, b"not a store any more").unwrap();
+    let photos = dir.path().join("day-photos").to_string_lossy().into_owned();
+    let kairo = Kairo::open(db.to_string_lossy().into_owned(), photos).unwrap();
+    let from = kairo
+        .rescued_from()
+        .expect("it opened as if nothing had happened");
+    assert!((made - from).abs() < 60_000);
+    assert!(kairo.entry("2026-12-24".into()).unwrap().is_some());
+}
+
 /// How many days have a mood.
 fn days(kairo: &Kairo) -> usize {
     kairo.journal(None, u32::MAX).unwrap().len()
