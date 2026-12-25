@@ -101,6 +101,10 @@ if [ -n "$PHONE" ]; then
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome light large today
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-dark dark large today
   DEMO=NO EXTRA="-KairoStore welcome-$RANDOM.db -KairoWelcome YES" shoot "$PHONE" phone-welcome-xxl light accessibility-extra-extra-extra-large today
+  # Day Shapes: each day drawn with petals for how much it holds, light and dark.
+  EXTRA="-dayShapes YES -KairoDemoMoments YES" shoot "$PHONE" phone-shapes light large today year
+  EXTRA="-dayShapes YES -KairoDemoMoments YES" shoot "$PHONE" phone-shapes-dark dark large year
+  EXTRA="-dayShapes YES -KairoDemoMoments YES -KairoSpan month" shoot "$PHONE" phone-shapes-month light large year
   # The calendar's other two views.
   EXTRA="-KairoSpan month" shoot "$PHONE" phone-month light large year
   EXTRA="-KairoSpan week" shoot "$PHONE" phone-week light large year

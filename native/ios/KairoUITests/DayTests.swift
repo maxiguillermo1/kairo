@@ -137,6 +137,37 @@ final class DayTests: XCTestCase {
         waitUntil("the mood to come back from the copy") { good.isSelected }
     }
 
+    /// Day Shapes (Settings): today's day in the year says how much it holds, and each thing kept
+    /// or taken back changes it at once. VoiceOver is told what the shape shows.
+    func testADayHoldsMoreAsItFillsWhenDayShapesIsOn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "shapes-\(UUID().uuidString).db", "-dayShapes", "YES"]
+        app.launch()
+        let good = mood(app, "B")
+        expect(good, within: 30, "Today never showed its mood buttons")
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+        let cell = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "mood B, Good, today")).firstMatch
+        func yearSays(_ value: String, _ why: String) {
+            app.tabBars.buttons["Year"].tap()
+            expect(cell, within: 15, "the year map did not color today")
+            waitUntil(why) { (cell.value as? String ?? "") == value }
+            app.tabBars.buttons["Today"].tap()
+        }
+        yearSays("", "a day with only a mood to hold nothing more")
+        let workout = app.buttons["Workout"]
+        expect(workout, within: 10, "Today never showed its habits")
+        workout.tap()
+        waitUntil("the habit to show as done") { (workout.value as? String) == "Done" }
+        yearSays("holds 1 more thing", "a habit done to shape the day")
+        let water = app.buttons["Drink Water"]
+        expect(water, within: 10, "Today has no Drink Water habit")
+        water.tap()
+        yearSays("holds 2 more things", "a second habit to add to the day")
+        workout.tap()
+        yearSays("holds 1 more thing", "a habit taken back to leave the day")
+    }
+
     func testAHabitIsCheckedOffAndStillDoneAfterTheAppCloses() {
         let store = "uitest-\(UUID().uuidString).db"
         var app = launch(store: store)

@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var making = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
+    @AppStorage(DayShape.key) private var dayShapes = false
 
     private struct Outcome: Identifiable {
         let id = UUID()
@@ -70,6 +71,9 @@ struct SettingsView: View {
                                 .accessibilityLabel(palette.name)
                         }
                     }
+                    Toggle("Day Shapes", isOn: $dayShapes)
+                } footer: {
+                    Text("With Day Shapes on, a day grows petals as it fills: a note, habits and reminders done, goals and photos.").foregroundStyle(Color.quiet)
                 }
 
                 Section {

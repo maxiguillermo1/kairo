@@ -9,6 +9,7 @@ struct KairoApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
+    @AppStorage(DayShape.key) private var dayShapes = false
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
@@ -30,6 +31,7 @@ struct KairoApp: App {
                 .onChange(of: lock.enabled) { _, _ in timeline.feedWidgets() }
                 // Every screen draws moods in the palette chosen in Settings, and so do the widgets.
                 .environment(\.moodPalette, palette)
+                .environment(\.dayShapes, dayShapes)
                 .onChange(of: palette) { _, _ in timeline.feedWidgets() }
                 .environment(timeline)
                 .environment(lock)
@@ -97,6 +99,14 @@ struct KairoApp: App {
                     _ = try core.fillDemoYear(year: Int32(year - back), throughDay: "\(year - back)-12-31")
                 }
             }
+            #if DEBUG
+            // `-KairoDemoMoments YES`: the demo year's days hold things besides moods, so their
+            // shapes can be looked at.
+            if demo, UserDefaults.standard.bool(forKey: "KairoDemoMoments") {
+                let today = DayKey.key(for: Date())
+                try core.fillDemoMoments(year: Int32(DayKey.year(of: today)), throughDay: today)
+            }
+            #endif
             #if DEBUG
             // `-KairoFullDay YES`: today with something in every section, for screenshots and the
             // accessibility audit: two habits done, two reminders (one done, one with a time), a goal.

@@ -350,6 +350,7 @@ final class Timeline {
         Task {
             _ = await ask({ try $0.setReminderDone(id: id, done: done) })
             await load(day: day)
+            await reloadYear(of: day)
         }
     }
 
@@ -365,6 +366,7 @@ final class Timeline {
         Task {
             _ = await ask({ try $0.deleteReminder(id: id) })
             await load(day: day)
+            await reloadYear(of: day)
         }
     }
 
@@ -382,12 +384,14 @@ final class Timeline {
                 update(\.photos[day], to: kept)
             }
         }
+        await reloadYear(of: day)
     }
 
     func removePhoto(_ path: String, on day: String) {
         Task {
             if let left = await ask({ try $0.removeDayPhoto(day: day, path: path) }) {
                 update(\.photos[day], to: left)
+                await reloadYear(of: day)
             }
         }
     }
@@ -396,6 +400,7 @@ final class Timeline {
         Task {
             if let states = await ask({ try $0.setHabitChecked(day: day, habit: habit, checked: checked) }) {
                 habits[day] = states
+                await reloadYear(of: day)
             }
         }
     }
@@ -407,6 +412,8 @@ final class Timeline {
                 for day in habits.keys {
                     await load(day: day)
                 }
+                // A hidden habit no longer shapes its days.
+                for year in yearMaps.keys { await loadYear(year) }
             }
         }
     }
@@ -494,6 +501,7 @@ final class Timeline {
             if let saved = await ask({ try $0.setNote(day: day, note: note) }) {
                 entries[day] = saved
                 patchJournal(day, to: saved)
+                await reloadYear(of: day)
                 await reloadWeek()
             }
         }
@@ -578,6 +586,7 @@ final class Timeline {
             for other in goals.keys where other != day {
                 await load(day: other)
             }
+            await reloadYear(of: day)
         }
     }
 
@@ -589,6 +598,8 @@ final class Timeline {
             for other in goals.keys where other != day {
                 await load(day: other)
             }
+            // A removed goal takes its days with it, in any year.
+            for year in yearMaps.keys { await loadYear(year) }
         }
     }
 }

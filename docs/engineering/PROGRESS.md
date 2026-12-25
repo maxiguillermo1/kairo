@@ -37,6 +37,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 
 ## Log
 
+- **2026-12-24** Day Shapes behind a Settings switch (decision 28): the core counts what a day holds and says its petals, the year and month draw them.
+
 - **2026-12-24** Kairo 2 design study made: Today, Year in color, Year in ink, Journal. No app code changed for it yet.
 - **2026-12-24** A safety copy of the store and a rescue when the store is damaged (decision 27). Core: eight tests, five planted breaks caught. The UI test that ruins the real file has not run on a Mac yet.
 - **2026-12-24** The calendar fix passed CI's build step at `11a96bf`, which runs the touch tests on an iPhone and an iPad.

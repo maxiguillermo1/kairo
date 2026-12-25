@@ -240,6 +240,16 @@ If you change one of these, update this doc and the relevant module comments.
 - **Privacy**: deleting a day and Clear All Data also remove the copy and any damaged file set aside, so nothing deleted outlives them there. A note that was edited, not deleted, can stay in the copy until the next time the person leaves the app.
 - **Verify**: `kairo-core/src/rescue.rs`, with five planted breaks that each failed a test. One of them showed that SQLite copies a damaged store without an error, which is why the check comes first. `DayTests.testDaysComeBackWhenTheStoreIsDamaged` ruins the real file between two launches.
 
+### 28) Day Shapes: a day's color says how it felt, and its shape says how full it was
+
+- **Decision** (Maxi, 2026-12-24: "a daily log where each day is drawn as a shape that grows lobes as I add moments", the start of Kairo 2): with Settings → Day Shapes on, a day in the year, the month and Today's month is drawn with petals. Off, every day is the circle it was. It is off by default until Maxi has seen it on his phone.
+- **The rule, in the core** (`kairo-core/src/fullness.rs`): a moment is something the day holds besides its mood: a note, each habit checked off that still shows, each reminder done, each goal shown up for, each photo. No moments is a circle. One is three petals and each more adds one, to eight. Kairo's own rule and curve (`DayShape.swift`, one smooth wave around the circle), not another app's measurements.
+- **Why it fits**: the year map is the product. Shape adds a second reading of it without a second color, and gives a reason to keep more on a day.
+- **Accessibility**: VoiceOver reads what the shape shows ("holds 3 more things"). The shape never replaces the color or, with Differentiate Without Color, the letter.
+- **Cost** (measured in the cloud session, ten years of days): the year map's read went from 0.2 ms to 0.5 ms.
+- **Verify**: three core tests and one through the Swift API with a goal and a photo; six planted breaks each failed one. `DayTests.testADayHoldsMoreAsItFillsWhenDayShapesIsOn` drives it in the app. The drawing itself is judged from CI's screenshots (`phone-shapes`).
+- **Not done yet**: the shape does not animate as it changes, and the journal, the week, the widgets and the shared picture still draw circles.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.

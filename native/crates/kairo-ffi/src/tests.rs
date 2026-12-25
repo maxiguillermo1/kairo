@@ -29,6 +29,35 @@ fn a_damaged_store_opens_from_its_copy_and_says_when_that_was_made() {
     assert!(kairo.entry("2026-12-24".into()).unwrap().is_some());
 }
 
+/// The year map says how full each day is, a goal and a photo included, so the app can shape it.
+#[test]
+fn the_year_map_says_how_full_each_day_is() {
+    let (dir, kairo) = open();
+    let day = "2026-12-24".to_owned();
+    kairo.set_mood(day.clone(), MoodGrade::A).unwrap();
+    let held = |kairo: &Kairo| {
+        let map = kairo.year_map(2026).unwrap();
+        (map.days[0].moments, map.days[0].petals)
+    };
+    assert_eq!(held(&kairo), (0, 0));
+    kairo.set_note(day.clone(), "a note".into()).unwrap();
+    assert_eq!(held(&kairo), (1, 3));
+    let goal = kairo
+        .add_goal(day.clone(), "stretch".into(), 0)
+        .unwrap()
+        .remove(0);
+    kairo.set_goal_done(goal.id.clone(), day.clone(), true).unwrap();
+    assert_eq!(held(&kairo), (2, 4));
+    let picture = dir.path().join("picked.jpg");
+    std::fs::write(&picture, [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
+    kairo
+        .add_day_photo(day.clone(), picture.to_string_lossy().into_owned())
+        .unwrap();
+    assert_eq!(held(&kairo), (3, 5));
+    kairo.set_goal_done(goal.id, day, false).unwrap();
+    assert_eq!(held(&kairo), (2, 4));
+}
+
 /// How many days have a mood.
 fn days(kairo: &Kairo) -> usize {
     kairo.journal(None, u32::MAX).unwrap().len()
@@ -139,13 +168,17 @@ fn the_year_map_carries_the_calendar_and_the_colors() {
                 day: "2026-01-01".into(),
                 month: 1,
                 day_of_month: 1,
-                mood: MoodGrade::C
+                mood: MoodGrade::C,
+                moments: 0,
+                petals: 0,
             },
             DayMood {
                 day: "2026-02-28".into(),
                 month: 2,
                 day_of_month: 28,
-                mood: MoodGrade::APlus
+                mood: MoodGrade::APlus,
+                moments: 0,
+                petals: 0,
             },
         ]
     );

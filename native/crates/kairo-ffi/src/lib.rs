@@ -246,6 +246,11 @@ pub struct DayMood {
     pub month: u32,
     pub day_of_month: u32,
     pub mood: MoodGrade,
+    /// How many things the day holds besides its mood: a note, each habit done, each reminder
+    /// done, each goal shown up for, each photo.
+    pub moments: u32,
+    /// How its shape is drawn for that many: 0 is a circle (`kairo_core::petals`).
+    pub petals: u32,
 }
 
 /// What a calendar needs to draw one month.
@@ -713,6 +718,18 @@ impl Kairo {
     pub fn year_map(&self, year: i32) -> Result<YearMap, KairoError> {
         let store = self.store()?;
         let days = store.year(year)?;
+        let mut moments = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
+            (Some(first), Some(last)) => store.moments(first, last)?,
+            _ => Default::default(),
+        };
+        {
+            let photos = self.photos()?;
+            for day in photos.days().into_iter().filter(|day| day.year() == year) {
+                let count = u32::try_from(photos.photos(day).len()).unwrap_or(u32::MAX);
+                let held = moments.entry(day).or_default();
+                *held = held.saturating_add(count);
+            }
+        }
         let pattern = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
             (Some(first), Some(last)) if !days.is_empty() => {
                 kairo_core::strongest_pattern(&days, &store.checked_between(first, last)?).map(|p| {
@@ -745,11 +762,16 @@ impl Kairo {
                 .collect(),
             days: days
                 .into_iter()
-                .map(|(day, mood)| DayMood {
-                    day: day.key(),
-                    month: day.month(),
-                    day_of_month: day.day_of_month(),
-                    mood: mood.into(),
+                .map(|(day, mood)| {
+                    let held = moments.get(&day).copied().unwrap_or(0);
+                    DayMood {
+                        day: day.key(),
+                        month: day.month(),
+                        day_of_month: day.day_of_month(),
+                        mood: mood.into(),
+                        moments: held,
+                        petals: kairo_core::petals(held),
+                    }
                 })
                 .collect(),
         })
@@ -858,6 +880,33 @@ impl Kairo {
     pub fn clear_all(&self) -> Result<(), KairoError> {
         self.photos()?.clear()?;
         self.store()?.clear_all()?;
+        Ok(())
+    }
+
+    /// Gives the demo year's days things besides their moods, a fixed few each, so the day shapes
+    /// can be looked at. Only on the demo file.
+    pub fn fill_demo_moments(&self, year: i32, through_day: String) -> Result<(), KairoError> {
+        let through = Day::parse(&through_day)?;
+        let mut store = self.store()?;
+        let habits = [
+            Habit::Workout,
+            Habit::DrinkWater,
+            Habit::ReadBook,
+            Habit::Meditate,
+            Habit::Journaling,
+        ];
+        let mut state: u32 = 0x4d4f_4d45 ^ (year as u32).wrapping_mul(2_246_822_519);
+        for (day, _) in store.year(year)? {
+            if day > through {
+                continue;
+            }
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            // Most days hold a little, a few hold a lot, and some only their mood.
+            let many = [0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 5][(state >> 16) as usize % 11];
+            for habit in habits.iter().take(many) {
+                store.set_habit_checked(day, *habit, true, wall_ms())?;
+            }
+        }
         Ok(())
     }
 
