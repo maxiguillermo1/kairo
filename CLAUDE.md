@@ -62,7 +62,7 @@ A Linux or cloud session cannot build or run iOS. There, the strongest evidence 
 
 ## Native Kairo (`native/`)
 
-Decision 25: Kairo is being rebuilt as a native iPhone app, Swift screens over a Rust core, beside the React Native app, which stays until the native one does what it does. Plan and status: `docs/engineering/NATIVE_REBUILD.md`.
+Decision 25: Kairo is being rebuilt as a native iPhone app, Swift screens over a Rust core, beside the React Native app, which stays until the native one does what it does. Plan and status: `docs/engineering/NATIVE_REBUILD.md`. Where work stands and what comes next: `docs/engineering/PROGRESS.md`.
 
 | Purpose | Command |
 |---|---|

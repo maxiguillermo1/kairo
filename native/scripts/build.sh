@@ -162,9 +162,6 @@ if [ -n "$PAD" ]; then
     -only-testing:KairoUITests/CalendarTouchTests test > "$LOG" 2>&1 || true
   grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -40 || true
   xcrun simctl shutdown "$PAD" 2>/dev/null || true
-  xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug -destination "id=$DEVICE" -derivedDataPath build/ios \
-    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-    -only-testing:KairoUITests/CalendarTouchTests test 2>&1 | grep -E "error:|Test Case .*(passed|failed)" | cut -c1-400 | sed 's/^/IPHONE /' || true
   grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests in the wide layout, see native/$LOG"
   [ "$(grep -cE "Test Case .* passed" "$LOG")" -ge 3 ] || fail "fewer than three tests ran in the wide layout, see native/$LOG"
   pass "the calendar scrolls and turns in the wide layout"

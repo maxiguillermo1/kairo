@@ -17,6 +17,11 @@ struct YearView: View {
             case .week: WeekList()
             }
         }
+        // A swipe does what the arrows do. The end of a press-and-drag is not one.
+        .background(TouchReader(reads: .swipes { by in
+            guard scrubbed == nil, by < 0 || !timeline.calendarAtToday else { return }
+            step(by)
+        }))
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(PlaceMenu(pane: pane) {
@@ -143,7 +148,8 @@ struct YearView: View {
                             }
                         }
                         .coordinateSpace(.named(YearView.grid))
-                        .simultaneousGesture(scrub(map))
+                        .background(TouchReader(reads: .press(look)))
+                        .onDisappear { scrubbed = nil }
                         .overlay {
                             GeometryReader { grid in ScrubLabel(key: scrubbed, map: map, width: grid.size.width, finger: finger) }
                         }
@@ -199,23 +205,21 @@ struct YearView: View {
     nonisolated static let grid = "yearGrid"
 
     /// Hold a moment, then drag: each day under the finger shows its date and mood above it.
-    private func scrub(_ map: YearMap) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.3)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(YearView.grid)))
-            .onChanged { value in
-                guard case .second(true, let drag) = value, let drag else { return }
-                finger.at = drag.location
-                if let key = day(at: drag.location), key <= timeline.today, key != scrubbed {
-                    scrubbed = key
-                    #if DEBUG
-                    if YearView.probing {
-                        if looked.isEmpty { MonthDraws.count = 0 }
-                        looked.append(key)
-                    }
-                    #endif
-                }
-            }
-            .onEnded { _ in scrubbed = nil }
+    /// Nil when the finger has gone.
+    private func look(at point: CGPoint?) {
+        guard let point else {
+            scrubbed = nil
+            return
+        }
+        finger.at = point
+        guard let key = day(at: point), key <= timeline.today, key != scrubbed else { return }
+        scrubbed = key
+        #if DEBUG
+        if YearView.probing {
+            if looked.isEmpty { MonthDraws.count = 0 }
+            looked.append(key)
+        }
+        #endif
     }
 
     #if DEBUG
