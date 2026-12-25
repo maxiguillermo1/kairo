@@ -15,7 +15,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 
 0. Kairo 2 (Maxi, 2026-12-24): a redesign toward one ink on a pale page, lowercase type, days as dots, the mood color the only color. Layout and core stay. Build it behind `-KairoLook two`, apart from the shipping look, once Maxi picks from the study. Not a copy of any other app's screens, name or marks.
 
-1. A finger on every screen: the calendar was frozen and no test touched it. Drive scroll, swipe and fold on each.
+1. Launch: profile where the 270 ms of the month's first read goes (`profile-launch.sh`, Mac, by hand), then fix that one thing. Usable Today is about 12 % slower than `bfc6a26` in the Simulator; on Maxi's phone it was 193 ms before the safety copy and Kairo 2 Look and has not been measured since.
+1b. A finger on every screen: the calendar was frozen and no test touched it. Drive scroll, swipe and fold on each.
 2. The first 60 seconds: from the welcome to a first mood with nothing in the way.
 3. Data safety on the native store: kill during a write, a full disk, a damaged file, an old schema. The audit of what is already tested comes first.
 4. Split `Timeline` in small steps, every test unchanged.
@@ -36,6 +37,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
+
+- **2026-12-25** Run 51801254885 at `ec5e82c` passed in full (55 UI tests, iPad touch tests, no warnings, no unexcused audit finding). Showing Today's three launch reads together did not clearly help: usable Today was +170 ms (+11.7 %) over `bfc6a26` against +273 ms (+13.4 %) the run before, on a faster Mac, which is inside run-to-run noise, and the day's own content appeared later. Reverted. What the phases show instead: the first read's answer waits about 440 ms behind the first screen's own drawing in both builds, and the month's read then takes about 270 ms that the core does not account for (0.5 ms there). That needs `profile-launch.sh` on a Mac. Kairo 2 Look read on Your Year, Share Year, a first day and the two-pane layout in light and dark: clean; the Share, Habits and Steps sheet titles were still capitalized, fixed.
 
 - **2026-12-25** Final check of Kairo 2 Look. Core checks pass; every Kairo 2 screen from run 51754097250 read and clean; the classic look is unchanged with the switch off. One finding: Today's day, Steps and month were shown one at a time at launch, each read waiting behind the drawing of the last (day at 1,630 ms, Steps at 2,136, month at 2,300, where the core answers each in under 1 ms). They are now read first and shown together; the next run measures it. Screenshots added for this look's sheets, first day and the wide layout.
 

@@ -79,6 +79,7 @@ struct HabitStrip: View {
 /// Which habits show. Hiding one keeps the days it was checked off.
 private struct HabitChooser: View {
     @Environment(Timeline.self) private var timeline
+    @Environment(\.kairoTwo) private var two
     @Environment(\.dismiss) private var dismiss
     let day: String
 
@@ -129,7 +130,7 @@ private struct HabitChooser: View {
             }
             .listStyle(.plain)
             .onSheetPaper()
-            .navigationTitle("Habits")
+            .navigationTitle("Habits".quiet(two))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -205,6 +206,7 @@ private struct StepsChip: View {
 /// The daily step goal, in steps of 500, and a way to hide Steps.
 private struct StepsGoalSheet: View {
     @Environment(Timeline.self) private var timeline
+    @Environment(\.kairoTwo) private var two
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -243,7 +245,7 @@ private struct StepsGoalSheet: View {
             .padding(.top, 8)
             }
             .background { SheetPaper() }
-            .navigationTitle("Steps")
+            .navigationTitle("Steps".quiet(two))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

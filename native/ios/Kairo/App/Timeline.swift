@@ -160,28 +160,14 @@ final class Timeline {
         }
         // What Today shows comes first: its day, whether Steps shows, and this month under it.
         // The other tabs' reads follow, so the first frame a person can use is not held for them.
-        // All three are read before any is shown, so Today is drawn once. Shown one at a time,
-        // each next read waited behind the drawing of the last: 506 ms from the day to Steps, which
-        // the core answers in under a millisecond (run 51754097250).
-        let day = today
-        let year = DayKey.year(of: day)
-        let view = await ask({ try $0.dayView(day: day) })
+        await load(day: today)
         LaunchLog.phase("day")
-        let stepsRead = await ask({ try $0.steps() })
+        if let read = await ask({ try $0.steps() }) {
+            update(\.steps, to: read)
+        }
         LaunchLog.phase("steps")
-        let map = await ask({ try $0.yearMap(year: Int32(year)) })
+        await loadYear(DayKey.year(of: today))
         LaunchLog.phase("year")
-        if let view { show(view, on: day) }
-        if let stepsRead { update(\.steps, to: stepsRead) }
-        if let map {
-            update(\.yearMaps[year], to: map)
-            feedWidgets()
-        }
-        // The sentences open only from Your Year. Today is drawn while they are read, so the mark
-        // that follows is of a Today on the screen.
-        if let insights = await ask({ try $0.yearInsights(year: Int32(year), today: day) }) {
-            update(\.insights[year], to: insights)
-        }
         LaunchLog.todayRead()
         if shownYear != DayKey.year(of: today) {
             await loadYear(shownYear)
@@ -284,11 +270,6 @@ final class Timeline {
     /// Reads the day in one call to the core and keeps what changed.
     func load(day: String) async {
         guard let view = await ask({ try $0.dayView(day: day) }) else { return }
-        show(view, on: day)
-    }
-
-    /// Keeps what a read of the day holds, where it changed.
-    private func show(_ view: DayView, on day: String) {
         update(\.entries[day], to: view.entry)
         update(\.habits[day], to: view.habits)
         update(\.reminders[day], to: view.reminders)

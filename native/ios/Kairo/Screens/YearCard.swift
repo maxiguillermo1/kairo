@@ -179,6 +179,7 @@ struct YearPicture: Transferable {
 /// and the system's share button.
 struct ShareYearSheet: View {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @Environment(\.kairoTwo) private var two
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.moodPalette) private var palette
@@ -234,7 +235,7 @@ struct ShareYearSheet: View {
             }
             .padding(.horizontal, Page.margin)
             .padding(.bottom, 12)
-            .navigationTitle("Share \(String(map.year))")
+            .navigationTitle("Share \(String(map.year))".quiet(two))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
