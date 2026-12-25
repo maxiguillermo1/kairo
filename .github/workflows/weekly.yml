@@ -1,0 +1,107 @@
+# The checks too slow for every push, weekly and on demand. They were jobs of ci.yml, where each
+# push listed them as skipped.
+# `expo-drift` runs expo-doctor against Expo's live version data, so a new upstream patch release
+# shows up as a red scheduled run instead of blocking unrelated changes.
+# `planted-bugs` puts each fixed sync bug back and checks a test fails (gate 1), about 25 minutes.
+# `property-soak` runs the two-phone properties at ten times their size, to reach interleavings a
+# run of 300 cases rarely draws. A failure prints the seed that replays it.
+# `plant-properties` measures, in twelve shards of three runs a plant, how many planted sync bugs
+# the properties catch on their own. It fails only when the measurement breaks; each shard's count
+# is in the run summary (runs 48649109023 and 48669224388).
+name: Weekly
+
+on:
+  schedule:
+    - cron: '23 15 * * 1'
+  workflow_dispatch:
+
+jobs:
+  expo-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compare against Expo's live SDK data
+        run: npm run doctor
+
+  planted-bugs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Each fixed sync bug, planted back, fails a test (gate 1)
+        run: npm run check:planted-bugs
+
+  property-soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: The two-phone properties at 3,000 cases each (gate 1)
+        run: npm run test:property-soak
+
+  plant-properties:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Which planted sync bugs the two-phone properties catch alone (gate 1, a measurement)
+        # Without pipefail the step took tee's status, so a broken measurement passed (run 48625419692).
+        run: |
+          set +e -o pipefail
+          npm run measure:plant-properties -- --shard ${{ matrix.shard }}/12 --repeat 3 | tee plant-properties.txt
+          status=$?
+          grep "sync plants caught" plant-properties.txt >> "$GITHUB_STEP_SUMMARY"
+          exit $status

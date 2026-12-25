@@ -12,9 +12,11 @@ on:
       - .github/workflows/native.yml
   workflow_dispatch:
 
+# Every commit keeps its own result. A newer push used to cancel the run before it, and a commit
+# with nothing wrong then showed a red mark.
 concurrency:
-  group: native-${{ github.ref }}
-  cancel-in-progress: true
+  group: native-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   core:
@@ -31,46 +33,27 @@ jobs:
       - name: Every check (native/scripts/verify.sh)
         run: bash scripts/verify.sh
 
-  # Says within minutes whether the app compiles, with no warning, while the long job below runs.
-  ios-compile:
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Build the app for the Simulator, no warnings allowed
-        run: bash native/scripts/build.sh --no-sim
-
+  # The app built on a Mac and driven in a Simulator, in two halves that run side by side, so a
+  # commit has its answer in under an hour. Each half builds the app, which is also where a Swift
+  # error or warning shows, about twelve minutes in. Screenshots and the launch and fluidity
+  # measurements are not here: they run nightly and on demand (native-measure.yml).
   ios:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 210
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # `screens`: every test of what the app does, on an iPhone, and the calendar under a finger
+        # in the wide layout on an iPad. `audit`: Apple's accessibility audit of every screen.
+        tests: [screens, audit]
+    name: ios (${{ matrix.tests }})
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Build the core and the app, and run the UI tests in a Simulator
-        run: bash native/scripts/build.sh
-      # Runs when a UI test failed too: the pictures are how a look is reviewed, and they need only the build.
-      - name: Screenshots into the log
-        if: ${{ !cancelled() }}
-        run: bash native/scripts/screenshots.sh
-      - name: Hold and drag across the year, recorded, frames into the log
-        if: ${{ !cancelled() }}
-        run: bash native/scripts/record-drag.sh
-      # A measurement: it does not fail the job. Gate 3's cold launch to a usable Today.
-      - name: Cold launch to a usable Today (Release, ten years of days)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: bash native/scripts/measure-launch.sh --against "$(cat native/scripts/launch-baseline)"
-      # A measurement: it does not fail the job. Compare FLUID lines between revisions.
-      - name: How quick Kairo feels (Release, demo year), against the baseline revision
-        if: ${{ !cancelled() }}
-        run: bash native/scripts/measure-fluid.sh --against "$(cat native/scripts/fluid-baseline)"
+      - name: Build the core and the app, and run this half of the UI tests in a Simulator
+        run: KAIRO_TESTS=${{ matrix.tests }} bash native/scripts/build.sh
       - name: Why it failed
         if: failure()
         run: |
@@ -92,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: native-reports
+          name: native-reports-${{ matrix.tests }}
           path: native/build/reports
           if-no-files-found: ignore
           retention-days: 14

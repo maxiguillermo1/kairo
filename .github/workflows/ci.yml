@@ -1,19 +1,11 @@
-# Quality gates for Kairo.
-# `quality` gates every push and PR with checks whose result depends only on the commit.
-# `expo-drift` runs expo-doctor against Expo's live version data on a schedule, so a new
-# upstream patch release shows up as a red scheduled run instead of blocking unrelated changes.
+# Quality gates for Kairo: the checks every push and PR must pass, each depending only on the commit.
+# `quality` runs lint, the agent-doc and network-call checks and the tests.
 # `supabase-local` starts a local Supabase with the repo's migrations and runs sync's reads and
 # row-level security against it (audit row 37; gates 1 and 4 in docs/engineering/SHIP_BAR.md).
-# `planted-bugs` puts each fixed sync bug back and checks a test fails (gate 1). It takes about 25
-# minutes, so it runs on the weekly schedule and on demand, with expo-drift.
 # `mutants` flips each comparison and operator in pull's merge modules and needs a unit test to fail
-# for each (gate 1). It runs beside `quality` on every push and PR, so neither waits on the other.
-# `property-soak` runs the two-phone properties at ten times their size, weekly and on demand, to
-# reach interleavings a run of 300 cases rarely draws. A failure prints the seed that replays it.
-# `plant-properties` measures, in twelve shards of three runs a plant, how many planted sync bugs the
-# properties catch on their own. It fails only when the measurement breaks; each shard's count is in
-# the run summary. One run a plant moved by a few plants either way, more than most changes to the
-# properties do, so each plant runs three times (runs 48649109023 and 48669224388).
+# for each (gate 1). It runs beside `quality`, so neither waits on the other.
+# The slow checks (expo-drift, planted-bugs, property-soak, plant-properties) run weekly and on
+# demand from weekly.yml, so a push lists only checks that ran.
 name: CI
 
 on:
@@ -21,17 +13,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    - cron: '23 15 * * 1'
-  workflow_dispatch:
 
+# Every commit on main keeps its own result: a newer push does not cancel an older one's run, which
+# showed as a red mark on a commit that had nothing wrong. A pull request's older runs are replaced.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -55,7 +45,6 @@ jobs:
         run: npm run validate:ci
 
   mutants:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -79,7 +68,6 @@ jobs:
         run: npm run check:mutants
 
   supabase-local:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -132,97 +120,3 @@ jobs:
         run: |
           eval "$(supabase status -o env)"
           DATABASE_URL="$DB_URL" npm run load-test -- --users 200 --rate 5 --seconds 2
-
-  expo-drift:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Compare against Expo's live SDK data
-        run: npm run doctor
-
-  planted-bugs:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Each fixed sync bug, planted back, fails a test (gate 1)
-        run: npm run check:planted-bugs
-
-  property-soak:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: The two-phone properties at 3,000 cases each (gate 1)
-        run: npm run test:property-soak
-
-  plant-properties:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Which planted sync bugs the two-phone properties catch alone (gate 1, a measurement)
-        # Without pipefail the step took tee's status, so a broken measurement passed (run 48625419692).
-        run: |
-          set +e -o pipefail
-          npm run measure:plant-properties -- --shard ${{ matrix.shard }}/12 --repeat 3 | tee plant-properties.txt
-          status=$?
-          grep "sync plants caught" plant-properties.txt >> "$GITHUB_STEP_SUMMARY"
-          exit $status

@@ -1,0 +1,40 @@
+# GitHub sometimes has no Mac to give a job: after fifteen minutes it ends the job with no step run
+# ("The job was not acquired by Runner of type hosted"), and the commit shows a red mark for work
+# that never started. This runs such jobs again, up to three more times.
+name: Retry a job no Mac took
+
+on:
+  workflow_run:
+    workflows: [Native, Native measurements]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run again the jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ENDED: ${{ github.event.workflow_run.conclusion }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REPO: ${{ github.repository }}
+        run: |
+          # A job a Mac never took has a conclusion and no steps. One that ran and failed has steps,
+          # and is left failed: running it again would hide a real failure.
+          # Decided here and not with a job-level `if`: a skipped job would show on the commit as a
+          # check that did not run.
+          if [ "$ENDED" = success ] || [ "$ATTEMPT" -ge 4 ]; then
+            echo "Nothing to run again (ended $ENDED, attempt $ATTEMPT)."
+            exit 0
+          fi
+          never=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+            -q '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and (.steps | length) == 0)] | length')
+          echo "Jobs that never started: $never"
+          if [ "$never" -gt 0 ]; then
+            gh run rerun "$RUN" --failed --repo "$REPO"
+          fi

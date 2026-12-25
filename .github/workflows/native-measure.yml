@@ -1,0 +1,64 @@
+# Native Kairo, looked at and timed: screenshots of every screen into the log, cold launch to a
+# usable Today, and how quick it feels, each against its baseline revision. Measurements and
+# pictures, not gates: they took two hours of every push's run, so they run weekly and on demand
+# (`gh workflow run native-measure.yml`). The press-and-drag recording is run by hand on a Mac
+# (`native/scripts/record-drag.sh`, after `build.sh`).
+name: Native measurements
+
+on:
+  schedule:
+    - cron: '41 10 * * 2'
+  workflow_dispatch:
+
+concurrency:
+  group: native-measure
+  cancel-in-progress: false
+
+jobs:
+  screens:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build the app for the Simulator
+        run: bash native/scripts/build.sh --no-sim
+      - name: Screenshots into the log
+        run: bash native/scripts/screenshots.sh
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-reports
+          path: native/build/reports
+          if-no-files-found: ignore
+          retention-days: 14
+
+  speed:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build the core and the Xcode project
+        run: bash native/scripts/build.sh --project-only
+      # Gate 3's cold launch to a usable Today.
+      - name: Cold launch to a usable Today (Release, ten years of days)
+        timeout-minutes: 25
+        run: bash native/scripts/measure-launch.sh --against "$(cat native/scripts/launch-baseline)"
+      # Compare FLUID lines between revisions.
+      - name: How quick Kairo feels (Release, demo year), against the baseline revision
+        if: ${{ !cancelled() }}
+        run: bash native/scripts/measure-fluid.sh --against "$(cat native/scripts/fluid-baseline)"
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-reports
+          path: native/build/reports
+          if-no-files-found: ignore
+          retention-days: 14

@@ -150,6 +150,19 @@ for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=
 DEVICE=$(simulator "iPhone" "iPhone Duo")
 [ -n "$DEVICE" ] || fail "no iPhone Simulator is installed"
 
+# KAIRO_TESTS says which UI tests this run is for: `all` (the default, as on a Mac by hand),
+# `screens` (every suite but the accessibility audit, and the wide layout on an iPad) or `audit`
+# (the accessibility audit alone). CI runs the two halves side by side (native.yml).
+TESTS="${KAIRO_TESTS:-all}"
+case "$TESTS" in
+  all) PICK=(-skip-testing:KairoUITests/FluidityTests); RAN=(--skip-suite FluidityTests) ;;
+  screens) PICK=(-skip-testing:KairoUITests/FluidityTests -skip-testing:KairoUITests/AccessibilityTests)
+           RAN=(--skip-suite FluidityTests --skip-suite AccessibilityTests) ;;
+  audit) PICK=(-only-testing:KairoUITests/AccessibilityTests); RAN=(--only-suite AccessibilityTests) ;;
+  *) fail "KAIRO_TESTS is all, screens or audit, not $TESTS" ;;
+esac
+
+if [ "$TESTS" != audit ]; then
 step "The calendar under a finger, in the wide layout"
 # An iPad stands in for the opened Duo: the same two halves, and a test can drive it. The iPhone
 # runs the same tests with all the others below.
@@ -168,13 +181,14 @@ if [ -n "$PAD" ]; then
 else
   echo "note: no iPad Simulator here, so the wide layout was not driven"
 fi
+fi
 
 step "UI tests in an iPhone Simulator"
 LOG="$OUT/xcodebuild-uitests.log"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-  -skip-testing:KairoUITests/FluidityTests test > "$LOG" 2>&1 || true
+  "${PICK[@]}" test > "$LOG" 2>&1 || true
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -90 || true
 # Everything Apple's accessibility audit found, screen by screen (AccessibilityTests).
 grep -E "^AUDIT FOUND" "$LOG" | sort | uniq -c | cut -c1-260 | head -400 || true
@@ -191,7 +205,7 @@ fi
 # "TEST SUCCEEDED" also comes from a run that ran nothing. Every declared test must have run; only
 # the filmed drag, which needs the screen recorder, may skip.
 python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests \
-  --skip-suite FluidityTests --may-skip testRecordedDragAcrossTheYear || fail "UI tests, see native/$LOG"
+  "${RAN[@]}" --may-skip testRecordedDragAcrossTheYear || fail "UI tests, see native/$LOG"
 no_warnings "$LOG" "the UI tests"
 pass "UI tests"
 

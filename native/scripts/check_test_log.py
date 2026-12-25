@@ -113,16 +113,27 @@ def main(args):
     parser.add_argument("sources", nargs="?")
     parser.add_argument("--skip-suite", action="append", default=[])
     parser.add_argument("--may-skip", action="append", default=[])
+    parser.add_argument("--only-suite", action="append", default=[], help="the run was of these suites alone")
     parser.add_argument("--at-least", type=int, default=1)
     given = parser.parse_args(args)
     text = Path(given.log).read_text(errors="replace")
     if given.kind == "xcode":
         if not given.sources:
             parser.error("xcode needs the UI test sources' folder")
-        problems = xcode_problems(text, given.sources, set(given.skip_suite), set(given.may_skip))
+        skipped = set(given.skip_suite)
+        if given.only_suite:
+            # Every other suite the sources declare was left out on purpose. A suite added later is
+            # left out too, and runs in whichever half does not name its suites.
+            every = {name.split("/")[0] for name in declared(given.sources, set())}
+            unknown = set(given.only_suite) - every
+            if unknown:
+                print(f"FAIL: no such suite in {given.sources}: {sorted(unknown)}")
+                sys.exit(1)
+            skipped |= every - set(given.only_suite)
+        problems = xcode_problems(text, given.sources, skipped, set(given.may_skip))
         if problems:
             raise SystemExit("FAILED: the UI test run is not complete:\n  " + "\n  ".join(problems))
-        print(f"PASS: every declared UI test ran ({len(declared(given.sources, set(given.skip_suite)))})")
+        print(f"PASS: every declared UI test ran ({len(declared(given.sources, skipped))})")
     else:
         problems, ran = cargo_problems(text, given.at_least)
         if problems:
