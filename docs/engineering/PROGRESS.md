@@ -2,25 +2,28 @@
 
 Read this first in a new session, then `CLAUDE.md`. It holds what is next and what waits on Maxi, and nothing else: what was done is in the commit history, and why is in `DECISIONS.md`.
 
+## Decided by Maxi on 2026-12-26
+
+- A TestFlight beta of Kairo as it is, on the phone only, comes before sign in and sync: five to ten people for about two weeks.
+- One look in production. The classic look stays until Maxi has seen the quiet look on his iPhone and says to remove it.
+- Prototype Mode is in Debug builds and the build `phone.sh` puts on his iPhone, and in no build testers get.
+- No more launch-speed work unless a phone measures over the budget (`SHIP_BAR.md`).
+
 ## Waits on Maxi
 
-1. Which comes first: a TestFlight beta of Kairo as it is, on the phone only, or sign in. The review of 2026-12-26 and the release bar both point at the beta: gate 2 needs two weeks of real use, and nobody but Maxi has used Kairo.
+1. On his iPhone, by hand: the quiet look and Prototype Mode (after `phone.sh`), VoiceOver (pick a mood, add a note, open a day from the year), the calendar's scroll and swipes on the Duo opened and closed, and a safety copy brought back with made-up days. A Simulator cannot stand in for these.
 2. The public name. The bare name "Kairo" is taken on the App Store, which needs each name to be unique; "Kairo: something" is possible (searched 2026-12-25; trademark registers not checked).
-3. App Store Connect: make the app record, then run `testflight.sh` (`BETA.md`).
-4. One look: whether the classic look is deleted now that the quiet look is the default, or kept as a choice in Settings.
-5. Whether Prototype Mode ships to everyone in Settings or shows only in builds made for Maxi.
-6. On a phone, by hand: VoiceOver (pick a mood, add a note, open a day from the year), and the calendar's scroll and swipes on the Duo, opened and closed. A Simulator cannot stand in for these.
-7. Where the privacy policy will live. Settings links to GitHub today.
-8. Whether the repository stays public, and whether commits should stop being signed.
-9. For sign in, before any code: how a person signs in, and whether journal notes are encrypted end to end (`NOTES_ENCRYPTION.md`).
+3. App Store Connect: make the app record. Then `BETA.md`, whose upload step is his.
+4. Where the privacy policy will live. Settings links to GitHub today.
+5. Whether the repository stays public, and whether commits should stop being signed.
 
 ## Next, in order
 
-1. What Kairo gives a person on day three, before there is a year to look at. This is a product question first: answers from five to ten beta testers (`BETA.md` has the three questions), then one change.
-2. One design identity (waits on item 4 above): the quiet look as the look, with whatever it replaces removed in the same change.
-3. Prototype Mode: seen on a phone by Maxi, then goals and reminders for the made-up person.
-4. Sign in and sync (decision 30), after the beta is out unless Maxi says otherwise: his choices, the privacy review, the merge rules in the core with the two-phone properties ported from `1a1ac8e`, the transport in Swift, the screens.
-5. A UI test for each screen's scroll and swipe, since the calendar froze once with no test touching it.
+1. A commit on `main` that GitHub has verified in full: the push checks, then `gh workflow run native-nightly.yml` for every UI test and the audit. `python3 native/scripts/check_ci_evidence.py release --fetch maxiguillermo1/kairo --sha <commit>` says whether one is.
+2. Prototype Mode's separation from the person's days, proven beyond its one UI test: widgets, the evening reminder, export and the safety copy while it is on.
+3. The beta: the release bar's requirements for a first TestFlight build set apart from those for the App Store and for sync, then the two-week plan in `BETA.md`.
+4. What Kairo gives a person on day three, from what the testers say, then one change.
+5. Sign in and sync (decision 30), after the beta: his choices, the privacy review, the merge rules in the core, the transport in Swift, the screens.
 
 ## Not being worked on, and why
 
