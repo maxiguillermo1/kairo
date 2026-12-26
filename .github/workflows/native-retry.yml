@@ -11,6 +11,9 @@ on:
 
 permissions:
   actions: write
+  # The picker is a script in the repo, and it reads the note GitHub leaves on a job.
+  contents: read
+  checks: read
 
 jobs:
   retry:
