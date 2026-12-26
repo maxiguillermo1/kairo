@@ -1,18 +1,12 @@
 # GitHub sometimes has no Mac to give a job: after fifteen minutes it ends the job with no step run
 # ("The job was not acquired by Runner of type hosted"), and the commit shows a red mark for work
 # that never started. This runs such jobs again, up to three more times.
-#
-# It also runs again, one at a time, the runs a later push cancelled before 2026-12-25, when each
-# push cancelled the run of the commit before it. Those runs' own workflow files put them in one
-# group that cancels its members, so two at once would cancel each other: when one ends, this
-# starts the next, newest first. With none left it does nothing, and that step can go.
 name: Retry a job no Mac took
 
 on:
   workflow_run:
-    workflows: [Native, Native measurements, CI, iOS build]
+    workflows: [Native, Native measurements]
     types: [completed]
-  workflow_dispatch:
 
 permissions:
   actions: write
@@ -34,8 +28,8 @@ jobs:
           # and is left failed: running it again would hide a real failure.
           # Decided here and not with a job-level `if`: a skipped job would show on the commit as a
           # check that did not run.
-          if [ -z "$RUN" ] || [ "$ENDED" = success ] || [ "$ATTEMPT" -ge 4 ]; then
-            echo "Nothing to run again (ended ${ENDED:-nothing}, attempt ${ATTEMPT:-none})."
+          if [ "$ENDED" = success ] || [ "$ATTEMPT" -ge 4 ]; then
+            echo "Nothing to run again (ended $ENDED, attempt $ATTEMPT)."
             exit 0
           fi
           never=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
@@ -43,40 +37,4 @@ jobs:
           echo "Jobs that never started: $never"
           if [ "$never" -gt 0 ]; then
             gh run rerun "$RUN" --failed --repo "$REPO"
-            # Let GitHub show it as queued before the step below looks.
-            sleep 20
           fi
-
-      - name: Start the next run a later push cancelled
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          # Runs made before this used the old rule. The first commit under the new one is 650c034.
-          BEFORE: "2026-12-25T21:30:00Z"
-        run: |
-          # Never fails: a red mark here would land on the newest commit for something that is
-          # not about it.
-          set +e
-          for workflow in native.yml ci.yml ios-build.yml; do
-            runs=$(gh api --paginate "repos/$REPO/actions/workflows/$workflow/runs?branch=main&per_page=100&created=%3C$BEFORE" \
-              -q '.workflow_runs[] | [.id, .status, (.conclusion // "none"), .run_attempt] | @tsv')
-            running=$(printf '%s\n' "$runs" | awk -F'\t' 'NF && $2 != "completed"' | wc -l)
-            # Cancelled, and not yet run again three times over.
-            left=$(printf '%s\n' "$runs" | awk -F'\t' '$2 == "completed" && $3 == "cancelled" && $4 < 4 { print $1 }')
-            echo "$workflow: $(printf '%s\n' "$left" | grep -c .) cancelled runs left, $running running"
-            if [ "$running" -gt 0 ]; then
-              continue
-            fi
-            # Newest first. One that can no longer be run again (GitHub allows thirty days) is passed over.
-            for run in $(printf '%s\n' "$left" | head -3); do
-              if [ -n "${DRY_RUN:-}" ]; then
-                echo "would start $run again"
-                break
-              fi
-              if gh run rerun "$run" --failed --repo "$REPO"; then
-                echo "started $run again"
-                break
-              fi
-            done
-          done
-          exit 0
