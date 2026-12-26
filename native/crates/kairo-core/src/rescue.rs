@@ -343,6 +343,36 @@ mod tests {
         assert_eq!(store.entry(day(0)).unwrap().unwrap().note, "after");
     }
 
+    /// Clear All Data, or one day deleted, and then the store is damaged: nothing that was removed
+    /// may come back. The copy, the file a rescue set aside and a copy half made all hold it.
+    #[test]
+    fn what_was_removed_cannot_come_back_from_a_copy() {
+        for clear_everything in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            kept(&path);
+            // As an earlier rescue and a kill mid-copy would have left them.
+            fs::copy(beside(&path, "-copy"), beside(&path, "-damaged")).unwrap();
+            fs::copy(beside(&path, "-copy"), beside(&path, "-copy-coming")).unwrap();
+            {
+                let mut store = Store::open(&path).unwrap();
+                if clear_everything {
+                    store.clear_all().unwrap();
+                } else {
+                    store.delete_day(day(0), 9_000).unwrap();
+                }
+            }
+            for end in ["-copy", "-damaged", "-copy-coming"] {
+                assert!(!beside(&path, end).exists(), "{end} still holds what was removed");
+            }
+            damage(&path, 0);
+            assert!(
+                Store::open_or_rescue(&path).is_err(),
+                "a damaged store came back with days after they were removed"
+            );
+        }
+    }
+
     /// A newer Kairo's file is whole. Going back to a copy would throw its days away.
     #[test]
     fn a_newer_kairos_file_is_not_damage() {
