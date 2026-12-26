@@ -1,10 +1,11 @@
 //! The core against the React Native goals engine's own answers (a differential test).
 //!
 //! `fixtures/goal-engine-corpus.json` holds seeded cases and what that app's `normalizeGoal` and
-//! `goalMath` give for them. It is written and checked by `src/data/model/goalEngineCorpus.test.js`,
-//! so the file is that engine's answers as they are today. Here every case goes through the core,
-//! and any answer that differs fails, with the case printed. A rule that drifts on either side
-//! fails a test: there when the engine changes without the file, here when the core disagrees.
+//! `goalMath` gave for them. The React Native app left this repo on 2026-12-26 (`DECISIONS.md` § 30),
+//! so the file is now a frozen record of its answers and nothing rewrites it. The test that wrote
+//! it is in that app's last commit: `git show 1a1ac8e:src/data/model/goalEngineCorpus.test.js`.
+//! Here every case goes through the core, and any answer that differs fails, with the case printed.
+//! Change the file only for a rule Maxi has decided to change, and say so in `DECISIONS.md`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
