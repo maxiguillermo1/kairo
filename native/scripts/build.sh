@@ -209,14 +209,16 @@ grep -E "^AUDIT allowed" "$LOG" | cut -d'|' -f1-3 | sort | uniq -c | cut -c1-200
 grep -E "^AUDIT measured" "$LOG" | sort | cut -c1-200 | head -60 || true
 # A tap in the audit that did not take and was made again. None is the usual.
 grep -E "^AUDIT retap" "$LOG" | cut -c1-200 | head -20 || true
-# A swipe the calendar did not answer and was made again. None is the usual.
+# A first swipe the calendar did not answer (that test fails), and a tap that left a field without
+# the keyboard and was made again. None is the usual.
 grep -hE "^TOUCH again" "$OUT/xcodebuild-uitests.log" "$OUT/xcodebuild-uitests-wide.log" 2>/dev/null | cut -c1-200 | head -20 || true
-# Each of those is a flaky test, counted so the number can be watched from run to run. A test
-# that fails is never made again: only a tap or a swipe the Simulator dropped is.
+# Each of those is a touch that did not do its work the first time, counted so the number can be
+# watched from run to run. What caused one is not known from the count. A test that fails is never
+# run again.
 AGAIN=$(cat "$OUT"/xcodebuild-uitests*.log 2>/dev/null | grep -cE "^(TOUCH again|AUDIT retap)" || true)
-echo "FLAKY: ${AGAIN:-0} taps or swipes were made again in this run"
+echo "FLAKY: ${AGAIN:-0} taps or swipes did not work the first time in this run"
 # The screens those are on, and any the tests lost their way on.
-sed -n '/^SHOT-BEGIN audit-/,/^SHOT-END/p' "$LOG" || true
+sed -n -E '/^SHOT-BEGIN (audit|fail)-/,/^SHOT-END/p' "$LOG" || true
 if ! grep -q "TEST SUCCEEDED" "$LOG"; then
   # Each failed test, step by step, with what was on the screen when it gave up.
   awk '/^Test Case .* started\.$/ { block = "" }

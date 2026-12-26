@@ -18,8 +18,13 @@ final class DayTests: XCTestCase {
     /// What is on the screen goes to the log, line by line, so a failure in CI can be read without
     /// the result bundle.
     private func printScreen() {
-        for line in XCUIApplication().debugDescription.split(separator: "\n").prefix(200) {
-            print("SCREEN: \(line)")
+        // A sheet is the last thing in the description, after the screen under it, so the end is
+        // printed as well as the start: 200 lines from the top once showed Today and none of Settings.
+        let lines = XCUIApplication().debugDescription.split(separator: "\n")
+        for line in lines.prefix(200) { print("SCREEN: \(line)") }
+        if lines.count > 200 {
+            print("SCREEN: ... \(max(0, lines.count - 360)) lines left out ...")
+            for line in lines.dropFirst(200).suffix(160) { print("SCREEN: \(line)") }
         }
     }
 
@@ -28,11 +33,14 @@ final class DayTests: XCTestCase {
     private func focus(_ field: XCUIElement, line: UInt = #line) {
         // A slow Simulator can take longer than one wait to hand over the keyboard, so a tap is
         // repeated only when the field still has none.
-        for _ in 0..<3 {
+        for attempt in 1...3 {
             if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
             field.tap()
             let focused = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
             if XCTWaiter().wait(for: [focused], timeout: 8) == .completed { return }
+            // Said each time, so how often a tap leaves the field without the keyboard can be counted.
+            // Why it happens is not known.
+            print("TOUCH again | keyboard | tap \(attempt) left the field without the keyboard after 8 seconds")
         }
         if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
         printScreen()
@@ -54,8 +62,15 @@ final class DayTests: XCTestCase {
         while Date() < deadline {
             // The list in front: with Settings open, the first list is the day's, under the sheet.
             let lists = XCUIApplication().collectionViews.allElementsBoundByIndex
-            if swipes < 8, let list = lists.last(where: \.isHittable) {
-                list.swipeUp(velocity: .slow)
+            if swipes < 8 {
+                if let list = lists.last(where: \.isHittable) {
+                    list.swipeUp(velocity: .slow)
+                } else {
+                    // Neither list said it could be touched while Settings was open (run 52019912701),
+                    // so nothing was scrolled and a row below the first screenful was never found.
+                    // A finger on the screen scrolls whatever is in front.
+                    XCUIApplication().swipeUp(velocity: .slow)
+                }
                 swipes += 1
             }
             if element.waitForExistence(timeout: 1.5) { return }

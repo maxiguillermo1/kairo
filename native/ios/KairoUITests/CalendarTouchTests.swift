@@ -30,22 +30,41 @@ final class CalendarTouchTests: XCTestCase {
         return arrow.value as? String ?? ""
     }
 
-    /// A swipe, made again when the calendar did not answer it. Once, on a CI Mac, the first two
-    /// tests on an iPhone Simulator that had just started had their swipes go unanswered, minutes
-    /// after the same tests passed on the iPad in the same job and with the scroll test passing
-    /// right after them (run 51897128964). The cause is not known; a synthesized swipe delivered too
-    /// slowly to be one is the guess. A frozen calendar answers none of the three, so it still
-    /// fails. A swipe made again is printed, so how often shows.
+    /// A swipe the calendar must answer the first time. These tests are where one swipe is held to
+    /// working, so a swipe that goes unanswered fails the test even when a later one is answered.
+    /// It is made again only to say which failure this is: a calendar that answers no swipe (frozen,
+    /// as on the Duo) or one that missed a single swipe. Why a single swipe is missed is not known.
+    /// It happened once, on an iPhone Simulator that had just started (run 51897128964), and in none
+    /// of the eight runs read after it; until 2026-12-26 a second try was allowed to pass the test.
     private func swipe(_ app: XCUIApplication, _ span: String, from: (CGFloat, CGFloat), to: (CGFloat, CGFloat), _ why: String, until holds: (String) -> Bool) {
-        for attempt in 1...3 {
+        drag(app, from: from, to: to)
+        if answered(app, span, holds) { return }
+        let first = shown(app, span)
+        printPicture(of: "\(span) swipe unanswered")
+        var later = 0
+        for attempt in 2...3 where later == 0 {
             drag(app, from: from, to: to)
-            for _ in 0..<8 {
-                if holds(shown(app, span)) { return }
-                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-            }
-            print("TOUCH again | \(span) | swipe \(attempt) was not answered")
+            if answered(app, span, holds) { later = attempt }
         }
-        XCTFail("\(why): it shows \(shown(app, span))")
+        let after = later > 0 ? "swipe \(later) was answered" : "two more were not answered either"
+        print("TOUCH again | \(span) | swipe 1 was not answered within 2 seconds and it showed \(first); \(after); it shows \(shown(app, span)) now")
+        XCTFail("\(why): the first swipe was not answered (it showed \(first)); \(after). The cause is not known.")
+    }
+
+    /// Whether the title became what the swipe should make it, looked at for two seconds.
+    private func answered(_ app: XCUIApplication, _ span: String, _ holds: (String) -> Bool) -> Bool {
+        for _ in 0..<8 {
+            if holds(shown(app, span)) { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return false
+    }
+
+    /// The screen as a picture in the log, where a failed run can be read from (`build.sh` prints it).
+    private func printPicture(of what: String) {
+        guard let jpeg = XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.35) else { return }
+        let name = "fail-" + what.lowercased().map { $0.isLetter ? String($0) : "-" }.joined()
+        print("SHOT-BEGIN \(name)\n\(jpeg.base64EncodedString(options: .lineLength76Characters))\nSHOT-END")
     }
 
     func testTheYearScrollsAndStillDoesAfterAPressAndDrag() {
