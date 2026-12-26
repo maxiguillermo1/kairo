@@ -25,14 +25,6 @@ export function resolveProjectRoot(projectRoot) {
 
 /**
  * @param {string} projectRoot
- * @returns {boolean}
- */
-export function projectPathHasSpaces(projectRoot) {
-  return /\s/.test(resolveProjectRoot(projectRoot));
-}
-
-/**
- * @param {string} projectRoot
  * @param {{ strict?: boolean }} [options]
  */
 export function assertDevEnvironment(projectRoot, options = {}) {

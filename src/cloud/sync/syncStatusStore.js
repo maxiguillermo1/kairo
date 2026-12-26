@@ -19,9 +19,3 @@ export function subscribeSyncStatus(listener) {
     listener(status, detail);
     return () => listeners.delete(listener);
 }
-/** @internal Jest */
-export function resetSyncStatusForTests() {
-    status = 'idle';
-    detail = undefined;
-    listeners.clear();
-}

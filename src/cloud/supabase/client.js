@@ -25,7 +25,3 @@ export function getSupabaseClient() {
     });
     return client;
 }
-/** @internal Jest — reset singleton. */
-export function resetSupabaseClientForTests() {
-    client = null;
-}

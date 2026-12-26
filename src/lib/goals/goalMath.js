@@ -141,18 +141,6 @@ function insightMessage(goal, streak, percent) {
         message = 'One clear milestone is enough to begin.';
     return message;
 }
-export function buildGoalInsight(goal, today = getToday()) {
-    const c = canonicalizeGoalModel(goal);
-    const streak = goalStreakFromCompleted(completedDateSet(c.history), today);
-    const percent = Math.round(goalProgressPercent(goal));
-    const message = insightMessage(goal, streak, percent);
-    return {
-        id: `${goal.id}:insight:${today}`,
-        tone: 'encouraging',
-        message,
-        createdAt: wallClockMs(),
-    };
-}
 export function computeGoalProgress(goal, today = getToday()) {
     const c = canonicalizeGoalModel(goal);
     const completed = completedDateSet(c.history);
@@ -190,12 +178,4 @@ export function goalsDisplaySame(prev, next) {
             return false;
     }
     return true;
-}
-export function todayGoalPreview(goals) {
-    return sortGoalsForDisplay(goals.filter((goal) => goal.status === 'active')).slice(0, 3).map((goal) => ({
-        ...goal,
-        history: [...goal.history],
-        milestones: [...goal.milestones],
-        reminder: goal.reminder ? { ...goal.reminder, weekdays: [...goal.reminder.weekdays] } : null,
-    }));
 }

@@ -6,7 +6,6 @@
  * share one SQLite connection. `withTransactionAsync` must not overlap across domains.
  */
 let writeTail = Promise.resolve();
-let writeLockDepth = 0;
 let sqliteTxDepth = 0;
 /** Serializes all SQLite mutating work on the shared connection. */
 export async function withKairoSqliteWriteLock(op) {
@@ -16,12 +15,10 @@ export async function withKairoSqliteWriteLock(op) {
         release = r;
     });
     await prev;
-    writeLockDepth += 1;
     try {
         return await op();
     }
     finally {
-        writeLockDepth -= 1;
         release();
     }
 }
@@ -49,14 +46,9 @@ export async function runInKairoSqliteTransaction(db, task) {
 /** @internal Jest only */
 export function resetKairoSqliteWriteLockForTests() {
     writeTail = Promise.resolve();
-    writeLockDepth = 0;
     sqliteTxDepth = 0;
 }
 /** @internal Jest only */
 export function getSqliteTxDepthForTests() {
     return sqliteTxDepth;
-}
-/** @internal Jest only */
-export function getWriteLockDepthForTests() {
-    return writeLockDepth;
 }

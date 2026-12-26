@@ -72,11 +72,3 @@ export async function benchmarkColdEntriesLoad(options) {
         payloadApproxBytes: JSON.stringify(record).length,
     };
 }
-/** Dev/Jest helper: summarize whether a tier exceeds a soft ms budget. */
-export function exceedsSoftColdLoadBudget(coldLoadMs, entryCount) {
-    if (entryCount <= 1000)
-        return coldLoadMs > 250;
-    if (entryCount <= 5000)
-        return coldLoadMs > 750;
-    return coldLoadMs > 1500;
-}
