@@ -46,8 +46,23 @@ final class AccessibilityTests: XCTestCase {
         everyLook("Evening reminder", ["-KairoOpen", "settings"], environment: ["KAIRO_NOTIFY_ANSWER": "yes"]) { app in
             let toggle = app.switches["Evening Reminder"]
             self.find(toggle, in: app)
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-            XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 15), "turned on, the reminder shows no time")
+            // What this audit needs is the rows that show once the reminder is on. Whether one tap
+            // turns it on is EveningTests' to hold. Here a tap that did not take is shown and counted,
+            // not hidden: once, the first launch's tap left no time showing and nothing said which of
+            // the two had gone wrong (run 51878497661).
+            let isOn = NSPredicate(format: "value == '1'")
+            for attempt in 1...2 {
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+                let turned = XCTNSPredicateExpectation(predicate: isOn, object: toggle)
+                if XCTWaiter().wait(for: [turned], timeout: 10) == .completed { break }
+                self.printPicture(of: "evening tap \(attempt) missed")
+                print("AUDIT retap | Evening reminder | tap \(attempt) left the switch off")
+            }
+            XCTAssertEqual(toggle.value as? String, "1", "two taps left the reminder off")
+            if !app.datePickers.firstMatch.waitForExistence(timeout: 15) {
+                self.printPicture(of: "evening on with no time")
+                XCTFail("turned on, the reminder shows no time")
+            }
         }
     }
 
@@ -156,8 +171,8 @@ final class AccessibilityTests: XCTestCase {
     /// unsupported", so what it cannot see is measured here: the smallest style is 40 points there.
     private func everyTextIsLarge(_ app: XCUIApplication, _ screen: String) {
         // One read of the screen. Asking each text for its frame and its label read the whole screen
-        // again each time, and a day sheet over the year has hundreds of texts under it: one of those
-        // reads ran out of time on a slow CI Mac (run 51860797263).
+        // again each time, about forty reads for a day sheet's ten texts, each of the sheet and the
+        // year's hundreds of days under it: one ran out of time on a slow CI Mac (run 51860797263).
         guard let whole = Self.read(app) else {
             XCTFail("\(screen) could not be read at the largest text")
             return
