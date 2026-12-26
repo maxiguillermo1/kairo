@@ -1,5 +1,7 @@
 # Should synced journal notes be end-to-end encrypted before 1.0?
 
+> A record from when this repo also held the React Native app. That app was removed on 2026-12-26 (`DECISIONS.md` § 30). Paths under `src/`, `scripts/` and `npm` commands named here are in its last commit, `1a1ac8e`: read one with `git show 1a1ac8e:<path>`.
+
 Gate 4 asks it (`SHIP_BAR.md`, order of work 5). This brief sets out what Kairo does today, what the closest apps and the rules say, what it would cost, and three choices. The choice is Maxi's. It changes what a person must keep safe and what Kairo can recover for them, and no test settles that. Written 2026-12-07.
 
 ## What Kairo does today

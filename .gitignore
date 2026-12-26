@@ -1,72 +1,29 @@
-# Expo
-.expo/
-.metro-cache/
-dist/
-web-build/
-# Scratch output from export and alias checks
-.tmp-*/
-
-# Node
-node_modules/
-npm-debug.log*
-yarn-error.log*
-
-# Native builds (if ejected)
-ios/
-android/
-
 # macOS
 .DS_Store
 *.pem
 
 # Environment
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
 
 # Supabase CLI local link state
 supabase/.temp/
 
-# Agent skills (local install via npx skills add)
+# Agent and editor local state
 .agents/
 skills-lock.json
-
-# Local dev runtime (kairo CLI logs/pids)
-.runtime/
-
-# Names the plant a running planted-bug check has in (scripts/check-planted-sync-bugs.mjs)
-.planted-bug.json
-
-# Bundled Expo Go app (large binary; install via Expo instead)
-Expo-Go-*.tar.app/
-
-# Cursor local MCP config
 .cursor/
-
-# Editor
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# Claude Code personal settings (shared settings live in .claude/settings.json)
 .claude/settings.local.json
-
-# Testing
-coverage/
-
-# TypeScript
-*.tsbuildinfo
 
 # Temporary files
 *.log
+.tmp-*/
 
-# Native Kairo (native/): the Swift sources live in native/ios, which the Expo rule above would hide.
-!/native/ios/
-# The one-command phone update, where Media Vault keeps its own: scripts/ios/phone.sh.
-!/scripts/ios/
+# Native Kairo: what a build makes
 /native/target/
 /native/build/
 /native/ios/Generated/
@@ -76,5 +33,5 @@ coverage/
 /native/ios/Info.plist
 /native/ios/KairoWidgets-Info.plist
 
-# Python bytecode from the native scripts
+# Python bytecode from the scripts
 __pycache__/

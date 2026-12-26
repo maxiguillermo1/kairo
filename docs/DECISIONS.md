@@ -1,5 +1,7 @@
 ## Kairo — Owner Decisions (5-year mindset)
 
+> A record from when this repo also held the React Native app. That app was removed on 2026-12-26 (`DECISIONS.md` § 30). Paths under `src/`, `scripts/` and `npm` commands named here are in its last commit, `1a1ac8e`: read one with `git show 1a1ac8e:<path>`.
+
 This doc captures *implicit decisions* that are easy to accidentally break as the codebase grows.
 If you change one of these, update this doc and the relevant module comments.
 
@@ -259,6 +261,16 @@ If you change one of these, update this doc and the relevant module comments.
 - **A kill while the safety copy is made** (added the same night): a second process changes a note and copies, over and over, and is killed inside a copy at least eight times (`kairo-core/tests/killed_mid_copy.rs`). The store is whole, and when it is then ruined the days come back from the last copy that was finished. A planted break, the copy written straight under its final name, failed it.
 - **Found by that planted break and fixed**: an empty file is a database SQLite calls whole. A damaged store beside an empty copy opened as a Kairo with no days and said they had come back. A copy now has to be a Kairo store to be used. With no store at all, an empty copy is ignored and a new Kairo opens.
 - **Not covered**: a full phone while the copy is made (it fails without touching the old copy, by the order of its steps, not by a test). Photos are files of their own. An iPhone backup restore has not been tried.
+
+### 30) The repo is native Kairo only; sign in and sync are built into it now; the quiet look is the look
+
+- **Decision** (Maxi, 2026-12-26, three answers to three questions asked together).
+- **The React Native app is removed.** Decision 25 kept it until the native app did everything it did. Maxi chose to delete it now, knowing it was the only place sign in and sync worked: the repo held two apps, and that was the weight he wanted gone. Out: `src/` (26,588 lines), its 138 test files, its toolchain and 39 of its scripts, four workflows and about fifty docs. Its last commit is `1a1ac8e`.
+- **What was kept from it, and why.** `supabase/`, with the row-level security and advisor checks: it is the backend native sign in and sync will use. The sync design and the November audit: every sync bug that was found and fixed is a rule the native build has to hold. The decisions above this one.
+- **What was given up.** The two-phone property tests, the planted sync bugs and the mutation check ran against the JavaScript. They are in `1a1ac8e` to be ported, not in CI. Until the native core has its own, no test here holds a sync rule.
+- **Sign in and sync are built into native now**, before any TestFlight. This reverses "1.0 is local only" (2026-12-13). It is weeks of work, and it changes Kairo's promise: today the app makes no network call and its privacy manifest says so. Before the first call exists there is a written privacy review, and Maxi's answers to the open choices in `engineering/ACCOUNTS.md` and `engineering/NOTES_ENCRYPTION.md`. Nothing is deployed to Supabase without his yes.
+- **Kairo 2 Look becomes the default**, with the classic look kept as a choice in Settings (decision 28 holds: the look is Kairo's own).
+- **A prototype mode** (Maxi, the same day): a switch in Settings that shows Kairo as it would look after years of use, with a made-up person's days back to 2010. It reads from a store of its own and never touches the person's days. The days are simulated in the core from a seed; the notes are written for Kairo, not quotes from anyone.
 
 ### Good vs bad extensions
 

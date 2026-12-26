@@ -1,5 +1,7 @@
 # Sync design, November 2026
 
+> A record from when this repo also held the React Native app. That app was removed on 2026-12-26 (`DECISIONS.md` § 30). Paths under `src/`, `scripts/` and `npm` commands named here are in its last commit, `1a1ac8e`: read one with `git show 1a1ac8e:<path>`.
+
 **Status:** decisions D1–D5 settled 2026-11-28 (see the end). Implemented: steps 1–4, 6 and 7. Step 5 was dropped (see §2). D6 is moot for existing users, because Kairo has never shipped (2026-12-06).
 **Scope:** audit rows 8, 11 and 33, plus three problems found while writing this (rows 34–36), and what journal text sync uploads.
 **Applies to:** builds with `EXPO_PUBLIC_SUPABASE_*` set. Whether production EAS builds set them is still unchecked (it needs an EAS login).

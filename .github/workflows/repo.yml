@@ -1,0 +1,65 @@
+# The checks every push must pass whatever it touched, each depending only on the commit.
+# `docs` holds the docs a session reads first to files that exist, and looks for secrets.
+# `backend` starts a local Supabase with the repo's migrations and checks row-level security and
+# Supabase's advisors against it (gate 4 in docs/engineering/SHIP_BAR.md).
+# The app's own checks are in native.yml, which runs when native/ changes.
+name: Repo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Every commit on main keeps its own result: a newer push does not cancel an older one's run, which
+# showed as a red mark on a commit that had nothing wrong. A pull request's older runs are replaced.
+concurrency:
+  group: repo-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: The docs check judges planted docs as it should
+        run: python3 scripts/check_docs.py --self-test
+
+      - name: The docs name only files that are there
+        run: python3 scripts/check_docs.py
+
+      - name: No secret in a tracked file
+        run: node scripts/check-secrets-not-committed.mjs
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      - name: Start Supabase with Kairo's migrations
+        # config.toml turns on Sign in with Apple without a client_id, and the CLI refuses to start
+        # without one. These checks never sign in, so CI turns it off in its own checkout only.
+        run: |
+          sed -i '/^\[auth\.external\.apple\]/,/^\[/ s/^enabled = true/enabled = false/' supabase/config.toml
+          supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Row-level security against planted policies (gate 4)
+        run: |
+          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          eval "$(supabase status -o env)"
+          DATABASE_URL="$DB_URL" node scripts/check-rls-policies.mjs
+
+      - name: Supabase's advisors, with planted findings they must catch (gate 4)
+        run: |
+          eval "$(supabase status -o env)"
+          DATABASE_URL="$DB_URL" node scripts/check-supabase-advisors.mjs

@@ -14,7 +14,7 @@
  * a time (broken policies, broken functions, a table nobody probes) and each must be caught. The
  * original comes back after each.
  *
- * Usage: DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run check:rls
+ * Usage: DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres node scripts/check-rls-policies.mjs
  */
 import { localDatabaseUrl, policySql as policiesOf, psql, psqlOrThrow, quote } from './lib/localDatabase.mjs';
 

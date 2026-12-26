@@ -1,5 +1,7 @@
 # The native rebuild
 
+> A record from when this repo also held the React Native app. That app was removed on 2026-12-26 (`DECISIONS.md` § 30). Paths under `src/`, `scripts/` and `npm` commands named here are in its last commit, `1a1ac8e`: read one with `git show 1a1ac8e:<path>`.
+
 Decision 25 (`docs/DECISIONS.md`): Kairo becomes a native iPhone app, Swift screens over a Rust core. This file is the plan, what is done, and how each part is checked. It changes as the work does.
 
 ## Finish line

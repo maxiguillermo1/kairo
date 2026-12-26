@@ -12,8 +12,7 @@ there is one copy of each.
 `bash native/scripts/verify.sh` runs every check native Kairo has: Rust format, Clippy with
 warnings as errors, the tests with a floor on how many must run, and the palette, privacy-manifest,
 entitlement, phone-script and bindings checks. On a Mac it also builds the app and runs every UI
-test, and fails unless each declared test ran. CI's core job runs this same script. The React
-Native app's gate is `npm run validate`.
+test, and fails unless each declared test ran. CI's core job runs this same script.
 
 A run that ran no tests, skipped a test that may not skip, or lost tests below the floor is a
 failure, not a pass. Do not report a check as passing unless you ran it and read its result.
@@ -28,7 +27,7 @@ Mechanical rules are enforced by the checks above, not by this file. What needs 
 2. **During.** Make the smallest change that does it. No speculative abstraction, no unrelated
    edits. A bug fix lands with a test that failed before it. A new check is shown to fail on a
    planted break.
-3. **After.** Read your own diff. Run `verify.sh` (and `npm run validate` for the React Native app).
+3. **After.** Read your own diff. Run `verify.sh`.
    For UI, look at the screens it changed. For anything performance-sensitive, measure before and
    after. Ask for an independent review of anything consequential, and fix what it finds or say
    why not.

@@ -1,5 +1,7 @@
 # Accounts and sync for native Kairo (1.1)
 
+> A record from when this repo also held the React Native app. That app was removed on 2026-12-26 (`DECISIONS.md` § 30). Paths under `src/`, `scripts/` and `npm` commands named here are in its last commit, `1a1ac8e`: read one with `git show 1a1ac8e:<path>`.
+
 1.0 ships with everything on the phone and no account (Maxi, 2026-12-13). This is the plan for 1.1. Written 2026-12-13. Read `NOTES_ENCRYPTION.md` first; this builds on it.
 
 ## What a person sees

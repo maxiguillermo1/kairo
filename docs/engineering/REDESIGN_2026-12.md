@@ -1,5 +1,7 @@
 # The 2026-12 redesign: three directions and the choice
 
+> A record from when this repo also held the React Native app. That app was removed on 2026-12-26 (`DECISIONS.md` § 30). Paths under `src/`, `scripts/` and `npm` commands named here are in its last commit, `1a1ac8e`: read one with `git show 1a1ac8e:<path>`.
+
 Rendered from commit `a384a93` in CI's iPhone Simulator, same demo year, light and dark. A Debug
 build launched with `-KairoLook native`, `glass` or `signature` draws one.
 

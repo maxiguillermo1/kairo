@@ -8,7 +8,7 @@
  * Then it plants one finding of each kind Kairo has had, in a transaction it rolls back, and fails
  * if the lints miss any. A lint that misses its plant checks nothing.
  *
- * Usage: DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run check:advisors
+ * Usage: DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres node scripts/check-supabase-advisors.mjs
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

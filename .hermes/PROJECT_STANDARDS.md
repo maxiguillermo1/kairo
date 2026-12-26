@@ -1,5 +1,7 @@
 # Project Standards — Kairo
 
+> Written when this repo also held the React Native app, which was removed on 2026-12-26 (`docs/DECISIONS.md` § 30). Rules here about `src/` and `npm` commands describe that app; for the native app read `CLAUDE.md`.
+
 Version: 1.0  
 Repository: kairo (v0.6.0)
 

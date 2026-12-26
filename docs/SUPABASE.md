@@ -1,5 +1,7 @@
 # Kairo — Supabase cloud architecture
 
+> A record from when this repo also held the React Native app. That app was removed on 2026-12-26 (`DECISIONS.md` § 30). Paths under `src/`, `scripts/` and `npm` commands named here are in its last commit, `1a1ac8e`: read one with `git show 1a1ac8e:<path>`.
+
 **Status:** Implemented (v1.x). Supabase Postgres is the **cloud source of truth** when the user is signed in. Local SQLite + AsyncStorage remain a **cache** for fast UI, offline viewing, and pending sync.
 
 ## Quick setup
