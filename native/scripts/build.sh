@@ -197,6 +197,8 @@ grep -E "^AUDIT allowed" "$LOG" | cut -d'|' -f1-3 | sort | uniq -c | cut -c1-200
 grep -E "^AUDIT measured" "$LOG" | sort | cut -c1-200 | head -60 || true
 # A tap in the audit that did not take and was made again. None is the usual.
 grep -E "^AUDIT retap" "$LOG" | cut -c1-200 | head -20 || true
+# A swipe the calendar did not answer and was made again. None is the usual.
+grep -hE "^TOUCH again" "$OUT/xcodebuild-uitests.log" "$OUT/xcodebuild-uitests-wide.log" 2>/dev/null | cut -c1-200 | head -20 || true
 # The screens those are on, and any the tests lost their way on.
 sed -n '/^SHOT-BEGIN audit-/,/^SHOT-END/p' "$LOG" || true
 if ! grep -q "TEST SUCCEEDED" "$LOG"; then
