@@ -203,7 +203,18 @@ final class AccessibilityTests: XCTestCase {
             }
         }
         print("AUDIT measured | \(screen) | \(measured) of \(texts.count) texts at the largest size")
+        // A screen that measures none says nothing about its text. Two are meant to: the rest must
+        // measure some, or the screen lost its text or this check lost its way to it.
+        if measured == 0 {
+            XCTAssertTrue(Self.nothingToMeasure.contains(screen), "\(screen): none of its \(texts.count) texts was measured at the largest size")
+        } else {
+            XCTAssertFalse(Self.nothingToMeasure.contains(screen), "\(screen) has text to measure now: take it off the list of screens that have none")
+        }
     }
+
+    /// Screens where every text is the system's own (a bar, the segments, a picker's wheel) or is in
+    /// the picture that is shared, which has one size whatever the text size is.
+    private static let nothingToMeasure: Set<String> = ["Share Year", "Reminder time"]
 
     /// The whole screen as one tree, read once. Three tries, as the audit has, for a stalled CI Mac.
     private static func read(_ app: XCUIApplication) -> (any XCUIElementSnapshot)? {
