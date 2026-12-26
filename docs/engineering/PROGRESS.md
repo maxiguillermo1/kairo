@@ -18,7 +18,7 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 1. Launch: profile where the 270 ms of the month's first read goes (`profile-launch.sh`, Mac, by hand), then fix that one thing. Usable Today is 12 to 24 % slower than `bfc6a26` in the Simulator over three runs; on Maxi's phone it is 185 ms at `ee6385b`. Also look at the tab test, 16 % slower than `b2c7dc7` in one run.
 1b. A finger on every screen: the calendar was frozen and no test touched it. Drive scroll, swipe and fold on each.
 2. The first 60 seconds: from the welcome to a first mood with nothing in the way.
-3. Data safety on the native store: done for a kill, a full phone, a damaged file and a schema step (decision 29). Left: a kill or a full phone while the safety copy is made, and an iPhone backup restore on a phone.
+3. Data safety on the native store: done for a kill, a full phone, a damaged file and a schema step (decision 29). Left: a full phone while the safety copy is made, and an iPhone backup restore on a phone.
 4. Split `Timeline` in small steps, every test unchanged.
 5. Payments: a proposal with numbers. Nothing is built without Maxi's yes.
 6. Encrypted sync for 1.1: Maxi's choice in `NOTES_ENCRYPTION.md` comes before any code.
@@ -37,6 +37,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
+
+- **2026-12-25, 8:30 pm** The safety copy under a kill (decision 29, continued). `tests/killed_mid_copy.rs` kills a process inside a copy at least eight times: the store is whole and the last finished copy brings the days back. Its planted break (the copy written straight under its final name) failed the test in a way that showed a real hole: a damaged store beside an empty copy opened as an empty Kairo and said the days had come back. Fixed: a copy must be a Kairo store (`usable_copy` reads `user_version`), with a failing test first. A second planted break (the unfinished copy not removed first) was not caught by the kill test, since SQLite writes the copy only at its end, so a unit test now leaves a written, unnamed copy in place and makes the next one. All four earlier commits are green: `1f0ebc1`, `783c816`, `9485549` in full, `f21f983` with its audit half still running.
 
 - **2026-12-25, late** `1f0ebc1` is 10 of 10 after its audit half ran again, and `9485549` is 9 of 9 on its first try, with the kill test passing on Linux and on both Macs. The snapshot check is proven there: `AUDIT measured` shows a count on all nineteen screens. It also shows two screens where the largest-text check measures nothing, as before but unseen until now: Share Year (0 of 17, every text is in the picture, the bar or the segments) and Reminder time (0 of 2). A correction to the entry below: a day sheet has ten texts, not hundreds. The cost was about forty reads of a screen that holds the year's hundreds of days. `783c816`: its audit half failed once on a different test, `testEveningReminder`, in the first of its three launches: after the tap on the switch no time showed in 15 s, and the same steps passed in the next launch (run 51878497661). Cause not known: the log does not say whether the tap missed or the app showed no time. The test now waits for the switch to read on, taps once more if it does not, prints `AUDIT retap` and a picture when that happens, and prints a picture if the switch is on with no time. One tap turning it on is still held by `EveningTests`. The retry workflow reran that run because its other half had found no Mac.
 

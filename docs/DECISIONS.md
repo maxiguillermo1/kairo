@@ -256,7 +256,9 @@ If you change one of these, update this doc and the relevant module comments.
 - **A step to a newer schema that fails** leaves the file at the schema it was, with none of the step's changes. A planted break, the step run outside its transaction, left half of it and failed the test.
 - **A dead battery**: the store now asks for a real flush to the drive (`PRAGMA checkpoint_fullfsync`) when the write-ahead log is folded into the file. Kairo builds its own SQLite, so it has none of Apple's changes, and on an iPhone a plain `fsync` can leave bytes in the drive's cache. A commit is not slowed: the flush happens only at a checkpoint.
 - **Evidence for the last one**: read at the source, sqlite.org/pragma.html and the bundled `sqlite3.c` (`F_FULLFSYNC` is used when the flag is set). It is inferred, not proven: proving it means cutting power to a phone mid-checkpoint. A test holds that the setting is on.
-- **Not covered**: a kill or a full phone while the safety copy is being made is reasoned from the order of its steps (the new copy takes the old one's name last), not tested. Photos are files of their own. An iPhone backup restore has not been tried.
+- **A kill while the safety copy is made** (added the same night): a second process changes a note and copies, over and over, and is killed inside a copy at least eight times (`kairo-core/tests/killed_mid_copy.rs`). The store is whole, and when it is then ruined the days come back from the last copy that was finished. A planted break, the copy written straight under its final name, failed it.
+- **Found by that planted break and fixed**: an empty file is a database SQLite calls whole. A damaged store beside an empty copy opened as a Kairo with no days and said they had come back. A copy now has to be a Kairo store to be used. With no store at all, an empty copy is ignored and a new Kairo opens.
+- **Not covered**: a full phone while the copy is made (it fails without touching the old copy, by the order of its steps, not by a test). Photos are files of their own. An iPhone backup restore has not been tried.
 
 ### Good vs bad extensions
 

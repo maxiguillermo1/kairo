@@ -48,7 +48,7 @@ impl Store {
     /// Kairo's file or a locked phone, is not damage and is returned as it is.
     pub fn open_or_rescue(path: &Path) -> Result<(Store, Opened), CoreError> {
         let copy = beside(path, "-copy");
-        let damage = if !path.exists() && copy.exists() {
+        let damage = if !path.exists() && Store::usable_copy(&copy).is_ok() {
             None
         } else {
             match Store::open(path).and_then(|store| store.sound().map(|()| store)) {
@@ -86,6 +86,14 @@ impl Store {
         // Read only: looking at the copy must not change it.
         let conn = rusqlite::Connection::open_with_flags(copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Store::check(&conn)?;
+        // An empty file is a database SQLite calls whole, and it holds nobody's days.
+        let schema: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if schema < 1 {
+            return Err(CoreError::Storage(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOTADB),
+                Some("the copy holds no Kairo".to_owned()),
+            )));
+        }
         Ok(made)
     }
 
@@ -292,6 +300,47 @@ mod tests {
             assert!(Store::open_or_rescue(&path).is_err());
             assert_eq!(fs::read(&path).unwrap(), before);
         }
+    }
+
+    /// An empty file is a database SQLite calls whole. Opening from it would swap a damaged year for
+    /// no days at all and say they had come back.
+    #[test]
+    fn a_copy_that_holds_no_kairo_is_not_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        fs::write(beside(&path, "-copy"), b"").unwrap();
+        damage(&path, 0);
+        let before = fs::read(&path).unwrap();
+        assert!(Store::open_or_rescue(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        // With no store at all beside it, it is no reason to refuse a new Kairo either.
+        let new = dir.path().join("new.db");
+        fs::write(beside(&new, "-copy"), b"").unwrap();
+        let (store, opened) = Store::open_or_rescue(&new).unwrap();
+        assert_eq!(opened, Opened::AsKept);
+        assert_eq!(store.count().unwrap(), 0);
+    }
+
+    /// A kill after a copy was written and before it took the old one's name leaves the written
+    /// file there. SQLite will not write a copy over a file, so it has to go first.
+    #[test]
+    fn a_copy_left_unfinished_does_not_stop_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        fs::copy(beside(&path, "-copy"), beside(&path, "-copy-coming")).unwrap();
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.set_note(day(0), "after", 9_000).unwrap();
+            assert!(store.keep_copy().unwrap());
+        }
+        assert!(!beside(&path, "-copy-coming").exists());
+        damage(&path, 0);
+        let (store, opened) = Store::open_or_rescue(&path).unwrap();
+        assert!(matches!(opened, Opened::FromCopy(_)));
+        assert_eq!(store.entry(day(0)).unwrap().unwrap().note, "after");
     }
 
     /// A newer Kairo's file is whole. Going back to a copy would throw its days away.
