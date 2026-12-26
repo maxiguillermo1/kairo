@@ -10,5 +10,16 @@ enum Prototype {
     static let file = "prototype.db"
     static let photos = "prototype-photos"
 
-    static var on: Bool { UserDefaults.standard.bool(forKey: key) }
+    /// Whether this build has Prototype Mode at all: a Debug build, or the build `phone.sh` puts on
+    /// Maxi's own iPhone (`KAIRO_OWNER`). The build `testflight.sh` archives has neither, so a
+    /// tester never sees the switch and a saved setting cannot turn it on there.
+    static var offered: Bool {
+        #if DEBUG || KAIRO_OWNER
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    static var on: Bool { offered && UserDefaults.standard.bool(forKey: key) }
 }

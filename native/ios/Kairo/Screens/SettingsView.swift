@@ -77,10 +77,12 @@ struct SettingsView: View {
                     Text("A quiet page where the moods are the only color.").foregroundStyle(Color.quiet)
                 }
 
-                Section {
-                    Toggle("Prototype Mode", isOn: $prototype)
-                } footer: {
-                    Text("Kairo after years of use, with a made-up person's days since 2010. Your own days are kept apart and are not touched.").foregroundStyle(Color.quiet)
+                if Prototype.offered {
+                    Section {
+                        Toggle("Prototype Mode", isOn: $prototype)
+                    } footer: {
+                        Text("Kairo after years of use, with a made-up person's days since 2010. Your own days are kept apart and are not touched.").foregroundStyle(Color.quiet)
+                    }
                 }
 
                 Section {

@@ -79,6 +79,7 @@ say "Building and signing for the iPhone (a few minutes the first time)"
 xcodebuild -project "$PROJECT" -scheme Kairo -configuration Release \
   -destination "id=$ID" -derivedDataPath build/ios \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+  SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) KAIRO_OWNER' \
   ARCHS=arm64 build > "$LOG" 2>&1 || true
 grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$LOG" | head -20 || true
 if ! grep -q "BUILD SUCCEEDED" "$LOG"; then
