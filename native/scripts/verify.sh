@@ -31,18 +31,33 @@ python3 scripts/check_test_log.py cargo "$LOGS/cargo.log" --at-least "$CORE_TEST
 step "The test-run check catches planted logs"
 python3 scripts/check_test_log.py --self-test
 
+step "The check of what GitHub verified catches planted check runs"
+python3 scripts/check_ci_evidence.py --self-test
+# Prototype Mode is in Debug builds and the build phone.sh makes for Maxi's iPhone (KAIRO_OWNER).
+# The build that goes to testers must not be made with it.
+if grep -q "KAIRO_OWNER" scripts/testflight.sh; then fail "testflight.sh builds with KAIRO_OWNER, which would give testers Prototype Mode"; fi
+grep -q "KAIRO_OWNER" scripts/phone.sh || fail "phone.sh no longer builds with KAIRO_OWNER, so Maxi's iPhone would lose Prototype Mode"
+
 step "The tests a push runs on a Mac are tests that exist"
 # build.sh's SMOKE list names tests by hand. A wrong name would show only on the Mac, a quarter of
-# an hour in: an empty log against the real sources fails here for a name that is not declared.
-SMOKE=$(sed -n '/^SMOKE=(/,/^)/p' scripts/build.sh | grep -E '^ +[A-Za-z]+/test' | tr -d ' ')
+# an hour in. The checker judges the list by its exit status (0 good, 1 a wrong list, 2 or 3 it
+# could not judge), and nothing here reads its words: a pipe into grep under `pipefail` once made
+# this step pass a name that is no test.
+SMOKE_BLOCK=$(sed -n '/^SMOKE=(/,/^)/p' scripts/build.sh)
+SMOKE=$(printf '%s\n' "$SMOKE_BLOCK" | grep -E '^ +[A-Za-z]+/test' | tr -d ' ' || true)
 [ -n "$SMOKE" ] || fail "build.sh has no SMOKE list"
-: > "$LOGS/empty.log"
+# Every line between SMOKE=( and ) is a name: a line this could not read is a failure, not a skip.
+[ "$(printf '%s\n' "$SMOKE_BLOCK" | sed '1d;$d' | grep -c .)" = "$(printf '%s\n' "$SMOKE" | grep -c .)" ] \
+  || fail "build.sh's SMOKE list has a line that is not Suite/test"
 ASKED=()
 for name in $SMOKE; do ASKED+=(--only-test "$name"); done
-if python3 scripts/check_test_log.py xcode "$LOGS/empty.log" ios/KairoUITests "${ASKED[@]}" 2>&1 | grep -q "not declared"; then
-  fail "build.sh's SMOKE list names a test that is not declared"
-fi
-echo "PASS: the $(printf '%s\n' $SMOKE | wc -l | tr -d ' ') tests a push runs are declared"
+code=0
+python3 scripts/check_test_log.py names ios/KairoUITests "${ASKED[@]}" || code=$?
+[ "$code" = 0 ] || fail "build.sh's SMOKE list is not a list of declared tests (the checker exited $code)"
+# The check on a list that is wrong, each time this runs: it must say 1, not pass and not break.
+code=0
+python3 scripts/check_test_log.py names ios/KairoUITests "${ASKED[@]}" --only-test DayTests/testThatIsNotThere > /dev/null || code=$?
+[ "$code" = 1 ] || fail "the smoke-list check did not refuse a test that does not exist (it exited $code)"
 python3 scripts/check_launch_line.py --self-test
 
 step "The privacy manifest check catches planted manifests"
