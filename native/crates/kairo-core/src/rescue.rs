@@ -32,7 +32,7 @@ fn is_damage(err: &CoreError) -> bool {
 }
 
 fn files(err: std::io::Error) -> CoreError {
-    CoreError::Files(err.to_string())
+    CoreError::files(&err)
 }
 
 fn remove(path: &Path) -> Result<(), CoreError> {

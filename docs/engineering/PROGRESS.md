@@ -18,7 +18,7 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 1. Launch: profile where the 270 ms of the month's first read goes (`profile-launch.sh`, Mac, by hand), then fix that one thing. Usable Today is 12 to 24 % slower than `bfc6a26` in the Simulator over three runs; on Maxi's phone it is 185 ms at `ee6385b`. Also look at the tab test, 16 % slower than `b2c7dc7` in one run.
 1b. A finger on every screen: the calendar was frozen and no test touched it. Drive scroll, swipe and fold on each.
 2. The first 60 seconds: from the welcome to a first mood with nothing in the way.
-3. Data safety on the native store: kill during a write, a full disk, a damaged file, an old schema. The audit of what is already tested comes first.
+3. Data safety on the native store: done for a kill, a full phone, a damaged file and a schema step (decision 29). Left: a kill or a full phone while the safety copy is made, and an iPhone backup restore on a phone.
 4. Split `Timeline` in small steps, every test unchanged.
 5. Payments: a proposal with numbers. Nothing is built without Maxi's yes.
 6. Encrypted sync for 1.1: Maxi's choice in `NOTES_ENCRYPTION.md` comes before any code.
@@ -27,7 +27,7 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 
 | Gate | State | Evidence |
 |---|---|---|
-| 1 No data loss | Partly | Core tests; sync is not in 1.0; an iPhone backup restore is not tried on a phone |
+| 1 No data loss | Partly | Core tests, with a real kill, a full phone and a damaged file (decisions 27 and 29); sync is not in 1.0; an iPhone backup restore is not tried on a phone |
 | 2 Stability | No data | Needs two weeks of TestFlight |
 | 3 Speed | Passes on Maxi's phone | Median 185 ms over five launches at `ee6385b` (176 to 333), limit 1,000. Not measured on an iPhone 13 |
 | 4 Privacy | Passes for 1.0 | No network calls; manifest checked in each build |
@@ -37,6 +37,8 @@ Read this first in a new session, then `NATIVE_REBUILD.md` for detail. Newest en
 | 8 Scale | Not in 1.0 | 1.0 has no server |
 
 ## Log
+
+- **2026-12-25, night** Data safety on the native store (item 3, decision 29). The audit: a damaged file and an old schema were already tested; a kill mid-write, a full phone and a failed schema step were only promised in comments. Now tested, each with a planted break that failed its test: a real process killed at least eight times while reading in a 2,000-day file (`tests/killed_mid_write.rs`), a full phone (`max_page_count`), and a schema step that fails on its second line. One fix came out of it: a full phone now says "This iPhone is out of space, so that was not saved." where it said "storage failed: database or disk is full" (`CoreError::NoSpace`). One setting changed: `checkpoint_fullfsync` is on, inferred from SQLite's documentation and source, not proven. `783c816`: `ios (screens)` found no Mac in 15 minutes; the retry workflow reruns it when the audit half ends.
 
 - **2026-12-25, evening** `1f0ebc1`: 9 of 10 checks passed; `ios (audit)` failed on one test of twenty. `testADayOverTheYear` ran out of time reading the screen ("Timed out while evaluating UI query", run 51860797263, a slow Mac: the audit half took 76 minutes). Cause: `everyTextIsLarge` asked each text for its frame and label, and each ask read the whole screen again, hundreds of times with the year under a day sheet. It now reads the screen once as a snapshot and walks it, fails if the read holds no text, and prints `AUDIT measured` with how many texts it measured on each screen. Not yet proven on a Mac; the next run's `AUDIT measured` lines are the proof. The retry workflow did not rerun it, correctly: the job had run steps. First `native-measure.yml` run (51860832193) passed, both jobs. Launch in the Simulator against `bfc6a26`, 7 each: first frame 1,096 to 1,280 ms (+16.8 %), usable Today 2,079 to 2,578 ms (+24.0 %), ranges up to 7.5 s on this Mac, so the size of the change is noisy and its direction is not (three runs, +12 to +24 %). Fluid against `b2c7dc7`: picking moods 11.6 to 5.6 s; opening +20.5 % with overlapping ranges; the tab test 8.8 to 10.3 s (+16.3 %), new and unexplained; tab switch in the app 0.408 s. Kairo 2 Look read from this run's screenshots: the large lowercase title on Today and Journal, "share 2026", "settings", clean in light, dark and at the largest text. Journal rows said "Friday 25" beside Today's "friday, december 25"; the row's day is now lowercase in this look (VoiceOver's label is unchanged). The run for `ee6385b` (51846247655) was cancelled by a later push under the old rule; at least 19 older commits carry a cancelled Native run, which can be rerun one at a time at about 2 h 45 min each. Not started; Maxi's call.
 

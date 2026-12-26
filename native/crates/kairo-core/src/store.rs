@@ -136,6 +136,12 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         // A deleted row is overwritten with zeros, so a removed note is not left in free pages.
         conn.pragma_update(None, "secure_delete", "ON")?;
+        // On an iPhone a plain fsync leaves the bytes in the drive's own cache, and this SQLite is
+        // built here, without Apple's changes. When the log is folded into the file the file must
+        // truly be on the drive before the log is reused, or a dead battery at that moment can leave
+        // pages of both. This asks for F_FULLFSYNC then, and only then: a commit stays as fast as it was
+        // (sqlite.org/pragma.html#pragma_checkpoint_fullfsync; nothing on other systems).
+        conn.pragma_update(None, "checkpoint_fullfsync", "ON")?;
         let mut store = Store::prepare(conn)?;
         store.path = Some(path.to_owned());
         Ok(store)
@@ -1584,6 +1590,128 @@ mod tests {
     }
 
     /// The file as the first native build made it (schema 1), with a day in it.
+    #[test]
+    fn the_store_asks_for_a_real_flush_when_the_log_is_folded_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("kairo.db")).unwrap();
+        let asked: i64 = store
+            .conn
+            .query_row("PRAGMA checkpoint_fullfsync", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(asked, 1);
+    }
+
+    /// The phone has no room left: the store may not grow by one more page.
+    fn room(store: &Store, pages: i64) {
+        let _: i64 = store
+            .conn
+            .query_row(&format!("PRAGMA max_page_count = {pages}"), [], |row| row.get(0))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_phone_with_no_room_refuses_the_change_whole_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("kairo.db")).unwrap();
+        let first = day("2026-03-01");
+        store.set_mood(first, Mood::B, 1_000).unwrap();
+        store.set_note(first, "kept", 2_000).unwrap();
+        let pages: i64 = store
+            .conn
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        room(&store, pages);
+
+        // Days with long notes, until one needs a page the phone does not have.
+        let long = "word ".repeat(NOTE_MAX_CHARS / 5);
+        let mut next = first;
+        let (refused, err, held) = loop {
+            next = next.next().unwrap();
+            assert!(next < day("2027-03-01"), "the store never ran out of room");
+            let held = (
+                store.entry(next).unwrap(),
+                store.change_clock().unwrap().last_ms(),
+            );
+            if let Err(err) = store.set_mood(next, Mood::A, 3_000) {
+                break (next, err, held);
+            }
+            let held = (
+                store.entry(next).unwrap(),
+                store.change_clock().unwrap().last_ms(),
+            );
+            if let Err(err) = store.set_note(next, &long, 4_000) {
+                break (next, err, held);
+            }
+        };
+        assert!(matches!(err, CoreError::NoSpace), "{err:?}");
+        assert!(err.to_string().contains("out of space"), "{err}");
+
+        // Nothing of the refused change is there, and the clock did not move for it.
+        assert_eq!(store.entry(refused).unwrap(), held.0);
+        assert_eq!(store.change_clock().unwrap().last_ms(), held.1);
+        // What was there reads as it did, and every page is whole.
+        assert_eq!(store.entry(first).unwrap().unwrap().note, "kept");
+        store.sound().unwrap();
+
+        // With room again the same change goes in.
+        room(&store, 1_000_000);
+        if held.0.is_none() {
+            store.set_mood(refused, Mood::A, 3_000).unwrap();
+        }
+        assert_eq!(
+            store.set_note(refused, &long, 4_000).unwrap().note,
+            normalize_note(&long)
+        );
+    }
+
+    #[test]
+    fn a_step_to_a_newer_schema_that_fails_leaves_the_file_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        {
+            // A file as schema 5 left it, but already holding the second of the two columns step 6
+            // adds. The step's first line works and its second fails.
+            let mut store = Store::open(&path).unwrap();
+            store
+                .add_reminder(day("2026-03-01"), "kept", "phoneA", 1_000)
+                .unwrap();
+            store
+                .conn
+                .execute_batch(
+                    "ALTER TABLE reminders DROP COLUMN sort_index;
+                 DROP TABLE goals;
+                 DROP TABLE goal_progress;
+                 PRAGMA user_version = 5;",
+                )
+                .unwrap();
+        }
+        let err = Store::open(&path).map(|_| ()).unwrap_err();
+        assert!(matches!(err, CoreError::Storage(_)), "{err:?}");
+
+        let conn = Connection::open(&path).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 5, "the file says it is at a schema it did not reach");
+        let columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info('reminders')")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            !columns.contains(&"sort_index".to_owned()),
+            "half of the step stayed: {columns:?}"
+        );
+        let kept: i64 = conn
+            .query_row("SELECT count(*) FROM reminders WHERE title = 'kept'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
+
     fn schema_1_file(path: &std::path::Path) {
         let conn = Connection::open(path).unwrap();
         conn.execute_batch(

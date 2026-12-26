@@ -48,6 +48,7 @@ impl From<CoreError> for KairoError {
             CoreError::NewerSchema { .. }
             | CoreError::Corrupt(_)
             | CoreError::Files(_)
+            | CoreError::NoSpace
             | CoreError::Storage(_) => Self::Storage { message },
         }
     }

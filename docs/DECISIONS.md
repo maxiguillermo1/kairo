@@ -248,6 +248,16 @@ If you change one of these, update this doc and the relevant module comments.
 - **Verify**: two core tests and one through the Swift API with a goal and a photo; `DayTests.testADayHoldsMoreAsItFillsInKairoTwo`; Apple's audit on Today, Year, Journal and a day sheet in this look; CI's `phone-two` screenshots.
 - **Open**: what else Kairo's second version should change.
 
+### 29) Native Kairo's store: what a kill, a full phone and a dead battery leave
+
+- **Decision** (2026-12-25, by the lead under Maxi's go-ahead to harden data integrity): three things about the native store are now held by tests, and one setting changed.
+- **A kill**: a second process writes to a store and is killed with no warning at different moments, until eight kills have landed while a file was being read in (`kairo-core/tests/killed_mid_write.rs`). Every change it had finished is there, a file being read in is there whole or not at all, the store opens with no rescue, and the next change orders after the file. A planted break, the import committing halfway, left 1,000 of 2,000 days and failed it.
+- **A full phone**: a change that needs room the phone does not have is refused whole, and the person reads "This iPhone is out of space, so that was not saved. Free some space and try again." Before this they read SQLite's own words, "storage failed: database or disk is full". The clock does not move for a refused change, what was there reads as it did, and with room again the same change goes in. A planted break, the clock saved apart from the note, failed the test.
+- **A step to a newer schema that fails** leaves the file at the schema it was, with none of the step's changes. A planted break, the step run outside its transaction, left half of it and failed the test.
+- **A dead battery**: the store now asks for a real flush to the drive (`PRAGMA checkpoint_fullfsync`) when the write-ahead log is folded into the file. Kairo builds its own SQLite, so it has none of Apple's changes, and on an iPhone a plain `fsync` can leave bytes in the drive's cache. A commit is not slowed: the flush happens only at a checkpoint.
+- **Evidence for the last one**: read at the source, sqlite.org/pragma.html and the bundled `sqlite3.c` (`F_FULLFSYNC` is used when the flag is set). It is inferred, not proven: proving it means cutting power to a phone mid-checkpoint. A test holds that the setting is on.
+- **Not covered**: a kill or a full phone while the safety copy is being made is reasoned from the order of its steps (the new copy takes the old one's name last), not tested. Photos are files of their own. An iPhone backup restore has not been tried.
+
 ### Good vs bad extensions
 
 - **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.

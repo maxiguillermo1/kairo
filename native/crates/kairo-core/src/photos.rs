@@ -39,7 +39,7 @@ fn is_part(name: &str) -> bool {
 }
 
 fn storage(err: io::Error) -> CoreError {
-    CoreError::Files(err.to_string())
+    CoreError::files(&err)
 }
 
 impl PhotoStore {

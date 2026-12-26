@@ -30,6 +30,52 @@ pub enum CoreError {
     Corrupt(String),
     #[error("a photo file could not be read or written: {0}")]
     Files(String),
+    /// The phone is full. The change was not made, in whole.
+    #[error("This iPhone is out of space, so that was not saved. Free some space and try again.")]
+    NoSpace,
     #[error("storage failed: {0}")]
-    Storage(#[from] rusqlite::Error),
+    Storage(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for CoreError {
+    /// SQLite's "database or disk is full" is the phone being full, said in words a person can act on.
+    fn from(err: rusqlite::Error) -> Self {
+        match err {
+            rusqlite::Error::SqliteFailure(inner, _) if inner.code == rusqlite::ErrorCode::DiskFull => {
+                CoreError::NoSpace
+            }
+            other => CoreError::Storage(other),
+        }
+    }
+}
+
+impl CoreError {
+    /// A file beside the store (a photo, the safety copy) that could not be read or written.
+    pub(crate) fn files(err: &std::io::Error) -> CoreError {
+        if err.kind() == std::io::ErrorKind::StorageFull {
+            CoreError::NoSpace
+        } else {
+            CoreError::Files(err.to_string())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_phone_is_said_as_one_whether_sqlite_or_a_file_met_it() {
+        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        assert!(matches!(CoreError::files(&full), CoreError::NoSpace));
+        let other = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(matches!(CoreError::files(&other), CoreError::Files(_)));
+
+        let sqlite =
+            rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL), None);
+        assert!(matches!(CoreError::from(sqlite), CoreError::NoSpace));
+        let busy =
+            rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
+        assert!(matches!(CoreError::from(busy), CoreError::Storage(_)));
+    }
 }
