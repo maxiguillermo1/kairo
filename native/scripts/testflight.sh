@@ -2,21 +2,30 @@
 # Sends native Kairo to TestFlight in one command, from a Mac signed in to Xcode with the paid
 # Apple Developer team. Gate 6: one command from a green main to TestFlight.
 #
-#   bash native/scripts/testflight.sh             archive the committed main and upload it
-#   bash native/scripts/testflight.sh --dry-run   archive and export to native/build/release, no upload
+#   bash native/scripts/testflight.sh            archive and export to native/build/release. Nothing is uploaded.
+#   bash native/scripts/testflight.sh --upload   the same, and upload it to App Store Connect
 #
-# It refuses a Mac with uncommitted changes or one not at origin/main, builds the Rust core, archives
-# a Release build numbered by the commit count (so each upload is higher than the last), checks the
-# privacy manifest inside it, then exports with Xcode's own App Store Connect upload. Before the
-# first upload, App Store Connect needs an app record for com.maxiguillermo.kairo.native.
+# Uploading is asked for by name; with no word it uploads nothing (`--dry-run` still means that).
+#
+# It refuses a Mac with uncommitted changes or one not at origin/main, and a revision GitHub has
+# not verified: this exact commit must have passed the Linux checks, the Mac smoke tests, every UI
+# test and the accessibility audit (check_ci_evidence.py; `gh workflow run native-nightly.yml`
+# runs the last two by hand). Then it builds the Rust core, archives a Release build numbered by
+# the commit count (so each upload is higher than the last), checks the privacy manifest inside it,
+# and exports with Xcode's own App Store Connect upload. Before the first upload, App Store Connect
+# needs an app record for com.maxiguillermo.kairo.native.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 say() { printf '\n== %s\n' "$1"; }
 stop() { printf '\nSTOPPED: %s\n' "$1"; exit 1; }
-UPLOAD=1
-[ "${1:-}" = "--dry-run" ] && UPLOAD=0
+UPLOAD=0
+case "${1:-}" in
+  --upload) UPLOAD=1 ;;
+  ""|--dry-run) ;;
+  *) stop "unknown word '$1'. Use --upload to upload; with nothing it exports and uploads nothing." ;;
+esac
 
 say "Checking this Mac's copy"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || stop "there are uncommitted changes. Commit or put them away first, so what ships is what is on GitHub."
@@ -25,6 +34,13 @@ git fetch --quiet origin main || stop "GitHub could not be reached."
 REVISION=$(git rev-parse --short HEAD)
 BUILD=$(git rev-list --count HEAD)
 echo "Revision $REVISION, build $BUILD."
+
+say "Checking that GitHub verified this exact revision"
+# A clean copy at origin/main says what would ship, not that it works. The answer is read from this
+# commit's own check runs: another commit's green, a queued job and a skipped one do not count.
+REPO=$(git remote get-url origin | sed -E 's#(\.git)?$##; s#.*[:/]([^/]+/[^/]+)$#\1#')
+python3 scripts/check_ci_evidence.py release --fetch "$REPO" --sha "$(git rev-parse HEAD)" \
+  || stop "this revision is not verified, so nothing was archived. The lines above name what is missing."
 
 say "Building Kairo's core and the Xcode project"
 KAIRO_QUIET=1 bash scripts/build.sh --project-only
@@ -67,7 +83,7 @@ PLIST
 if [ "$UPLOAD" = 1 ]; then
   say "Uploading build $BUILD to App Store Connect"
 else
-  say "Exporting build $BUILD (dry run, nothing uploaded)"
+  say "Exporting build $BUILD (nothing is uploaded without --upload)"
 fi
 xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$OUT/ExportOptions.plist" \
   -exportPath "$OUT/export" -allowProvisioningUpdates > "$OUT/export.log" 2>&1 || true
@@ -81,4 +97,5 @@ if [ "$UPLOAD" = 1 ]; then
 else
   echo
   echo "DONE: build $BUILD ($REVISION) is in native/$OUT/export. Nothing was uploaded."
+  echo "To upload this revision: bash native/scripts/testflight.sh --upload"
 fi

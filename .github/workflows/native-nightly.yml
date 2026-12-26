@@ -1,8 +1,12 @@
 # Native Kairo, in full, each night and on demand (`gh workflow run native-nightly.yml`): every UI
-# test on an iPhone and the calendar in the wide layout on an iPad (`screens`), and Apple's
-# accessibility audit of every screen in light, dark and at the largest text (`audit`). These took
-# 40 to 75 minutes of every push; a push now runs the few tests it must not break (native.yml).
-# Run it by hand on the commit that will be a release.
+# test on an iPhone and the calendar in the wide layout on an iPad (`full (screens)`), and Apple's
+# accessibility audit of every screen in light, dark and at the largest text (`full (audit)`).
+# A push runs only the few tests it must not break (native.yml).
+#
+# A night is skipped only when this exact revision has already passed both halves, read from the
+# revision's own check runs (check_ci_evidence.py). Its age says nothing: a revision whose first
+# night failed, was cancelled or got no Mac is run again the next night. A skipped night shows its
+# two halves as skipped, not as passed. A run started by hand always runs.
 name: Native nightly
 
 on:
@@ -14,31 +18,50 @@ concurrency:
   group: native-nightly-${{ github.sha }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  checks: read
+
 jobs:
+  due:
+    name: is a full run due
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Has this revision already passed in full?
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=yes
+          if [ "$EVENT" = schedule ]; then
+            # Only a clear yes skips the night: 1 (not verified) and 2 (could not tell) both run it.
+            code=0
+            python3 native/scripts/check_ci_evidence.py nightly --fetch "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" || code=$?
+            if [ "$code" = 0 ]; then run=no; fi
+          fi
+          echo "A full run tonight: $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   ios:
+    needs: due
+    if: needs.due.outputs.run == 'yes'
     runs-on: macos-26
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         tests: [screens, audit]
-    name: ${{ matrix.tests }}
+    name: full (${{ matrix.tests }})
     steps:
       - uses: actions/checkout@v7
-      - name: Is there a commit since last night?
-        id: new
-        run: |
-          # A night with no commit since the one before has nothing to say that last night did not.
-          age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
-          if [ "${{ github.event_name }}" = schedule ] && [ "$age" -gt 93600 ]; then
-            echo "The newest commit is $((age / 3600)) hours old: an earlier night ran on it."
-            echo "run=no" >> "$GITHUB_OUTPUT"
-          fi
       - name: Rust toolchain
-        if: steps.new.outputs.run != 'no'
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Build the core and the app, and run this half of the UI tests in a Simulator
-        if: steps.new.outputs.run != 'no'
         run: KAIRO_TESTS=${{ matrix.tests }} bash native/scripts/build.sh
       - name: Why it failed
         if: failure()

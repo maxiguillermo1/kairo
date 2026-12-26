@@ -1,6 +1,7 @@
 # GitHub sometimes has no Mac to give a job: after fifteen minutes it ends the job with no step run
-# ("The job was not acquired by Runner of type hosted"), and the commit shows a red mark for work
-# that never started. This runs such jobs again, up to three more times.
+# and the note "The job was not acquired by Runner of type hosted", and the commit shows a red mark
+# for work that never started. This runs those jobs again, up to three more times, and no other
+# job. The earlier attempt stays on the run's page.
 name: Retry a job no Mac took
 
 on:
@@ -16,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v7
       - name: Run again the jobs that never started
         env:
           GH_TOKEN: ${{ github.token }}
@@ -24,17 +26,20 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           REPO: ${{ github.repository }}
         run: |
-          # A job a Mac never took has a conclusion and no steps. One that ran and failed has steps,
-          # and is left failed: running it again would hide a real failure.
+          # Only a job GitHub itself says no runner took is run again, and only that job. A job that
+          # ran and failed is left failed, and so is one a person cancelled: `gh run rerun --failed`
+          # here once ran again every failed job of a run in which any one job had got no Mac,
+          # which could turn a real failure into a pass on a second try.
           # Decided here and not with a job-level `if`: a skipped job would show on the commit as a
           # check that did not run.
           if [ "$ENDED" = success ] || [ "$ATTEMPT" -ge 4 ]; then
             echo "Nothing to run again (ended $ENDED, attempt $ATTEMPT)."
             exit 0
           fi
-          never=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
-            -q '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and (.steps | length) == 0)] | length')
-          echo "Jobs that never started: $never"
-          if [ "$never" -gt 0 ]; then
-            gh run rerun "$RUN" --failed --repo "$REPO"
-          fi
+          bash .github/scripts/jobs-no-runner-took.sh "$REPO" "$RUN" > never.txt
+          echo "Jobs no runner took: $(grep -c . never.txt || true)"
+          while read -r job; do
+            [ -n "$job" ] || continue
+            echo "Running job $job again (attempt $ATTEMPT was not acquired by a runner)."
+            gh run rerun --job "$job" --repo "$REPO"
+          done < never.txt
