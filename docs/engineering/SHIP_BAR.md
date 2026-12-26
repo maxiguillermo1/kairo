@@ -15,6 +15,19 @@ Status as of 2026-12-26. The repo is native Kairo only since that day (`DECISION
 | 7. Platform | Built with the SDK Apple requires, no compiler warnings. | The build fails on any warning. | Passes. iOS 26 SDK. |
 | 8. Scale | Sync downloads only what changed, in pages. A load test at the target user count. | A load test against the backend. | Not started. The old load test left with the React Native app. |
 
+## Speed budgets, and when to stop
+
+Measured on a phone, on ten years of days. A budget that is met is not worked on again unless a phone measures it over.
+
+| What | Budget | Today |
+|---|---|---|
+| Cold launch to a usable Today | 1 s | 185 ms median of five on Maxi's iPhone |
+| Opening the store, ten years of days | 50 ms | 3.4 ms in the core (measured on Linux, not a phone) |
+| Reading a year for the year map | 16 ms, one frame | 0.4 ms in the core (the same) |
+| A tap on a mood showing as chosen | 100 ms | not measured on a phone |
+| Switching tabs | 100 ms | not measured on a phone; 0.4 s in the Simulator's own test, which times the test as well |
+| Scrolling the year | no dropped frames a person can see | not measured on a phone |
+
 The steps only Maxi can take are at the top of `PROGRESS.md`. The first beta is in `BETA.md`.
 
 ## Open questions

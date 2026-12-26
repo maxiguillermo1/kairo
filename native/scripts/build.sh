@@ -151,18 +151,30 @@ DEVICE=$(simulator "iPhone" "iPhone Duo")
 [ -n "$DEVICE" ] || fail "no iPhone Simulator is installed"
 
 # KAIRO_TESTS says which UI tests this run is for: `all` (the default, as on a Mac by hand),
-# `screens` (every suite but the accessibility audit, and the wide layout on an iPad) or `audit`
-# (the accessibility audit alone). CI runs the two halves side by side (native.yml).
+# `smoke` (the few a push must not break: a mood and a note kept, the year on the screen, Clear All
+# Data, and the calendar under a finger), `screens` (every suite but the accessibility audit, and
+# the wide layout on an iPad) or `audit` (the accessibility audit alone). CI runs `smoke` on every
+# push (native.yml) and the two full halves each night (native-nightly.yml).
+SMOKE=(
+  CalendarTouchTests/testTheYearScrollsAndStillDoesAfterAPressAndDrag
+  CalendarTouchTests/testASwipeTurnsTheYear
+  CalendarTouchTests/testASwipeTurnsTheMonthAndTheWeek
+  DayTests/testAMoodAndANoteAreKeptAndShownAgainAfterTheAppCloses
+  DayTests/testTheWholeYearIsOnTheScreenWhenYearOpens
+  DayTests/testClearAllDataRemovesTheDayAfterAsking
+)
 TESTS="${KAIRO_TESTS:-all}"
 case "$TESTS" in
   all) PICK=(-skip-testing:KairoUITests/FluidityTests); RAN=(--skip-suite FluidityTests) ;;
   screens) PICK=(-skip-testing:KairoUITests/FluidityTests -skip-testing:KairoUITests/AccessibilityTests)
            RAN=(--skip-suite FluidityTests --skip-suite AccessibilityTests) ;;
   audit) PICK=(-only-testing:KairoUITests/AccessibilityTests); RAN=(--only-suite AccessibilityTests) ;;
-  *) fail "KAIRO_TESTS is all, screens or audit, not $TESTS" ;;
+  smoke) PICK=(); RAN=()
+         for name in "${SMOKE[@]}"; do PICK+=("-only-testing:KairoUITests/$name"); RAN+=(--only-test "$name"); done ;;
+  *) fail "KAIRO_TESTS is all, smoke, screens or audit, not $TESTS" ;;
 esac
 
-if [ "$TESTS" != audit ]; then
+if [ "$TESTS" != audit ] && [ "$TESTS" != smoke ]; then
 step "The calendar under a finger, in the wide layout"
 # An iPad stands in for the opened Duo: the same two halves, and a test can drive it. The iPhone
 # runs the same tests with all the others below.

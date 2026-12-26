@@ -21,7 +21,7 @@ Where work stands and what comes next: `docs/engineering/PROGRESS.md`. Read it f
 | Every native check in one command: Rust format, Clippy, tests with a floor on how many ran, and the palette, privacy-manifest, entitlement, launch-line, phone-script and bindings checks; on a Mac also the app and every UI test, each of which must have run. CI's core job runs this script | `bash native/scripts/verify.sh` |
 | The core's tests, lint and format (any machine) | `cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check` |
 | A test run's log holds every declared test, none failed and none skipped that may not (`--self-test` judges planted logs) | `python3 native/scripts/check_test_log.py --self-test` |
-| Build the core for iPhone, generate the Swift API and the Xcode project, build the app and run its UI tests in a Simulator (Mac only; CI runs it in `.github/workflows/native.yml`, in two halves side by side: `KAIRO_TESTS=screens` and `KAIRO_TESTS=audit`) | `bash native/scripts/build.sh` |
+| Build the core for iPhone, generate the Swift API and the Xcode project, build the app and run its UI tests in a Simulator (Mac only; `KAIRO_TESTS=smoke` is the six tests a push runs, `screens` and `audit` are the two full halves a night runs) | `bash native/scripts/build.sh` |
 | Apple's accessibility audit on every native screen, in light, dark and at the largest text (gate 5; Mac only; part of `build.sh`, whose log prints each finding as an `AUDIT` line) | `native/ios/KairoUITests/AccessibilityTests.swift` |
 | Cold launch to a usable Today, seven times, Release in a Simulator, on ten years of days: first frame, each step, and Today with its day read, from the app's launch log (gate 3; Mac only; a measurement; `--against <rev>` launches both builds in turns on one store; CI runs it against `native/scripts/launch-baseline` weekly and on demand, `.github/workflows/native-measure.yml`). The core's own part of it on any machine: `cargo run --release -p kairo-ffi --example launch_reads` | `bash native/scripts/measure-launch.sh` |
 | Where a cold launch spends the main thread: Instruments' Time Profiler recorded headless with xctrace on the store `measure-launch.sh` left installed, the top functions printed inclusive and self, the trace kept in `native/build/reports/profile` (gate 3; Mac only; a measurement, run by hand) | `bash native/scripts/profile-launch.sh` |
@@ -35,10 +35,15 @@ Where work stands and what comes next: `docs/engineering/PROGRESS.md`. Read it f
 | Row-level security on every table and client-callable function, with planted holes it must catch (gate 4; `DATABASE_URL` is a local Supabase's `DB_URL`; CI's `backend` job) | `node scripts/check-rls-policies.mjs` |
 | Supabase's advisors (splinter) on every migration, failing on findings not reviewed in `scripts/advisor-exceptions.json` (gate 4; same `DATABASE_URL`) | `node scripts/check-supabase-advisors.mjs` |
 
-CI: `repo.yml` runs `docs` and `backend` on every push. `native.yml` runs `core` and the two Mac halves when `native/` changes. `native-measure.yml` takes screenshots and measures speed weekly and on demand. `native-retry.yml` runs again a job no Mac took.
+CI, by how often: every push runs `docs` and `backend` (`repo.yml`), and when `native/` changes `core` and `ios (smoke)`, which builds the app and runs six UI tests in about twenty minutes (`native.yml`). Each night, and by hand before a release, every UI test and Apple's accessibility audit run (`native-nightly.yml`). Screenshots and speed are weekly and on demand (`native-measure.yml`). `native-retry.yml` runs again a job no Mac took, and nothing else.
 
 ## Rules
 
+- Work has a stopping condition. Before a change: the problem, the evidence it exists, and what will show it is solved. When that shows, stop. "No change is needed" is a finding. A gate that passes on the phone (`SHIP_BAR.md`) is not worked on again without evidence a person is hurt by it.
+- One design: Kairo has one look. An experiment lives in Debug builds until Maxi approves it, and the one it replaces is deleted in the same change.
+- A UI test may try again only what the Simulator can drop (a tap, a swipe). It prints a line when it does, and that test is counted as flaky. A failure of the app is never retried.
+- Commits are `type(scope): summary`, with the why and the evidence in the body (`.githooks/commit-msg`). Types: feat, fix, perf, test, refactor, ci, docs, chore, build, revert. Run `git config core.hooksPath .githooks` once in a new clone.
+- The repo holds what stays true. Status of a run, a queue or a session goes in the reply to Maxi, not in a file.
 - The core decides, Swift draws: no day math, grade rules or storage in Swift. The core reads no clock and no network; `kairo-ffi` passes the time in.
 - A fix lands as a failing test first. A new check is proven by a planted break.
 - Calendar days are local `YYYY-MM-DD`.
@@ -58,7 +63,7 @@ Only on a Mac with Xcode 26.4 or later. `bash ~/Developer/kairo/scripts/ios/phon
 1. `bash native/scripts/verify.sh` passes, and `python3 scripts/check_docs.py` passes.
 2. A change to Swift says what CI's Mac jobs showed, or that they have not run yet.
 3. UI work says what was seen on a screen or a device, or says plainly that it was not.
-4. `docs/engineering/PROGRESS.md` is updated in the same push.
+4. `docs/engineering/PROGRESS.md` is changed only when what is next, or what waits on Maxi, changed.
 
 ## Ask first
 

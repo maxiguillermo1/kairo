@@ -33,27 +33,21 @@ jobs:
       - name: Every check (native/scripts/verify.sh)
         run: bash scripts/verify.sh
 
-  # The app built on a Mac and driven in a Simulator, in two halves that run side by side, so a
-  # commit has its answer in under an hour. Each half builds the app, which is also where a Swift
-  # error or warning shows, about twelve minutes in. Screenshots and the launch and fluidity
-  # measurements are not here: they run nightly and on demand (native-measure.yml).
+  # The app built on a Mac, which is where a Swift error or warning shows, and the few UI tests a
+  # push must not break, in a Simulator: about twenty minutes. Every UI test and Apple's
+  # accessibility audit run each night and on demand (native-nightly.yml); screenshots and the
+  # speed measurements weekly (native-measure.yml).
   ios:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        # `screens`: every test of what the app does, on an iPhone, and the calendar under a finger
-        # in the wide layout on an iPad. `audit`: Apple's accessibility audit of every screen.
-        tests: [screens, audit]
-    name: ios (${{ matrix.tests }})
+    timeout-minutes: 60
+    name: ios (smoke)
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Build the core and the app, and run this half of the UI tests in a Simulator
-        run: KAIRO_TESTS=${{ matrix.tests }} bash native/scripts/build.sh
+      - name: Build the core and the app, and run the smoke tests in a Simulator
+        run: KAIRO_TESTS=smoke bash native/scripts/build.sh
       - name: Why it failed
         if: failure()
         run: |
@@ -75,7 +69,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: native-reports-${{ matrix.tests }}
+          name: native-reports-smoke
           path: native/build/reports
           if-no-files-found: ignore
           retention-days: 14

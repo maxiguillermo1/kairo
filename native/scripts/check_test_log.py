@@ -9,7 +9,7 @@ when
           skip, any test failed, or a test was skipped that is not on the allowed list;
   cargo   any test failed, or fewer tests ran than the floor.
 
-    check_test_log.py xcode LOG SOURCES_DIR [--skip-suite NAME ...] [--may-skip NAME ...]
+    check_test_log.py xcode LOG SOURCES_DIR [--skip-suite NAME ...] [--only-test SUITE/TEST ...] [--may-skip NAME ...]
     check_test_log.py cargo LOG --at-least N
     check_test_log.py --self-test     the rules against planted logs
 """
@@ -35,10 +35,16 @@ def declared(sources, skip_suites):
     return found
 
 
-def xcode_problems(log_text, sources, skip_suites, may_skip):
+def xcode_problems(log_text, sources, skip_suites, may_skip, only_tests=()):
     want = declared(sources, skip_suites)
     if not want:
         return [f"no UI tests are declared in {sources}"]
+    if only_tests:
+        # The run was of these tests alone. Each must be one the sources declare, and must have run.
+        unknown = sorted(set(only_tests) - want)
+        if unknown:
+            return [f"{name} was asked for and is not declared in the sources" for name in unknown]
+        want = set(only_tests)
     outcome = {}
     for suite, test, result in re.findall(r"Test Case '-\[\w+\.(\w+) (test\w*)\]' (passed|failed|skipped)", log_text):
         outcome[f"{suite}/{test}"] = result
@@ -53,7 +59,7 @@ def xcode_problems(log_text, sources, skip_suites, may_skip):
             found.append(f"{name} was skipped, and it is not one that may be")
     for name, result in sorted(outcome.items()):
         if name not in want and name.split("/")[0] not in skip_suites:
-            found.append(f"{name} ran but is not declared in the sources")
+            found.append(f"{name} ran but is not {'one of the tests asked for' if only_tests else 'declared in the sources'}")
     return found
 
 
@@ -90,6 +96,17 @@ def self_test():
         problems = xcode_problems(log, sources, {"FluidityTests"}, {"testFilmed"})
         if bool(problems) != should_fail:
             wrong.append(f"xcode, {name}: {'missed' if should_fail else 'flagged'} {problems}")
+    picked = {
+        "the picked test ran": (line.format("testOne", "passed"), ["DayTests/testOne"], False),
+        "the picked test never ran": (line.format("testTwo", "passed"), ["DayTests/testOne"], True),
+        "one of two picked never ran": (line.format("testOne", "passed"), ["DayTests/testOne", "DayTests/testTwo"], True),
+        "a picked test that is not declared": (line.format("testOne", "passed"), ["DayTests/testGone"], True),
+        "a picked test failed": (line.format("testOne", "failed"), ["DayTests/testOne"], True),
+    }
+    for name, (log, only, should_fail) in picked.items():
+        problems = xcode_problems(log, sources, set(), {"testFilmed"}, only)
+        if bool(problems) != should_fail:
+            wrong.append(f"xcode, {name}: {'missed' if should_fail else 'flagged'} {problems}")
     for name, (log, floor, should_fail) in {
         "enough": ("test result: ok. 120 passed; 0 failed\ntest result: ok. 66 passed; 0 failed", 180, False),
         "too few": ("test result: ok. 0 passed; 0 failed", 180, True),
@@ -101,7 +118,7 @@ def self_test():
             wrong.append(f"cargo, {name}: {'missed' if should_fail else 'flagged'} {problems}")
     if wrong:
         raise SystemExit("FAILED self-test:\n  " + "\n  ".join(wrong))
-    print(f"PASS: self-test, {len(cases) + 4} planted logs judged right")
+    print(f"PASS: self-test, {len(cases) + len(picked) + 4} planted logs judged right")
 
 
 def main(args):
@@ -114,6 +131,7 @@ def main(args):
     parser.add_argument("--skip-suite", action="append", default=[])
     parser.add_argument("--may-skip", action="append", default=[])
     parser.add_argument("--only-suite", action="append", default=[], help="the run was of these suites alone")
+    parser.add_argument("--only-test", action="append", default=[], help="the run was of these tests alone, as Suite/test")
     parser.add_argument("--at-least", type=int, default=1)
     given = parser.parse_args(args)
     text = Path(given.log).read_text(errors="replace")
@@ -130,10 +148,11 @@ def main(args):
                 print(f"FAIL: no such suite in {given.sources}: {sorted(unknown)}")
                 sys.exit(1)
             skipped |= every - set(given.only_suite)
-        problems = xcode_problems(text, given.sources, skipped, set(given.may_skip))
+        problems = xcode_problems(text, given.sources, skipped, set(given.may_skip), given.only_test)
         if problems:
             raise SystemExit("FAILED: the UI test run is not complete:\n  " + "\n  ".join(problems))
-        print(f"PASS: every declared UI test ran ({len(declared(given.sources, skipped))})")
+        ran = len(given.only_test) if given.only_test else len(declared(given.sources, skipped))
+        print(f"PASS: every UI test this run was for ran ({ran})")
     else:
         problems, ran = cargo_problems(text, given.at_least)
         if problems:

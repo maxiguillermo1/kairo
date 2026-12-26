@@ -30,6 +30,19 @@ python3 scripts/check_test_log.py cargo "$LOGS/cargo.log" --at-least "$CORE_TEST
 
 step "The test-run check catches planted logs"
 python3 scripts/check_test_log.py --self-test
+
+step "The tests a push runs on a Mac are tests that exist"
+# build.sh's SMOKE list names tests by hand. A wrong name would show only on the Mac, a quarter of
+# an hour in: an empty log against the real sources fails here for a name that is not declared.
+SMOKE=$(sed -n '/^SMOKE=(/,/^)/p' scripts/build.sh | grep -E '^ +[A-Za-z]+/test' | tr -d ' ')
+[ -n "$SMOKE" ] || fail "build.sh has no SMOKE list"
+: > "$LOGS/empty.log"
+ASKED=()
+for name in $SMOKE; do ASKED+=(--only-test "$name"); done
+if python3 scripts/check_test_log.py xcode "$LOGS/empty.log" ios/KairoUITests "${ASKED[@]}" 2>&1 | grep -q "not declared"; then
+  fail "build.sh's SMOKE list names a test that is not declared"
+fi
+echo "PASS: the $(printf '%s\n' $SMOKE | wc -l | tr -d ' ') tests a push runs are declared"
 python3 scripts/check_launch_line.py --self-test
 
 step "The privacy manifest check catches planted manifests"

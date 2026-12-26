@@ -5,7 +5,7 @@ name: Retry a job no Mac took
 
 on:
   workflow_run:
-    workflows: [Native, Native measurements]
+    workflows: [Native, Native nightly, Native measurements]
     types: [completed]
 
 permissions:
