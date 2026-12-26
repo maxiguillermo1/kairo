@@ -155,17 +155,47 @@ final class AccessibilityTests: XCTestCase {
     /// size and looks again, and calls whatever the growth pushed off the screen "partially
     /// unsupported", so what it cannot see is measured here: the smallest style is 40 points there.
     private func everyTextIsLarge(_ app: XCUIApplication, _ screen: String) {
-        let picture = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
-        let skip = (app.navigationBars.allElementsBoundByIndex + [app.tabBars.firstMatch, picture, app.segmentedControls.firstMatch, app.pickerWheels.firstMatch])
-            .filter(\.exists).map(\.frame)
-        for text in app.staticTexts.allElementsBoundByIndex where text.exists {
+        // One read of the screen. Asking each text for its frame and its label read the whole screen
+        // again each time, and a day sheet over the year has hundreds of texts under it: one of those
+        // reads ran out of time on a slow CI Mac (run 51860797263).
+        guard let whole = Self.read(app) else {
+            XCTFail("\(screen) could not be read at the largest text")
+            return
+        }
+        var all: [any XCUIElementSnapshot] = []
+        var waiting: [any XCUIElementSnapshot] = [whole]
+        while let next = waiting.popLast() {
+            all.append(next)
+            waiting.append(contentsOf: next.children.reversed())
+        }
+        func first(_ type: XCUIElement.ElementType) -> [CGRect] {
+            all.first(where: { $0.elementType == type }).map { [$0.frame] } ?? []
+        }
+        let picture: [CGRect] = all.first(where: { $0.identifier == "share-preview" }).map { [$0.frame] } ?? []
+        let bars: [CGRect] = all.filter { $0.elementType == .navigationBar }.map { $0.frame }
+        let skip: [CGRect] = bars + first(.tabBar) + picture + first(.segmentedControl) + first(.pickerWheel)
+        let texts = all.filter { $0.elementType == .staticText }
+        // A read that came back without the screen's text would measure nothing and pass.
+        XCTAssertFalse(texts.isEmpty, "\(screen): no text was read at the largest size, so none was measured")
+        var measured = 0
+        for text in texts {
             let frame = text.frame
-            guard !text.label.isEmpty, !frame.isEmpty, app.frame.contains(frame), !skip.contains(where: { $0.intersects(frame) }) else { continue }
+            guard !text.label.isEmpty, !frame.isEmpty, whole.frame.contains(frame), !skip.contains(where: { $0.intersects(frame) }) else { continue }
+            measured += 1
             if frame.height < 30 {
                 print("AUDIT FOUND | \(screen) | small | '\(text.label.prefix(60))' is \(Int(frame.height)) points tall at the largest text")
                 XCTFail("\(screen): '\(text.label.prefix(60))' is \(Int(frame.height)) points tall at the largest text")
             }
         }
+        print("AUDIT measured | \(screen) | \(measured) of \(texts.count) texts at the largest size")
+    }
+
+    /// The whole screen as one tree, read once. Three tries, as the audit has, for a stalled CI Mac.
+    private static func read(_ app: XCUIApplication) -> (any XCUIElementSnapshot)? {
+        for _ in 1...3 {
+            if let whole = try? app.snapshot() { return whole }
+        }
+        return nil
     }
 
     /// Where on the screen the audit's own limits are.

@@ -68,6 +68,7 @@ private struct JournalRow: View {
     @Environment(Timeline.self) private var timeline
     let entry: DayEntry
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.kairoTwo) private var two
 
     var body: some View {
         Button { timeline.pickedDay = entry.day } label: {
@@ -76,7 +77,7 @@ private struct JournalRow: View {
             layout {
                 MoodBadge(mood: entry.mood)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(DayKey.weekdayAndDay(for: entry.day))
+                    Text(DayKey.weekdayAndDay(for: entry.day).quiet(two))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     if !entry.note.isEmpty {
