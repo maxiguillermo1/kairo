@@ -159,7 +159,8 @@ struct FollowsToday: ViewModifier {
     /// Nothing until today has been read: a day not read yet looks like a day with no mood.
     private var known: Known? {
         let today = timeline.today
-        guard timeline.habits[today] != nil else { return nil }
+        // In Prototype Mode today belongs to a made-up person: the real question is left as it was.
+        guard !Prototype.on, timeline.habits[today] != nil else { return nil }
         return Known(today: today, logged: timeline.entries[today] != nil)
     }
 

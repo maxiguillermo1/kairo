@@ -447,6 +447,10 @@ fn paths(files: Vec<PathBuf>) -> Vec<String> {
         .collect()
 }
 
+/// The made-up person every prototype shows, and the day their Kairo begins.
+const PROTOTYPE_SEED: u64 = 2010;
+const PROTOTYPE_BEGAN: &str = "2010-01-01";
+
 fn wall_ms() -> i64 {
     ms_of(SystemTime::now())
 }
@@ -906,6 +910,24 @@ impl Kairo {
             }
         }
         Ok(())
+    }
+
+    /// Fills the store the app keeps apart for showing Kairo with one made-up person's days, from
+    /// 2010 to `today`: moods, notes and habits, simulated in the core from a fixed seed so every
+    /// phone shows the same life. Calling it again adds only the days since the last time. The app
+    /// calls it only on its prototype file, never on a person's own days. Returns the days added.
+    pub fn fill_prototype(&self, today: String) -> Result<u32, KairoError> {
+        let today = Day::parse(&today)?;
+        let first = Day::parse(PROTOTYPE_BEGAN)?;
+        let mut store = self.store()?;
+        // Already there through today or the day before: nothing to add, and no need to look.
+        let recent = today.previous().unwrap_or(today);
+        if store.entry(today)?.is_some() || store.entry(recent)?.is_some() {
+            return Ok(0);
+        }
+        Ok(store
+            .fill_simulated(PROTOTYPE_SEED, first, today, wall_ms())?
+            .days_added)
     }
 
     /// Fills every day of `year` up to `through_day` that has no mood with a made-up one, so the

@@ -10,6 +10,7 @@ struct KairoApp: App {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
     @AppStorage(KairoTwo.key) private var kairoTwo = false
+    @AppStorage(Prototype.key) private var prototype = false
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
@@ -20,6 +21,8 @@ struct KairoApp: App {
         WindowGroup {
             let covered = lock.enabled && (lock.sealed || scenePhase != .active)
             RootView()
+                // Another store is another Kairo: every screen is made again over it.
+                .id(ObjectIdentifier(timeline))
                 .modifier(FollowsToday())
                 .accessibilityHidden(covered)
                 // The cover is its own window above every sheet; an overlay here would sit under
@@ -33,6 +36,11 @@ struct KairoApp: App {
                 .environment(\.moodPalette, palette)
                 .environment(\.kairoTwo, kairoTwo)
                 .onChange(of: palette) { _, _ in timeline.feedWidgets() }
+                // Prototype Mode in Settings: the made-up person's store, or back to the person's own.
+                .onChange(of: prototype) { _, _ in
+                    timeline = KairoApp.openTimeline()
+                    Task { await timeline.refresh() }
+                }
                 .environment(timeline)
                 .environment(lock)
                 .environment(evening)
@@ -67,18 +75,20 @@ struct KairoApp: App {
         #else
         let demo = false
         #endif
-        var file = demo ? "demo.db" : "kairo.db"
+        // Prototype Mode (Settings) shows a made-up person's years from a store of its own.
+        let prototype = !demo && Prototype.on
+        var file = demo ? "demo.db" : (prototype ? Prototype.file : "kairo.db")
         #if DEBUG
         // UI tests name their own file, so each run starts empty and never sees the person's days.
         if let named = UserDefaults.standard.string(forKey: "KairoStore"), named.hasSuffix(".db"), !named.contains("/") {
-            file = named
+            file = prototype ? "prototype-" + named : named
         }
         #endif
         do {
             let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             FileSeal.seal(folder)
             let path = folder.appendingPathComponent(file).path
-            if !demo, !FileManager.default.fileExists(atPath: path) { WelcomeView.storeWasNew() }
+            if !demo, !prototype, !FileManager.default.fileExists(atPath: path) { WelcomeView.storeWasNew() }
             #if DEBUG
             // `-KairoDamage YES`: the store's file is ruined before it opens, for the rescue's test, and
             // its write-ahead log is gone with it. With the log still there SQLite reads the days
@@ -90,8 +100,10 @@ struct KairoApp: App {
             #endif
             let core = try Kairo.open(
                 path: path,
-                photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : "day-photos").path
+                photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : (prototype ? Prototype.photos : "day-photos")).path
             )
+            // The made-up life, written once and topped up with the days since.
+            if prototype { _ = try core.fillPrototype(today: DayKey.key(for: Date())) }
             // `-KairoDemoOpenOnly YES` opens the demo file as it is, so a launch measured after the
             // first is Kairo opening, not the demo being written (`measure-launch.sh`).
             if demo, !UserDefaults.standard.bool(forKey: "KairoDemoOpenOnly") {

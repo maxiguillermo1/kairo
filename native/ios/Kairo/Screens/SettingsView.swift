@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
     @AppStorage(KairoTwo.key) private var kairoTwo = false
+    @AppStorage(Prototype.key) private var prototype = false
 
     private struct Outcome: Identifiable {
         let id = UUID()
@@ -74,6 +75,12 @@ struct SettingsView: View {
                     Toggle("Kairo 2 Look", isOn: $kairoTwo)
                 } footer: {
                     Text("A quiet page where the moods are the only color.").foregroundStyle(Color.quiet)
+                }
+
+                Section {
+                    Toggle("Prototype Mode", isOn: $prototype)
+                } footer: {
+                    Text("Kairo after years of use, with a made-up person's days since 2010. Your own days are kept apart and are not touched.").foregroundStyle(Color.quiet)
                 }
 
                 Section {

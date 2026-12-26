@@ -735,3 +735,31 @@ fn a_goal_is_made_shown_up_for_and_removed_through_the_boundary() {
         30
     );
 }
+
+#[test]
+fn the_prototype_is_years_of_one_made_up_life_and_is_filled_once() {
+    let (_dir, kairo) = open();
+    let began = std::time::Instant::now();
+    let added = kairo.fill_prototype("2026-12-26".to_owned()).unwrap();
+    let took = began.elapsed();
+    assert!(added > 4_500, "only {added} days in seventeen years");
+    println!("prototype: {added} days written in {took:?}");
+
+    // Every year from 2010 is there to look back through, with something to say about it.
+    for year in 2010..=2026 {
+        let map = kairo.year_map(year).unwrap();
+        assert!(map.days.len() > 200, "{year} holds {} days", map.days.len());
+        assert!(map.average.is_some());
+    }
+    // The journal has notes to read, newest first.
+    let journal = kairo.journal(None, 60).unwrap();
+    assert_eq!(journal.len(), 60);
+    assert!(journal.iter().any(|entry| !entry.note.is_empty()));
+    assert!(journal.windows(2).all(|pair| pair[0].day > pair[1].day));
+
+    // The next launch that day finds it there, or adds nothing if the last days had no mood.
+    assert_eq!(kairo.fill_prototype("2026-12-26".to_owned()).unwrap(), 0);
+    // A later day adds only the days since, and the same life every time.
+    let later = kairo.fill_prototype("2027-01-31".to_owned()).unwrap();
+    assert!((20..=36).contains(&later), "{later} days added for 36 more days");
+}

@@ -15,7 +15,7 @@ Read this first in a new session, then `CLAUDE.md`. Newest entry first. Update i
 
 ## Next, in order
 
-1. Prototype mode (Maxi, 2026-12-26): a Settings switch that shows Kairo after years of use, a made-up person's days back to 2010, in a store of its own. The simulation is in the core, from a seed. The notes are written for Kairo.
+1. Prototype Mode: built, waiting for CI's Mac and for Maxi's eyes on a phone. Then goals and reminders for the made-up person.
 2. Kairo 2 Look as the default, the classic look a choice in Settings. Finish it on the journal, the week, the widgets and the shared picture. Screenshots of every screen before it is called done.
 3. Sign in and sync in native (decision 30). In this order: Maxi's choices; the privacy review; the merge rules in the core with the two-phone properties ported from `1a1ac8e`; the transport in Swift; then the screens. `SYNC_DESIGN.md` and `AUDIT_2026-11.md` are the blueprint.
 4. A finger on every screen: the calendar was frozen once and no test touched it. Drive scroll, swipe and fold on each.
@@ -30,6 +30,9 @@ The release bar, gate by gate, is `SHIP_BAR.md`.
 ## Log
 
 Newest first. The detail of each entry is in the commit named and in `DECISIONS.md`.
+
+- **2026-12-26, evening** Prototype Mode (item 1; decision 30). The core simulates one made-up life from a seed (`simulate.rs`): how a day goes leans on the day before, the season, the weekday and what that stretch of life is about (a trip, a new job, an illness, a loss, a move), some days are missed, notes come on about three days in ten, and each habit runs in streaks and starts in its own year. Held over 200 seeds: every grade appears, most days are good or fine, a day follows the day before, summer is lighter than winter, no note repeats within a dozen, every habit runs a week somewhere. Two planted breaks (days that ignore yesterday, no seasons) failed it. The fixed seed's life is 5,427 days of 6,204 with 1,617 notes and 16,082 check-offs, written through the import in one transaction: 154 ms in a release build here. The notes are written for Kairo. In the app: a Settings switch, a store of its own (`prototype.db`), the person's own file not opened while it is on, and the evening question left as it was. A UI test turns it on, sees a full year, turns it off and finds its own one day. The Swift was pushed without a compiler; CI's Mac decides. Not done: goals and reminders for the made-up person, and photos.
+- **2026-12-26, afternoon** `af57bc0`, the native-only repo: `docs` and `backend` both passed on the first run.
 
 - **2026-12-26, afternoon** The repo is native Kairo only (decision 30, Maxi's three answers). The React Native app, its toolchain, 39 scripts, four workflows and about fifty docs are out; `1a1ac8e` is the last commit that holds them. Kept: `supabase/` with its two checks, the sync design, the November audit, the decisions. CI is `repo.yml` (`docs`, `backend`) on every push and `native.yml` when `native/` changes. A new docs check (`scripts/check_docs.py`, proven on planted docs) holds the docs a session reads first to files that exist. Given up until ported: the two-phone property tests, the planted sync bugs and the mutation check.
 

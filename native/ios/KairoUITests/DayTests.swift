@@ -137,6 +137,38 @@ final class DayTests: XCTestCase {
         waitUntil("the mood to come back from the copy") { good.isSelected }
     }
 
+    /// Prototype Mode (Settings): Kairo shows a made-up person's years from a store of its own, and
+    /// the person's own days are as they were when it is turned off again.
+    func testPrototypeModeShowsYearsAndLeavesMyDaysAlone() {
+        let app = launch(store: "mine-\(UUID().uuidString).db")
+        let good = mood(app, "B")
+        expect(good, within: 30, "Today never showed its mood buttons")
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+        // Each day of the year that has a mood ("..., mood B, Good"), and none that has not ("..., no mood").
+        let moods = app.buttons.matching(NSPredicate(format: "label CONTAINS ', mood '"))
+
+        // Turning it on or off makes every screen again over the other store, which closes Settings.
+        func flipPrototype() {
+            app.buttons["Settings"].tap()
+            let toggle = app.switches["Prototype Mode"]
+            if !toggle.waitForExistence(timeout: 5) { app.swipeUp() }
+            expect(toggle, within: 10, "Settings does not offer Prototype Mode")
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            expect(good, within: 40, "Today did not come back after the switch")
+        }
+
+        flipPrototype()
+        app.tabBars.buttons["Year"].tap()
+        waitUntil("the made-up person's year to show", timeout: 40) { moods.count > 100 }
+
+        app.tabBars.buttons["Today"].tap()
+        flipPrototype()
+        waitUntil("my own mood to be there again") { good.isSelected }
+        app.tabBars.buttons["Year"].tap()
+        waitUntil("the year to hold only my one day again", timeout: 20) { moods.count == 1 }
+    }
+
     /// Kairo 2 Look (Settings): today's day in the year says how much it holds, and each thing kept
     /// or taken back changes it at once. VoiceOver is told.
     func testADayHoldsMoreAsItFillsInKairoTwo() {
