@@ -83,18 +83,11 @@ final class EveningReminder: NSObject, UNUserNotificationCenterDelegate {
 
     /// Replaces every evening set before. One turn with nothing awaited, so two plans can't mix.
     private func plan() {
-        let center = UNUserNotificationCenter.current()
-        // Off is off whether or not today is known yet. In Prototype Mode it never is, and the
-        // switch once said off with the evenings still to come.
-        guard enabled else {
-            center.removeAllPendingNotificationRequests()
-            center.removeAllDeliveredNotifications()
-            return
-        }
         guard let today else { return }
+        let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()
-        guard let days = try? eveningDays(today: today, now: ReminderTime.minutes(of: Date()), at: minutes, logged: logged) else { return }
+        guard enabled, let days = try? eveningDays(today: today, now: ReminderTime.minutes(of: Date()), at: minutes, logged: logged) else { return }
         for day in days {
             let words = UNMutableNotificationContent()
             words.title = "How was today?"
