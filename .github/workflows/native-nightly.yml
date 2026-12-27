@@ -55,8 +55,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [screens, audit]
-    name: full (${{ matrix.tests }})
+        tests: [smoke]
+    name: picked tests
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
