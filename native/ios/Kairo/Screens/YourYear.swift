@@ -44,6 +44,7 @@ struct YourYearButton: View {
             YourYear(map: map)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+                .modifier(PaperSheet(on: pages))
         }
     }
 }

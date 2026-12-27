@@ -146,7 +146,7 @@ struct RootView: View {
                 .toolbar(.hidden, for: .tabBar)
                 .tag(Tab.journal)
             }
-            .environment(\.pageRoom, PageRoom(foot: spread.column == nil ? Sheet.foot : Space.xl, tight: spread.short))
+            .environment(\.pageRoom, PageRoom(foot: spread.column == nil ? Sheet.foot : Space.xl, head: spread.head, tight: spread.short))
             .overlay(alignment: .bottom) {
                 // Under the keyboard, not on top of it.
                 if spread.column == nil {
@@ -261,7 +261,7 @@ struct RootView: View {
                     }
                     .toolbar(.hidden, for: .navigationBar)
                 }
-                .environment(\.pageRoom, PageRoom(foot: Space.xl, months: spread.stacked ? 6 : 4, tight: spread.short || spread.stacked, paired: true))
+                .environment(\.pageRoom, PageRoom(foot: Space.xl, head: spread.head, months: spread.stacked ? 6 : 4, tight: spread.stacked, paired: true))
                 .modifier(OpensLikeACover(unfolding: wasNarrow, across: spread.stacked))
                 .frame(width: spread.stacked ? nil : spread.first, height: spread.stacked ? spread.first : nil)
                 .opacity(spread.writing ? 0 : 1)
@@ -281,7 +281,7 @@ struct RootView: View {
                     .id(shownDay)
                     .toolbar(.hidden, for: .navigationBar)
                 }
-                .environment(\.pageRoom, PageRoom(foot: Space.xl, paired: true))
+                .environment(\.pageRoom, PageRoom(foot: Space.xl, head: spread.stacked ? 0 : spread.head, paired: true))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .overlay {

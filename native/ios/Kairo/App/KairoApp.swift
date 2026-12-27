@@ -25,9 +25,6 @@ struct KairoApp: App {
             RootView()
                 // Another store is another Kairo: every screen is made again over it.
                 .id(ObjectIdentifier(timeline))
-                #if DEBUG
-                .modifier(DuoStage())
-                #endif
                 .modifier(FollowsToday())
                 .accessibilityHidden(covered)
                 // The cover is its own window above every sheet; an overlay here would sit under
@@ -51,6 +48,7 @@ struct KairoApp: App {
                 .environment(timeline)
                 .environment(lock)
                 .environment(evening)
+                .onDuoStage()
                 .preferredColorScheme(appearance.scheme)
                 .task {
                     lock.sceneChanged(to: .active)

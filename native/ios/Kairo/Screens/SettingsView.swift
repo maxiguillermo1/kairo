@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(Timeline.self) private var timeline
     @Environment(PrivacyLock.self) private var lock
+    @Environment(\.pages) private var pages
     @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
     @State private var picking = false
@@ -76,9 +77,10 @@ struct SettingsView: View {
                                 .accessibilityLabel(palette.name)
                         }
                     }
-                    Toggle("Kairo 2 Look", isOn: $kairoTwo)
+                    // The new look is drawn on that one's paper, so there is nothing to choose.
+                    if !pages { Toggle("Kairo 2 Look", isOn: $kairoTwo) }
                 } footer: {
-                    Text("A quiet page where the moods are the only color.").foregroundStyle(Color.quiet)
+                    if !pages { Text("A quiet page where the moods are the only color.").foregroundStyle(Color.quiet) }
                 }
 
                 // Compiled in for Debug builds and Maxi's own phone only (`Prototype.offered`): the

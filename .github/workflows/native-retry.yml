@@ -41,8 +41,18 @@ jobs:
           fi
           bash .github/scripts/jobs-no-runner-took.sh "$REPO" "$RUN" > never.txt
           echo "Jobs no runner took: $(grep -c . never.txt || true)"
-          while read -r job; do
-            [ -n "$job" ] || continue
-            echo "Running job $job again (attempt $ATTEMPT was not acquired by a runner)."
+          [ -s never.txt ] || exit 0
+          # GitHub takes one request per finished run: after the first the run is going again and a
+          # second is refused ("cannot be rerun", run 52077215952), which left half a night unrun.
+          # So when no other job went wrong, all of them go in one request. When another did, one
+          # goes now, and the next when that attempt ends and this workflow is called again.
+          wrong=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+            -q '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | length')
+          if [ "$(grep -c . never.txt)" -eq "$wrong" ]; then
+            echo "Running them again (attempt $ATTEMPT was not acquired by a runner)."
+            gh run rerun "$RUN" --failed --repo "$REPO"
+          else
+            job=$(head -1 never.txt)
+            echo "Running job $job again; $wrong jobs did not pass, and one that ran stays as it ended."
             gh run rerun --job "$job" --repo "$REPO"
-          done < never.txt
+          fi

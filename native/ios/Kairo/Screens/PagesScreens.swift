@@ -53,6 +53,7 @@ struct BigTitle: View {
 /// The top of a page: a small line, the title, and its round buttons.
 struct PageHeader<Title: View, Buttons: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.pageRoom) private var room
     let eyebrow: String
     @ViewBuilder let title: () -> Title
     @ViewBuilder let buttons: () -> Buttons
@@ -73,7 +74,7 @@ struct PageHeader<Title: View, Buttons: View>: View {
             HStack(spacing: Space.s) { buttons() }
                 .padding(.bottom, 6)
         }
-        .padding(.top, Sheet.head)
+        .padding(.top, room.head)
     }
 }
 

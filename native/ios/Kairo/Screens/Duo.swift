@@ -47,6 +47,9 @@ struct Spread: Equatable {
     var columnWidth: CGFloat { max(insets.leading, insets.trailing) }
     private static let columnAtLeast: CGFloat = 76
 
+    /// See `PageRoom.head`.
+    var head: CGFloat { insets.top < 20 ? 20 : Sheet.head }
+
     /// Closed, the Duo is shorter than any iPhone that runs beside it, so the year sits closer.
     var short: Bool { window.height < 740 }
 }
@@ -55,6 +58,8 @@ struct Spread: Equatable {
 struct PageRoom: Equatable {
     /// What a page leaves free at its end: the pill's room, or a margin where no pill lies over it.
     var foot: CGFloat = Sheet.foot
+    /// Over the title: more where no clock stands above it, only the screen's rounded corner.
+    var head: CGFloat = Sheet.head
     /// Months across.
     var months = 3
     /// The year's rows and title sit closer, so the whole of it shows on a short screen.
@@ -68,30 +73,52 @@ extension EnvironmentValues {
 }
 
 #if DEBUG
-/// The opened Duo at its own size inside a larger Simulator, for screenshots: no tool of Apple's
-/// folds the Duo Simulator from a script. `-KairoStage open`, `upright` or `closed`. It gives the
-/// size, the insets and the size class; it is not the phone, and draws neither clock nor crease.
-struct DuoStage: ViewModifier {
-    private static let pose = UserDefaults.standard.string(forKey: "KairoStage")
+/// The Duo's window at its own size inside a larger Simulator, for screenshots: no tool of Apple's
+/// folds the Duo Simulator from a script. `-KairoStage open`, `upright` or `closed`. The app is held
+/// by a view controller of that size with that size class, and the insets are added the way the
+/// system adds its own, so they reach every bar and list. It is not the phone: it draws neither clock
+/// nor crease, and a sheet covers the whole Simulator.
+private struct DuoStage<Content: View>: UIViewControllerRepresentable {
+    let content: Content
+    let insets: UIEdgeInsets
+    let width: UIUserInterfaceSizeClass
 
-    func body(content: Content) -> some View {
-        switch DuoStage.pose {
-        case "open": stage(content, 951, 669, EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84), .regular)
-        case "upright": stage(content, 669, 951, EdgeInsets(top: 82, leading: 0, bottom: 34, trailing: 0), .regular)
-        case "closed": stage(content, 466, 678, EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84), .compact)
-        default: content
-        }
+    func makeUIViewController(context: Context) -> UIHostingController<Content> {
+        let host = UIHostingController(rootView: content)
+        host.traitOverrides.horizontalSizeClass = width
+        host.additionalSafeAreaInsets = insets
+        return host
     }
 
-    private func stage(_ content: Content, _ width: CGFloat, _ height: CGFloat, _ insets: EdgeInsets, _ size: UserInterfaceSizeClass) -> some View {
-        content
-            .environment(\.horizontalSizeClass, size)
-            .safeAreaPadding(insets)
+    func updateUIViewController(_ host: UIHostingController<Content>, context: Context) {
+        host.rootView = content
+    }
+}
+#endif
+
+extension View {
+    /// This, or in a Debug build asked for it, this on the Duo's stage.
+    @ViewBuilder
+    func onDuoStage() -> some View {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "KairoStage") {
+        case "open": staged(951, 669, UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84), .regular)
+        case "upright": staged(669, 951, UIEdgeInsets(top: 82, left: 0, bottom: 34, right: 0), .regular)
+        case "closed": staged(466, 678, UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84), .compact)
+        default: self
+        }
+        #else
+        self
+        #endif
+    }
+
+    #if DEBUG
+    private func staged(_ width: CGFloat, _ height: CGFloat, _ insets: UIEdgeInsets, _ size: UIUserInterfaceSizeClass) -> some View {
+        DuoStage(content: self, insets: insets, width: size)
             .frame(width: width, height: height)
-            .background(Color.paper)
             .clipShape(RoundedRectangle(cornerRadius: 44, style: .continuous))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { Color.gray.ignoresSafeArea() }
     }
+    #endif
 }
-#endif
