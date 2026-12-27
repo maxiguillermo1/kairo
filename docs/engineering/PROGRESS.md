@@ -14,7 +14,7 @@ Read this first in a new session, then `CLAUDE.md`. It holds what is next and wh
 1. On his iPhone, by hand: the quiet look and Prototype Mode (after `phone.sh`), VoiceOver (pick a mood, add a note, open a day from the year), the calendar's scroll and swipes on the Duo opened and closed, and a safety copy brought back with made-up days. A Simulator cannot stand in for these.
 2. The public name. The bare name "Kairo" is taken on the App Store, which needs each name to be unique; "Kairo: something" is possible (searched 2026-12-25; trademark registers not checked).
 3. App Store Connect: make the app record. Then `BETA.md`, whose upload step is his.
-4. Where the privacy policy will live. Settings links to GitHub today.
+4. Where the privacy policy will live. Settings links to GitHub today, and the page now describes the app as it is.
 5. Whether the repository stays public, and whether commits should stop being signed.
 
 ## Next, in order

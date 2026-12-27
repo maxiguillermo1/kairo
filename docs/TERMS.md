@@ -32,6 +32,6 @@ Features and these terms may change between releases. Continued use after an upd
 
 ## Contact
 
-See **Support** in Settings or the project repository issue tracker.
+Open an issue on Kairo's GitHub repository.
 
 **Note for maintainers:** Publish at a stable HTTPS URL for store listings if required.
