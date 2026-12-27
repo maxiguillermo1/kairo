@@ -70,6 +70,7 @@ if [ "${KAIRO_SHOTS:-all}" = pages ]; then
   EXTRA="$P -KairoSpan month" shoot "$PHONE" pages-month light large year
   EXTRA="$P -KairoSpan week" shoot "$PHONE" pages-week light large year
   EXTRA="$P -KairoOpen day" shoot "$PHONE" pages-day light large year
+  EXTRA="$P -KairoFullDay YES -KairoScrub $(date +%Y)-09-15" shoot "$PHONE" pages-scrub light large year
   EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages-xxl light accessibility-extra-extra-extra-large today
   DEMO=NO EXTRA="-kairoPages YES -KairoStore first-pages.db" shoot "$PHONE" pages-new light large today
   finish "$PHONE"

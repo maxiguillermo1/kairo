@@ -694,6 +694,7 @@ struct ThisMonth: View {
 /// One week, Sunday first: each day's mood and the start of its note. A tap opens the day.
 struct WeekList: View {
     @Environment(Timeline.self) private var timeline
+    @Environment(\.pages) private var pages
 
     var body: some View {
         List(timeline.week, id: \.day) { day in
@@ -703,7 +704,7 @@ struct WeekList: View {
                     MoodBadge(mood: day.entry?.mood, holds: timeline.holds(on: day.day))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(DayKey.weekdayAndDay(for: day.day))
+                        Text(DayKey.weekdayAndDay(for: day.day).quiet(pages))
                             .font(.subheadline.weight(day.day == timeline.today ? .bold : .semibold))
                             .foregroundStyle(.primary)
                         if let note = day.entry?.note, !note.isEmpty {

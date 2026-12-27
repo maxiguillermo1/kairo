@@ -133,20 +133,33 @@ struct DayHero<Trailing: View>: View {
         layout {
             DayPage(mood: mood, holds: holds, mark: String(Int(day.suffix(2)) ?? 0), side: 116)
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(DayKey.title(for: day, seenFrom: today).lowercased())
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Color(.label))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                // The number is on the page, so the words are the weekday and the month.
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(DayKey.weekday(for: day).lowercased())
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(Color(.label))
+                    Text(month.lowercased())
+                        .font(.title2)
+                        .foregroundStyle(Color.quiet)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(DayKey.title(for: day, seenFrom: today))
+                .accessibilityAddTraits(.isHeader)
                 Text(line)
                     .font(.footnote)
                     .foregroundStyle(Color.quiet)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
             }
             Spacer(minLength: 0)
             trailing()
         }
         .padding(.vertical, Space.m)
+    }
+
+    /// "december", and its year when that is not this one.
+    private var month: String {
+        DayKey.year(of: day) == DayKey.year(of: today) ? DayKey.monthName(DayKey.month(of: day)) : DayKey.monthTitle(for: day)
     }
 
     private var line: String {

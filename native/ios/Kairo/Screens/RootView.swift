@@ -117,7 +117,7 @@ struct RootView: View {
                 .navigationTitle("Today".quiet(two))
                 // A small title over a compact page (Maxi, 2026-12-18).
                 // Kairo 2 opens a tab under a large title, which folds into the bar as the page scrolls.
-                .navigationBarTitleDisplayMode(two ? .large : .inline)
+                .navigationBarTitleDisplayMode(two && !pages ? .large : .inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         AppearanceToggle()
@@ -140,7 +140,7 @@ struct RootView: View {
                 JournalView()
                     .navigationTitle("Journal".quiet(two))
                     // Kairo 2 opens a tab under a large title, which folds into the bar as the page scrolls.
-                    .navigationBarTitleDisplayMode(two ? .large : .inline)
+                    .navigationBarTitleDisplayMode(two && !pages ? .large : .inline)
             }
             .onAppear { TabTiming.shown() }
             .tabItem { TabLabel("Journal", symbol: "book") }

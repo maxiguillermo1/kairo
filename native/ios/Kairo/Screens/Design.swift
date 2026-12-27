@@ -73,6 +73,8 @@ struct DoneMark: View {
             .overlay { shape.stroke(Color(.label).opacity(done ? 1 : 0.45), lineWidth: 1.5) }
             .frame(width: 18, height: 18)
             .padding(2)
+            // Beside words, its middle is on theirs.
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
             .animation(lessMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: done)
             .accessibilityHidden(true)
     }
