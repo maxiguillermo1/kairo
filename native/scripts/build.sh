@@ -213,6 +213,8 @@ grep -E "^AUDIT FOUND" "$LOG" | sort | uniq -c | cut -c1-260 | head -400 || true
 grep -E "^AUDIT allowed" "$LOG" | cut -d'|' -f1-3 | sort | uniq -c | cut -c1-200 | head -200 || true
 # How many texts each screen had measured at the largest size, so a screen that measured none shows.
 grep -E "^AUDIT measured" "$LOG" | sort | cut -c1-200 | head -60 || true
+# How many evenings iOS held when a reminder test gave up.
+grep -E "^EVENING held" "$LOG" | cut -c1-200 | head -5 || true
 # A tap in the audit that did not take and was made again. None is the usual.
 grep -E "^AUDIT retap" "$LOG" | cut -c1-200 | head -20 || true
 # A first swipe the calendar did not answer (that test fails), and a tap that left a field without

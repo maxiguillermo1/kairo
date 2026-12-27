@@ -18,6 +18,8 @@ final class EveningTests: XCTestCase {
 
     private func expect(_ element: XCUIElement, within timeout: TimeInterval, _ message: String, line: UInt = #line) {
         if element.waitForExistence(timeout: timeout) { return }
+        let held = XCUIApplication().staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'evenings '")).firstMatch
+        if held.exists { print("EVENING held | \(held.label)") }
         for line in XCUIApplication().debugDescription.split(separator: "\n").prefix(150) { print("SCREEN: \(line)") }
         for line in springboard.debugDescription.split(separator: "\n").prefix(150) { print("SPRINGBOARD: \(line)") }
         XCTFail(message, line: line)
