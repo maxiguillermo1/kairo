@@ -63,16 +63,9 @@ final class Timeline {
     /// The core's calls take turns on this queue, off the main thread, in the order they were asked.
     private let queue = DispatchQueue(label: "com.maxiguillermo.kairo.core", qos: .userInitiated)
 
-    /// False for Prototype Mode's made-up person. The widgets are the person's own, and there is one
-    /// file for them: a timeline that is not the person's never writes it, so their month stays on
-    /// the Home Screen while Prototype Mode is on, and a late read of the made-up store cannot
-    /// replace it after the switch back.
-    private let feedsWidgets: Bool
-
-    init(core: Kairo?, problem: String? = nil, feedsWidgets: Bool = true) {
+    init(core: Kairo?, problem: String? = nil) {
         let now = DayKey.key(for: Date())
         self.core = core
-        self.feedsWidgets = feedsWidgets
         self.today = now
         self.shownYear = DayKey.year(of: now)
         self.calendarDay = now
@@ -552,17 +545,6 @@ final class Timeline {
     /// moods, so a widget never shows what the lock keeps.
     func feedWidgets() {
         let locked = UserDefaults.standard.bool(forKey: PrivacyLock.key)
-        guard feedsWidgets else {
-            // Not this timeline's month to write. The lock still holds: turned on while Prototype
-            // Mode is on, the person's own moods come off the widgets now, not at the switch back.
-            if locked, var held = WidgetSnapshot.read(), !held.days.isEmpty || held.average != nil {
-                held.days = [:]
-                held.average = nil
-                held.averageLetter = nil
-                if held.write() { WidgetCenter.shared.reloadAllTimelines() }
-            }
-            return
-        }
         let palette = MoodPalette.saved
         let year = DayKey.year(of: today)
         let month = DayKey.month(of: today)
@@ -582,11 +564,10 @@ final class Timeline {
             averageLetter: locked ? nil : shape.average.map { $0.grade.letter }
         )
         guard snapshot != lastFed else { return }
-        // Remembered as handed over only once it is written. Set before the write, a write that
-        // failed was never tried again: with the lock just turned on, moods would stay on a widget.
-        guard snapshot.write() else { return }
         lastFed = snapshot
-        WidgetCenter.shared.reloadAllTimelines()
+        if snapshot.write() {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     /// True when the core kept the goal, so the field that held its words can be emptied.
