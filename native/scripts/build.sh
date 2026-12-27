@@ -150,6 +150,21 @@ for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=
 DEVICE=$(simulator "iPhone" "iPhone Duo")
 [ -n "$DEVICE" ] || fail "no iPhone Simulator is installed"
 
+# Starts a Simulator and opens the app in it once, before any test. The first test on a Simulator
+# that has just started has met a Mac still busy starting it: Xcode gave up opening the app (run
+# 52047588432) and swipes went unanswered (run 51897128964). Not a second try at a test: an app that
+# does not open here fails the run. It is removed again, so the tests meet a phone without it.
+warm() {
+  xcrun simctl boot "$1" 2>/dev/null || true
+  xcrun simctl bootstatus "$1" -b > /dev/null || fail "the Simulator $1 did not start"
+  xcrun simctl install "$1" "build/ios/Build/Products/Debug-iphonesimulator/Kairo.app" || fail "the app could not be installed in the Simulator"
+  xcrun simctl launch "$1" com.maxiguillermo.kairo.native > /dev/null || fail "the app did not open in the Simulator"
+  sleep 10
+  xcrun simctl terminate "$1" com.maxiguillermo.kairo.native \
+    || fail "the app was not running ten seconds after it opened in the Simulator"
+  xcrun simctl uninstall "$1" com.maxiguillermo.kairo.native
+}
+
 # KAIRO_TESTS says which UI tests this run is for: `all` (the default, as on a Mac by hand),
 # `smoke` (the few a push must not break: a mood and a note kept, the year on the screen, Clear All
 # Data, and the calendar under a finger), `screens` (every suite but the accessibility audit, and
@@ -180,6 +195,7 @@ step "The calendar under a finger, in the wide layout"
 # runs the same tests with all the others below.
 PAD=$(simulator "iPad")
 if [ -n "$PAD" ]; then
+  warm "$PAD"
   LOG="$OUT/xcodebuild-uitests-wide.log"
   xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
     -destination "id=$PAD" -derivedDataPath build/ios \
@@ -202,6 +218,7 @@ fi
 fi
 
 step "UI tests in an iPhone Simulator"
+warm "$DEVICE"
 LOG="$OUT/xcodebuild-uitests.log"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \
