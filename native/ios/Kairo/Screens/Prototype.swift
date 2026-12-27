@@ -6,7 +6,14 @@ import Foundation
 /// are in another file and are not read or written while it is on.
 enum Prototype {
     /// The setting's key, and the launch argument that turns it on (`-prototypeMode YES`).
-    static let key = "prototypeMode"
+    /// A UI test's choice stays with its own store, as the lock's does: a test that failed with it
+    /// on once left the next ones in the made-up person's days.
+    static var key: String {
+        #if DEBUG
+        if let store = UserDefaults.standard.string(forKey: "KairoStore") { return "prototypeMode-\(store)" }
+        #endif
+        return "prototypeMode"
+    }
     static let file = "prototype.db"
     static let photos = "prototype-photos"
 

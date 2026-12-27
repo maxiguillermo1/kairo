@@ -110,7 +110,8 @@ struct SettingsView: View {
                             if reading { ProgressView() }
                         }
                     }
-                    .disabled(reading)
+                    // The made-up store is not a place for the person's own days.
+                    .disabled(reading || Prototype.on)
                 } header: {
                     SectionTitle("Your data")
                 } footer: {
@@ -154,7 +155,7 @@ struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This cannot be undone.")
+                Text(Prototype.on ? "This clears the made-up days. Your own days are not touched." : "This cannot be undone.")
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { picked in
                 switch picked {
@@ -168,7 +169,7 @@ struct SettingsView: View {
                 isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } }),
                 document: exportFile,
                 contentType: .json,
-                defaultFilename: "Kairo \(DayKey.key(for: Date()))"
+                defaultFilename: "Kairo \(Prototype.on ? "made-up days " : "")\(DayKey.key(for: Date()))"
             ) { saved in
                 if case .failure(let error) = saved {
                     outcome = Outcome(read: false, words: error.localizedDescription)

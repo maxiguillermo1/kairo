@@ -103,7 +103,7 @@ final class EveningTests: XCTestCase {
         expect(mine.staticTexts["evenings 14 from \(key(daysFromNow: 0))"], within: 20, "iOS does not hold fourteen evenings from today")
         mine.terminate()
 
-        let app = kairo(store, ["-KairoProbe", "YES", "-prototypeMode", "YES"])
+        let app = kairo(store, ["-KairoProbe", "YES", "-prototypeMode-\(store)", "YES"])
         app.launch()
         expect(app.buttons["Settings"], within: 60, "Prototype Mode did not open")
         app.buttons["Settings"].tap()
