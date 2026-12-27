@@ -142,7 +142,7 @@ struct KairoApp: App {
             }
             #endif
             LaunchLog.phase("opened")
-            return Timeline(core: core, problem: core.rescuedFrom().map(Timeline.rescued))
+            return Timeline(core: core, problem: core.rescuedFrom().map(Timeline.rescued), feedsWidgets: !prototype)
         } catch {
             return Timeline(core: nil, problem: Timeline.message(of: error))
         }
