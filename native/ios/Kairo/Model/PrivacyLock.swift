@@ -14,8 +14,11 @@ final class CoverWindow {
         guard shown else {
             window?.isHidden = true
             window = nil
+            hideFromVoiceOver(false)
             return
         }
+        // Even when there is no scene yet to put the cover in.
+        hideFromVoiceOver(true)
         guard window == nil else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
@@ -25,8 +28,26 @@ final class CoverWindow {
         let host = UIHostingController(rootView: LockCover().environment(lock))
         host.view.backgroundColor = .clear
         cover.rootViewController = host
+        cover.accessibilityViewIsModal = true
         cover.isHidden = false
         window = cover
+        UIAccessibility.post(notification: .screenChanged, argument: cover)
+    }
+
+    /// The cover stops eyes and fingers. VoiceOver reads what is under it all the same, and a sheet
+    /// left open is not inside the view the app hides from it, so the whole window is hidden.
+    private func hideFromVoiceOver(_ hidden: Bool) {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for other in scene.windows where other !== window {
+                other.accessibilityElementsHidden = hidden
+                // And each sheet over the app's view, which is a screen of its own.
+                var screen = other.rootViewController
+                while let shown = screen {
+                    shown.view.accessibilityElementsHidden = hidden
+                    screen = shown.presentedViewController
+                }
+            }
+        }
     }
 }
 
