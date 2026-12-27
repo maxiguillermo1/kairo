@@ -14,6 +14,7 @@ Kairo sends nothing anywhere. There is no account, no sync, no analytics, no adv
 - **Steps.** If you turn on the Steps habit, Kairo asks to *read* your step count from the Health app. It reads the count for the day it shows, compares it with your goal, and keeps nothing. It never writes to Health. You can turn this off in the Health app.
 - **Evening Reminder.** Off unless you turn it on. Your device schedules one question for evenings with no mood yet. No server is involved, and it never shows a mood or a note.
 - **Widgets.** Kairo writes this month's colors and average to a small file that only Kairo and its widgets can open. With the lock on, that file holds no moods.
+- **Launch log.** A small file of when Kairo was opened and how many milliseconds that took. It stays on this device and holds nothing of yours.
 - **Safety copy.** Kairo keeps a second copy of its own file beside it, in case the first is damaged. Deleting a day or clearing all data removes that copy too.
 
 ## How it is protected
