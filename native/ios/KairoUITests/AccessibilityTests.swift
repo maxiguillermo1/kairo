@@ -356,16 +356,19 @@ final class AccessibilityTests: XCTestCase {
         CGRect(x: pill.minX, y: pill.minY - 64, width: pill.width, height: pill.height + 128)
     }
 
-    /// The new look's day sheet has no bar, so it is pulled up by its header, beside Done.
+    /// The new look's day sheet has no bar, so it is pulled up by its header, in the middle of the
+    /// screen at Done's height: at the largest text Done stands at the left edge, and a finger put
+    /// beside it was off the screen (run 52093251521).
     private func pullUpPage(_ app: XCUIApplication) {
         let done = app.buttons["Done"].firstMatch
-        for _ in 0..<3 {
-            guard done.exists, done.frame.minY > app.frame.height * 0.25 else { return }
-            done.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: -40, dy: 0))
+        let before = done.frame.minY
+        let up = { done.frame.minY < before - app.frame.height * 0.2 }
+        for _ in 0..<3 where !up() {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width / 2, dy: done.frame.minY))
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
             RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         }
-        XCTAssertLessThan(done.frame.minY, app.frame.height * 0.25, "the day's sheet was not pulled up")
+        XCTAssertTrue(up(), "the day's sheet was not pulled up: Done was at \(Int(before)) and is at \(Int(done.frame.minY))")
     }
 
     private func pullUp(_ app: XCUIApplication) {
