@@ -142,8 +142,9 @@ final class AccessibilityTests: XCTestCase {
     private func audit(_ app: XCUIApplication, _ screen: String, leavingOut: XCUIAccessibilityAuditType) {
         // The system draws these and sets their sizes and contrast; what passes under them is blurred.
         let pill = app.descendants(matching: .any).matching(identifier: "pages-tabs").firstMatch
+        let tabsInFront = Self.tabsInFront(app)
         let bars = (app.navigationBars.allElementsBoundByIndex + [app.tabBars.firstMatch]).filter(\.exists).map(\.frame)
-            + (pill.exists ? [Self.withFade(pill.frame)] : [])
+            + (tabsInFront ? [Self.withFade(pill.frame)] : [])
         let picture = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
         let place = Place(bars: bars, picture: picture.exists ? picture.frame : nil)
         var found: [String] = []
@@ -198,7 +199,7 @@ final class AccessibilityTests: XCTestCase {
         }
         let picture: [CGRect] = all.first(where: { $0.identifier == "share-preview" }).map { [$0.frame] } ?? []
         let bars: [CGRect] = all.filter { $0.elementType == .navigationBar }.map { $0.frame }
-            + all.filter { $0.identifier == "pages-tabs" }.map { Self.withFade($0.frame) }
+            + (Self.tabsInFront(app) ? all.filter { $0.identifier == "pages-tabs" }.map { Self.withFade($0.frame) } : [])
         let skip: [CGRect] = bars + first(.tabBar) + picture + first(.segmentedControl) + first(.pickerWheel)
         let texts = all.filter { $0.elementType == .staticText }
         // A read that came back without the screen's text would measure nothing and pass.
@@ -350,6 +351,12 @@ final class AccessibilityTests: XCTestCase {
 
     /// A sheet at half height cuts off what grows, so each is judged at its full height, where a
     /// person who needs large text reads it.
+    /// Under a sheet the tabs are still there to be found, and excuse nothing on the sheet.
+    private static func tabsInFront(_ app: XCUIApplication) -> Bool {
+        let journal = app.descendants(matching: .any).matching(identifier: "pages-tabs").buttons["Journal"].firstMatch
+        return journal.exists && journal.isHittable
+    }
+
     /// The new look's tabs are its own, and the page fades out over the points above them, as a
     /// system bar blurs what passes under it.
     private static func withFade(_ pill: CGRect) -> CGRect {
