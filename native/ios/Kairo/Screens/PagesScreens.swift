@@ -281,15 +281,18 @@ struct YearFoot: View {
                 } label: {
                     HStack(spacing: 18) {
                         ring(average)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(kind(average)).font(.callout).foregroundStyle(Color(.label))
-                            if let average {
-                                Text(under(line, average))
-                                    .font(.footnote)
-                                    .foregroundStyle(Color.quiet)
+                        // Beside the title there is room for the ring alone; VoiceOver says the rest.
+                        if !beside {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(kind(average)).font(.callout).foregroundStyle(Color(.label))
+                                if let average {
+                                    Text(under(line, average))
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.quiet)
+                                }
                             }
+                            .multilineTextAlignment(.leading)
                         }
-                        .multilineTextAlignment(.leading)
                     }
                     .contentShape(Rectangle())
                 }
