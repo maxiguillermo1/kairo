@@ -680,6 +680,7 @@ final class DayTests: XCTestCase {
         expect(unlock, within: 15, "Kairo came back without its lock")
         // The cover is opaque and on top, so nothing of the day can be seen or tapped.
         XCTAssertFalse(good.exists && good.isHittable, "the day could be reached under the lock")
+        print("LOCK seen | Today | under the cover the day's mood button is in the accessibility tree: \(good.exists)")
         unlock.tap()
         sleep(2)
         XCTAssertTrue(unlock.exists, "a refused unlock opened Kairo")
@@ -708,6 +709,10 @@ final class DayTests: XCTestCase {
         expect(unlock, within: 15, "Kairo came back without its lock")
         XCTAssertTrue(unlock.isHittable, "the lock is under the open sheet")
         XCTAssertFalse(toggle.exists && toggle.isHittable, "the open sheet could be reached under the lock")
+        // Not hittable is what a finger meets. VoiceOver reads whatever is still in the accessibility
+        // tree, covered or not, and the lock hides the app's own view from it but may not hide a
+        // sheet. Said here, not yet held to, so a full run shows which it is before anything changes.
+        print("LOCK seen | a sheet left open | under the cover the sheet's switch is in the accessibility tree: \(toggle.exists)")
     }
 
     func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {

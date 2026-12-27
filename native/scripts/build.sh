@@ -218,6 +218,8 @@ grep -E "^AUDIT retap" "$LOG" | cut -c1-200 | head -20 || true
 # A first swipe the calendar did not answer (that test fails), and a tap that left a field without
 # the keyboard and was made again. None is the usual.
 grep -hE "^TOUCH again" "$OUT/xcodebuild-uitests.log" "$OUT/xcodebuild-uitests-wide.log" 2>/dev/null | cut -c1-200 | head -20 || true
+# What the lock's tests saw under the cover, for VoiceOver's sake (said, not yet held to).
+grep -hE "^LOCK seen" "$LOG" | cut -c1-200 | head -10 || true
 # Each of those is a touch that did not do its work the first time, counted so the number can be
 # watched from run to run. What caused one is not known from the count. A test that fails is never
 # run again.
