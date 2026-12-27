@@ -15,6 +15,18 @@ Status as of 2026-12-26. The repo is native Kairo only since that day (`DECISION
 | 7. Platform | Built with the SDK Apple requires, no compiler warnings. | The build fails on any warning. | Passes. iOS 26 SDK. |
 | 8. Scale | Sync downloads only what changed, in pages. A load test at the target user count. | A load test against the backend. | Not started. The old load test left with the React Native app. |
 
+## What each stage needs
+
+The eight gates stay as they are. A stage needs the gates that can be shown at that stage, so no stage waits on evidence only a later stage can produce, and none is dropped.
+
+| Stage | Needs | Not needed yet, and why |
+|---|---|---|
+| 1. A commit on `main` | Gate 7. The core's part of gate 1. `verify.sh` and the push checks on that commit. | |
+| 2. Maxi's own iPhone | Gate 3 on his phone. By hand: gate 5's VoiceOver pass, the calendar on the Duo opened and closed, the widgets with the lock on and off and with Prototype Mode on, a safety copy brought back with made-up days, a reminder held twenty times without one being marked done. | |
+| 3. First TestFlight beta: five to ten people, about two weeks | Stages 1 and 2. `check_ci_evidence.py release` says VERIFIED for the exact commit: the push checks, every UI test, the audit. Gate 4 as an app that sends nothing. Gate 6's script run on a Mac without `--upload`, whose archive is that commit and holds no Prototype Mode. An App Store Connect record and a name for the beta. `BETA.md`. | Gate 2: its two weeks of crash data are what this beta produces. Gate 8 and the sync parts of gates 1 and 4: there is no sync. |
+| 4. The App Store | Stage 3. Gate 2 from the beta, reported as sessions, crashes, phones and days, not as a rate alone: a handful of clean sessions does not show 99.9 %. What testers said, answered. Gate 3 on the oldest supported iPhone. Gate 5 by hand again. The public name, the privacy policy's address and the App Store privacy label. An update from the beta build keeps every day. | Gate 8 and the sync parts of gates 1 and 4. |
+| 5. Sign in and sync | Stage 4's bar again, and: the written privacy review, gate 1's two-phone properties and a ten-year restore on a new phone, gate 4's row-level security, gate 8. | |
+
 ## Speed budgets, and when to stop
 
 Measured on a phone, on ten years of days. A budget that is met is not worked on again unless a phone measures it over.
