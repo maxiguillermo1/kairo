@@ -763,3 +763,135 @@ fn the_prototype_is_years_of_one_made_up_life_and_is_filled_once() {
     let later = kairo.fill_prototype("2027-01-31".to_owned()).unwrap();
     assert!((20..=36).contains(&later), "{later} days added for 36 more days");
 }
+
+/// Every file under a folder, by its name inside the folder, with its bytes.
+fn files_under(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fn walk(
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        into: &mut std::collections::BTreeMap<String, Vec<u8>>,
+    ) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, into);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+                into.insert(name, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut found = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut found);
+    found
+}
+
+/// Prototype Mode opens a store of its own beside the person's, in the same folder, as the app does
+/// (`prototype.db` and `prototype-photos` beside `kairo.db` and `day-photos`). Whatever is done in
+/// one, every file of the other is byte for byte what it was: the store, its safety copy and its
+/// photos. Counted in files and bytes, not rows.
+#[test]
+fn the_made_up_store_and_my_own_never_change_each_others_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let picture = dir.path().join("picked.jpg");
+    std::fs::write(&picture, [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
+    let picked = || picture.to_string_lossy().into_owned();
+    let day = "2026-12-24".to_owned();
+
+    // My own days, with words no made-up day has.
+    let mine = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+    mine.set_mood(day.clone(), MoodGrade::F).unwrap();
+    mine.set_note(day.clone(), "MINE: only I wrote this".into())
+        .unwrap();
+    mine.add_reminder(day.clone(), "MINE: call the bank".into())
+        .unwrap();
+    mine.set_habit_checked(day.clone(), HabitKind::Workout, true)
+        .unwrap();
+    mine.add_goal(day.clone(), "MINE: stretch".into(), 0).unwrap();
+    mine.add_day_photo(day.clone(), picked()).unwrap();
+    assert!(mine.keep_copy().unwrap());
+    drop(mine);
+    std::fs::remove_file(&picture).unwrap();
+    let my_files = files_under(dir.path());
+    assert!(
+        my_files.len() >= 3,
+        "a store, its copy and a photo: {:?}",
+        my_files.keys()
+    );
+    assert!(my_files.keys().all(|name| !name.contains("prototype")));
+
+    // Prototype Mode: filled, changed, copied, emptied.
+    std::fs::write(&picture, [0xFF, 0xD8, 0x00, 0xFF, 0xD9]).unwrap();
+    let made_up = Kairo::open(at("prototype.db"), at("prototype-photos")).unwrap();
+    assert!(made_up.fill_prototype("2026-12-26".into()).unwrap() > 4_500);
+    assert!(
+        made_up
+            .entry(day.clone())
+            .unwrap()
+            .is_none_or(|entry| !entry.note.contains("MINE"))
+    );
+    made_up.set_mood(day.clone(), MoodGrade::APlus).unwrap();
+    made_up.set_note(day.clone(), "MADE UP: not mine".into()).unwrap();
+    made_up.add_day_photo(day.clone(), picked()).unwrap();
+    made_up.delete_day("2026-12-20".into()).unwrap();
+    assert!(made_up.keep_copy().unwrap());
+    made_up.export_data().unwrap();
+    made_up.clear_all().unwrap();
+    assert!(made_up.fill_prototype("2026-12-26".into()).unwrap() > 4_500);
+    assert!(made_up.keep_copy().unwrap());
+    drop(made_up);
+    std::fs::remove_file(&picture).unwrap();
+
+    let after = files_under(dir.path());
+    for (name, bytes) in &my_files {
+        assert!(
+            after.get(name) == Some(bytes),
+            "{name}, a file of mine, was changed or removed by Prototype Mode"
+        );
+    }
+    let its_files: std::collections::BTreeMap<_, _> = after
+        .iter()
+        .filter(|(name, _)| !my_files.contains_key(*name))
+        .map(|(name, bytes)| (name.clone(), bytes.clone()))
+        .collect();
+    // Its photo went with its Clear All; its store and safety copy are what is left.
+    assert!(
+        its_files.contains_key("prototype.db") && its_files.contains_key("prototype.db-copy"),
+        "{:?}",
+        its_files.keys()
+    );
+    for name in its_files.keys() {
+        assert!(
+            name.starts_with("prototype"),
+            "{name} was made by Prototype Mode outside its own names"
+        );
+    }
+
+    // The other way: my days are as I left them, and changing them leaves the made-up store's files alone.
+    let mine = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+    assert_eq!(mine.rescued_from(), None);
+    let entry = mine.entry(day.clone()).unwrap().expect("my day is gone");
+    assert_eq!(
+        (entry.mood, entry.note.as_str()),
+        (MoodGrade::F, "MINE: only I wrote this")
+    );
+    assert_eq!(mine.day_photos(day.clone()).unwrap().len(), 1);
+    assert_eq!(mine.day_reminders(day.clone()).unwrap().len(), 1);
+    assert_eq!(
+        mine.journal(None, 50).unwrap().len(),
+        1,
+        "a made-up day is in my journal"
+    );
+    mine.set_note(day.clone(), "MINE: changed".into()).unwrap();
+    assert!(mine.keep_copy().unwrap());
+    mine.clear_all().unwrap();
+    drop(mine);
+    let last = files_under(dir.path());
+    for (name, bytes) in &its_files {
+        assert!(
+            last.get(name) == Some(bytes),
+            "{name}, a file of Prototype Mode, was changed or removed by my own store"
+        );
+    }
+}
