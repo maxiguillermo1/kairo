@@ -319,13 +319,17 @@ final class DayTests: XCTestCase {
         expect(row, within: 10, "the reminder never showed")
         XCTAssertEqual(row.value as? String, "Not done")
 
-        // On a busy CI Simulator a hold now and then ends as a tap, which marks the reminder done
-        // (seen in 3 of about 40 runs). Then it is marked back and held again, up to three times.
+        // A hold now and then ends as a tap, which marks the reminder done (seen in 3 of about 40
+        // runs on CI). Whether that is the Simulator or the app is not known, and it has not been
+        // tried on a phone. This test is about the time being kept, so it marks the reminder back and
+        // holds again, up to three times, and says so each time: the run counts it.
         let setTime = app.buttons["Set a Time"]
-        for _ in 0..<3 {
+        for attempt in 1...3 {
             row.press(forDuration: 1.5)
             if setTime.waitForExistence(timeout: 4) { break }
-            if row.value as? String == "Done" {
+            let became = (row.value as? String) ?? "nothing"
+            print("TOUCH again | reminder hold | hold \(attempt) of 1.5 seconds did not offer a time; the reminder reads \(became)")
+            if became == "Done" {
                 row.tap()
                 waitUntil("the reminder to be not done again") { row.value as? String == "Not done" }
             }
