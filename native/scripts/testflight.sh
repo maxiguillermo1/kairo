@@ -20,15 +20,24 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 say() { printf '\n== %s\n' "$1"; }
 stop() { printf '\nSTOPPED: %s\n' "$1"; exit 1; }
+# The whole command line is judged before anything is built: nothing, `--dry-run` or `--upload`,
+# alone. `--upload --dry-run` once uploaded, because only the first word was read.
 UPLOAD=0
-case "${1:-}" in
-  --upload) UPLOAD=1 ;;
-  ""|--dry-run) ;;
-  *) stop "unknown word '$1'. Use --upload to upload; with nothing it exports and uploads nothing." ;;
+case "$#:${1:-}" in
+  0:|1:--dry-run) ;;
+  1:--upload) UPLOAD=1 ;;
+  *) stop "this takes one word at most, --upload or --dry-run, and was given $#: '$*'. Nothing was built or sent." ;;
 esac
+if [ "$UPLOAD" = 1 ]; then echo "Mode: archive, export and UPLOAD."; else echo "Mode: archive and export. Nothing is uploaded."; fi
 
 say "Checking this Mac's copy"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || stop "there are uncommitted changes. Commit or put them away first, so what ships is what is on GitHub."
+# A file GitHub does not have is built in all the same: the Xcode project takes every file it finds
+# in the app's folders. What a build makes (the generated project, bindings and frameworks) is
+# ignored by git, is made again below from this commit, and is not listed here.
+LOOSE=$(git status --porcelain --untracked-files=all -- . | grep '^??' || true)
+[ -z "$LOOSE" ] || stop "native/ holds files that are not in git and would be built in. Commit or remove them:
+$LOOSE"
 git fetch --quiet origin main || stop "GitHub could not be reached."
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this Mac is not at origin/main. Run: git pull --ff-only"
 REVISION=$(git rev-parse --short HEAD)
@@ -54,10 +63,19 @@ LOG="$OUT/archive.log"
 say "Archiving a Release build (several minutes)"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Release \
   -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
-  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" archive > "$LOG" 2>&1 || true
+  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" clean archive > "$LOG" 2>&1 || true
 grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" "$LOG" | head -20 || true
 grep -q "ARCHIVE SUCCEEDED" "$LOG" || stop "the archive failed. Full log: native/$LOG"
 APP="$ARCHIVE/Products/Applications/Kairo.app"
+
+say "The archived app is this commit, and has nothing made for Maxi's phone alone"
+INSIDE=$(/usr/libexec/PlistBuddy -c "Print :KairoRevision" "$APP/Info.plist" 2>/dev/null || true)
+[ "$INSIDE" = "$REVISION" ] || stop "the archived app says it is '$INSIDE', not $REVISION."
+NUMBER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist" 2>/dev/null || true)
+[ "$NUMBER" = "$BUILD" ] || stop "the archived app's build number is '$NUMBER', not $BUILD."
+# Prototype Mode is compiled out of this build. Its switch's words in the binary would mean it is not.
+if grep -rqa "Prototype Mode" "$APP"; then stop "the archived app has Prototype Mode in it, which testers must not get."; fi
+echo "Revision $INSIDE, build $NUMBER, no Prototype Mode."
 
 say "The privacy manifest in the archived app covers what its binary calls"
 python3 scripts/check_privacy_manifest.py "$APP" || stop "the privacy manifest needs work before this can ship."

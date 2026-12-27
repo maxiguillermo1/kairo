@@ -35,6 +35,7 @@ step "The check of what GitHub verified catches planted check runs"
 python3 scripts/check_ci_evidence.py --self-test
 # Prototype Mode is in Debug builds and the build phone.sh makes for Maxi's iPhone (KAIRO_OWNER).
 # The build that goes to testers must not be made with it.
+bash scripts/testflight-selftest.sh
 if grep -q "KAIRO_OWNER" scripts/testflight.sh; then fail "testflight.sh builds with KAIRO_OWNER, which would give testers Prototype Mode"; fi
 grep -q "KAIRO_OWNER" scripts/phone.sh || fail "phone.sh no longer builds with KAIRO_OWNER, so Maxi's iPhone would lose Prototype Mode"
 
