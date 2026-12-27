@@ -34,11 +34,21 @@ final class CalendarTouchTests: XCTestCase {
     /// working, so a swipe that goes unanswered fails the test even when a later one is answered.
     /// It is made again only to say which failure this is: a calendar that answers no swipe (frozen,
     /// as on the Duo) or one that missed a single swipe. Why a single swipe is missed is not known.
-    /// It happened once, on an iPhone Simulator that had just started (run 51897128964), and in none
-    /// of the eight runs read after it; until 2026-12-26 a second try was allowed to pass the test.
+    /// (The misses on record are runs 51897128964, not explained, and 52032042632, a stalled Mac.)
     private func swipe(_ app: XCUIApplication, _ span: String, from: (CGFloat, CGFloat), to: (CGFloat, CGFloat), _ why: String, until holds: (String) -> Bool) {
+        let began = Date()
         drag(app, from: from, to: to)
+        let took = Date().timeIntervalSince(began)
         if answered(app, span, holds) { return }
+        // A swipe takes two to four seconds to make here, finding the app included. On a stalled Mac
+        // one took eleven (run 52032042632): XCTest was still handing the touch over long after a
+        // finger would have gone, so that was no swipe, and says nothing about the calendar. Only
+        // then is it made again, and the run counts it. A swipe made on time is not.
+        if took > 7 {
+            print("TOUCH again | \(span) | the Mac took \(Int(took)) seconds to make swipe 1, so it was no swipe; made again")
+            drag(app, from: from, to: to)
+            if answered(app, span, holds) { return }
+        }
         let first = shown(app, span)
         printPicture(of: "\(span) swipe unanswered")
         var later = 0
@@ -99,10 +109,8 @@ final class CalendarTouchTests: XCTestCase {
         XCTAssertFalse(app.buttons["More for this day"].exists && app.navigationBars.buttons["Done"].exists, "a swipe opened a day")
     }
 
-    /// A finger that goes across slowly turns the calendar as a quick one does. The system's swipe
-    /// recognizer gives up on a slow one: on a stalled Mac a swipe that took seconds to arrive was
-    /// ignored and the next, quick one answered (run 52032042632), which is also what a person who
-    /// moves slowly would have met.
+    /// A finger that goes across slowly, in about a second and a half, turns the calendar as a quick
+    /// one does.
     func testASlowSwipeTurnsTheMonth() {
         let app = open(["-KairoSpan", "month"])
         let now = shown(app, "month")
