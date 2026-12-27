@@ -680,11 +680,41 @@ final class DayTests: XCTestCase {
         expect(unlock, within: 15, "Kairo came back without its lock")
         // The cover is opaque and on top, so nothing of the day can be seen or tapped.
         XCTAssertFalse(good.exists && good.isHittable, "the day could be reached under the lock")
-        print("LOCK seen | Today | under the cover the day's mood button is in the accessibility tree: \(good.exists)")
+        XCTAssertFalse(good.exists, "VoiceOver can read the day under the lock")
         unlock.tap()
         sleep(2)
         XCTAssertTrue(unlock.exists, "a refused unlock opened Kairo")
         XCTAssertFalse(good.exists && good.isHittable)
+    }
+
+    /// Turning the lock on takes the moods off the widgets, which draw outside the app where the
+    /// lock's cover cannot reach.
+    func testTheLockTakesTheMoodsOffTheWidgets() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "lock-widgets-\(UUID().uuidString).db", "-KairoProbe", "YES"]
+        app.launchEnvironment["KAIRO_LOCK_ANSWERS"] = "yes"
+        app.launch()
+        let good = mood(app, "B")
+        expect(good, within: 30)
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+        func held() -> String {
+            app.buttons["Settings"].tap()
+            let probe = app.staticTexts["widget-probe"]
+            expect(probe, within: 15, "Settings does not say what the widgets hold")
+            let words = probe.label
+            app.buttons["Done"].firstMatch.tap()
+            expect(good, within: 15, "Settings did not close")
+            return words
+        }
+        waitUntil("the widgets to hold my one day", timeout: 40) { held() == "Widgets hold 1 days with a mood" }
+        app.buttons["Settings"].tap()
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Lock with'")).firstMatch
+        expect(toggle, within: 10)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        waitUntil("the lock to be on once the iPhone said yes") { toggle.value as? String == "1" }
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertEqual(held(), "Widgets hold 0 days with a mood", "with the lock on, the widgets still hold moods")
     }
 
     /// A sheet left open when Kairo goes away is under the lock too: the app switcher's picture and
@@ -710,9 +740,8 @@ final class DayTests: XCTestCase {
         XCTAssertTrue(unlock.isHittable, "the lock is under the open sheet")
         XCTAssertFalse(toggle.exists && toggle.isHittable, "the open sheet could be reached under the lock")
         // Not hittable is what a finger meets. VoiceOver reads whatever is still in the accessibility
-        // tree, covered or not, and the lock hides the app's own view from it but may not hide a
-        // sheet. Said here, not yet held to, so a full run shows which it is before anything changes.
-        print("LOCK seen | a sheet left open | under the cover the sheet's switch is in the accessibility tree: \(toggle.exists)")
+        // tree, covered or not, so the sheet must be out of it.
+        XCTAssertFalse(toggle.exists, "VoiceOver can read the open sheet under the lock")
     }
 
     func testVoiceOverReachesEachDayOfTheYearMapAndOpensIt() {

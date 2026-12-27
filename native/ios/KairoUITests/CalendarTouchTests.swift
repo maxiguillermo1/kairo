@@ -99,6 +99,24 @@ final class CalendarTouchTests: XCTestCase {
         XCTAssertFalse(app.buttons["More for this day"].exists && app.navigationBars.buttons["Done"].exists, "a swipe opened a day")
     }
 
+    /// A finger that goes across slowly turns the calendar as a quick one does. The system's swipe
+    /// recognizer gives up on a slow one: on a stalled Mac a swipe that took seconds to arrive was
+    /// ignored and the next, quick one answered (run 52032042632), which is also what a person who
+    /// moves slowly would have met.
+    func testASlowSwipeTurnsTheMonth() {
+        let app = open(["-KairoSpan", "month"])
+        let now = shown(app, "month")
+        func slowly(from: CGFloat, to: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.4))
+                .press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.4)), withVelocity: XCUIGestureVelocity(rawValue: 90), thenHoldForDuration: 0.05)
+        }
+        slowly(from: 0.1, to: 0.45)
+        XCTAssertTrue(answered(app, "month") { $0 != now && !$0.isEmpty }, "a slow swipe to the right did not show the month before")
+        XCTAssertFalse(app.navigationBars.buttons["Done"].exists, "a slow swipe opened a day")
+        slowly(from: 0.45, to: 0.1)
+        XCTAssertTrue(answered(app, "month") { $0 == now }, "a slow swipe to the left did not come back")
+    }
+
     func testASwipeTurnsTheMonthAndTheWeek() {
         for span in ["month", "week"] {
             let app = open(["-KairoSpan", span])

@@ -34,7 +34,16 @@ struct WidgetSnapshot: Codable, Equatable {
     static let ink: UInt32 = 0x1C1C1E
 
     private static var file: URL? {
-        FileManager.default
+        #if DEBUG
+        // A UI test's store keeps its own snapshot beside it. CI's unsigned build has no App Group
+        // folder, and one test's month must not be read by another. The shared folder itself is
+        // only ever seen on a signed build: a phone.
+        if let store = UserDefaults.standard.string(forKey: "KairoStore"),
+           let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            return folder.appendingPathComponent("widget-\(store).json")
+        }
+        #endif
+        return FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
             .appendingPathComponent("widget.json")
     }
