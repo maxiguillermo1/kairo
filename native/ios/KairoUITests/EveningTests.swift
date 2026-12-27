@@ -88,6 +88,33 @@ final class EveningTests: XCTestCase {
         expect(app.staticTexts["evenings 0 from none"], within: 20, "turned off, the reminder left evenings with iOS")
     }
 
+    /// Turned off, no evening is left with iOS, even in a Kairo that opened in Prototype Mode, where
+    /// the reminder is never told what day it is. The switch once said off while up to fourteen
+    /// questions were still to come.
+    func testTurnedOffInPrototypeModeNoEveningIsLeft() {
+        let store = "off-\(UUID().uuidString).db"
+        let mine = kairo(store, ["-KairoProbe", "YES", "-eveningReminderMinutes-\(store)", "1439"])
+        mine.launch()
+        expect(mine.buttons["Settings"], within: 40, "Today did not open")
+        mine.buttons["Settings"].tap()
+        let toggle = mine.switches["Evening Reminder"]
+        expect(toggle, within: 10, "Settings has no Evening Reminder")
+        turnOn(toggle)
+        expect(mine.staticTexts["evenings 14 from \(key(daysFromNow: 0))"], within: 20, "iOS does not hold fourteen evenings from today")
+        mine.terminate()
+
+        let app = kairo(store, ["-KairoProbe", "YES", "-prototypeMode", "YES"])
+        app.launch()
+        expect(app.buttons["Settings"], within: 60, "Prototype Mode did not open")
+        app.buttons["Settings"].tap()
+        let again = app.switches["Evening Reminder"]
+        expect(again, within: 10, "Settings has no Evening Reminder")
+        // Opening in Prototype Mode leaves the person's own evenings as they were.
+        expect(app.staticTexts["evenings 14 from \(key(daysFromNow: 0))"], within: 20, "Prototype Mode changed the person's evenings")
+        flip(again)
+        expect(app.staticTexts["evenings 0 from none"], within: 20, "turned off, the reminder left evenings with iOS")
+    }
+
     /// The person said no to iOS: the switch goes back to off and the way to change it shows.
     func testARefusedReminderSaysWhereToAllowIt() {
         let app = kairo("refused-\(UUID().uuidString).db")
