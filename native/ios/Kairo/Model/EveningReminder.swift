@@ -81,20 +81,25 @@ final class EveningReminder: NSObject, UNUserNotificationCenterDelegate {
         plan()
     }
 
-    /// Replaces every evening set before. One turn with nothing awaited, so two plans can't mix.
+    /// Sets the evenings to come. Each is named by its day, so setting one again replaces it, and an
+    /// evening is taken away by name. Not "remove all, then add": iOS removes in its own time, and
+    /// allowing notifications plans twice in a row (the answer, and Kairo coming back to the front),
+    /// so the second removal could take what had just been added.
     private func plan() {
         let center = UNUserNotificationCenter.current()
+        center.removeAllDeliveredNotifications()
         // Off is off whether or not today is known yet. In Prototype Mode it never is, and the
         // switch once said off with the evenings still to come.
         guard enabled else {
             center.removeAllPendingNotificationRequests()
-            center.removeAllDeliveredNotifications()
             return
         }
-        guard let today else { return }
-        center.removeAllPendingNotificationRequests()
-        center.removeAllDeliveredNotifications()
-        guard let days = try? eveningDays(today: today, now: ReminderTime.minutes(of: Date()), at: minutes, logged: logged) else { return }
+        guard let today, let days = try? eveningDays(today: today, now: ReminderTime.minutes(of: Date()), at: minutes, logged: logged) else { return }
+        // Tonight's goes once today has a mood, or its time has passed. Every other evening Kairo
+        // ever set is either still wanted or already over.
+        if !days.contains(today) {
+            center.removePendingNotificationRequests(withIdentifiers: [today])
+        }
         for day in days {
             let words = UNMutableNotificationContent()
             words.title = "How was today?"
