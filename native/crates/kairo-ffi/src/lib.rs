@@ -231,6 +231,26 @@ pub fn step_day(day: String, span: Span, by: i32) -> Result<String, KairoError> 
         })
 }
 
+/// How many days of `year` have come by `today`, today among them: all of an earlier year's, none of
+/// a later one's.
+#[uniffi::export]
+pub fn days_so_far(year: i32, today: String) -> Result<u32, KairoError> {
+    let today = Day::parse(&today)?;
+    if year > today.year() {
+        return Ok(0);
+    }
+    Ok(kairo_core::year_layout(year)
+        .into_iter()
+        .map(
+            |month| match (year == today.year(), month.month.cmp(&today.month())) {
+                (true, std::cmp::Ordering::Equal) => today.day_of_month(),
+                (true, std::cmp::Ordering::Greater) => 0,
+                _ => month.days,
+            },
+        )
+        .sum())
+}
+
 /// The days whose evening asks for a mood, soonest first: the next fourteen, without today once it
 /// has a mood or its time has come. `now` and `at` are minutes after midnight.
 #[uniffi::export]

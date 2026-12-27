@@ -6,6 +6,7 @@ import SwiftUI
 /// Photos row, then a row of tiles that scrolls sideways; hold a photo to remove it.
 struct DayPhoto: View {
     @Environment(Timeline.self) private var timeline
+    @Environment(\.pages) private var pages
     let day: String
 
     @State private var picked: [PhotosPickerItem] = []
@@ -41,7 +42,7 @@ struct DayPhoto: View {
                 .scrollClipDisabled())
             }
         } header: {
-            SectionTitle(paths.count > 1 ? "Photos" : "Photo")
+            if !pages { SectionTitle(paths.count > 1 ? "Photos" : "Photo") }
         }
     }
 
@@ -77,13 +78,14 @@ struct DayPhoto: View {
     /// The system picker. Its label is a `@Sendable` closure, so it captures only these two values.
     private func picker(_ look: PickerLook) -> some View {
         let busy = saving
+        let plain = pages
         return PhotosPicker(selection: $picked, maxSelectionCount: 12, selectionBehavior: .ordered, matching: .images) {
             switch look {
             case .row:
                 HStack(spacing: 12) {
                     AddMark()
-                    Text(busy ? "Saving…" : "Add Photos")
-                        .foregroundStyle(.tint)
+                    Text((busy ? "Saving…" : "Add Photos").quiet(plain))
+                        .foregroundStyle(plain ? AnyShapeStyle(Color.quiet) : AnyShapeStyle(.tint))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())

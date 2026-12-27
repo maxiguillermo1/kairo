@@ -98,6 +98,52 @@ struct RootView: View {
     }
 
     private var narrow: some View {
+        Group {
+            if pages { pagesTabs } else { systemTabs }
+        }
+        .sheet(item: pickedDaySheet) { picked in
+            NavigationStack {
+                // No title: the day's own header says its date.
+                DayEditor(day: picked.key, onSheet: true)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { timeline.pickedDay = nil }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+            .showsProblems()
+        }
+    }
+
+    /// Pages: the same three places with no system bar, and the pill over them.
+    private var pagesTabs: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                DayEditor(day: timeline.today, openSettings: { settingsShown = true }) { PagesMonth() }
+                    .id(timeline.today)
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+            .toolbar(.hidden, for: .tabBar)
+            .tag(Tab.today)
+            NavigationStack { YearView().toolbar(.hidden, for: .navigationBar) }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(Tab.year)
+            NavigationStack {
+                PagesJournal { BigTitle(text: "journal").accessibilityAddTraits(.isHeader) }
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+            .toolbar(.hidden, for: .tabBar)
+            .tag(Tab.journal)
+        }
+        .overlay(alignment: .bottom) {
+            // Under the keyboard, not on top of it.
+            VStack { Spacer(); PillTabs(tab: $tab) }.ignoresSafeArea(.keyboard)
+        }
+    }
+
+    private var systemTabs: some View {
         TabView(selection: Binding(get: { tab }, set: { chosen in
             TabTiming.began()
             tab = chosen
@@ -117,7 +163,7 @@ struct RootView: View {
                 .navigationTitle("Today".quiet(two))
                 // A small title over a compact page (Maxi, 2026-12-18).
                 // Kairo 2 opens a tab under a large title, which folds into the bar as the page scrolls.
-                .navigationBarTitleDisplayMode(two && !pages ? .large : .inline)
+                .navigationBarTitleDisplayMode(two ? .large : .inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         AppearanceToggle()
@@ -140,25 +186,11 @@ struct RootView: View {
                 JournalView()
                     .navigationTitle("Journal".quiet(two))
                     // Kairo 2 opens a tab under a large title, which folds into the bar as the page scrolls.
-                    .navigationBarTitleDisplayMode(two && !pages ? .large : .inline)
+                    .navigationBarTitleDisplayMode(two ? .large : .inline)
             }
             .onAppear { TabTiming.shown() }
             .tabItem { TabLabel("Journal", symbol: "book") }
             .tag(Tab.journal)
-        }
-        .sheet(item: pickedDaySheet) { picked in
-            NavigationStack {
-                // No title: the day's own header says its date.
-                DayEditor(day: picked.key, onSheet: true)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { timeline.pickedDay = nil }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-            .showsProblems()
         }
     }
 
@@ -177,7 +209,44 @@ struct RootView: View {
     }
 
     /// Two equal halves, so the line between them is the middle of the screen, where the Duo folds.
+    @ViewBuilder
     private var wide: some View {
+        if pages { pagesWide } else { systemWide }
+    }
+
+    /// Pages on the opened Duo: the calendar or the journal on one page, the day on the other.
+    private var pagesWide: some View {
+        HStack(spacing: 0) {
+            NavigationStack {
+                Group {
+                    if leftPane == .journal {
+                        PagesJournal {
+                            Menu { PlacePicker(pane: $leftPane) } label: { BigTitle(text: "journal", opens: true) }
+                        }
+                    } else {
+                        YearView(pane: $leftPane)
+                    }
+                }
+                .toolbar(.hidden, for: .navigationBar)
+            }
+            .frame(maxWidth: .infinity)
+            .modifier(OpensLikeACover(unfolding: wasNarrow))
+            Color.hairline.frame(width: 1).ignoresSafeArea()
+            NavigationStack {
+                DayEditor(
+                    day: shownDay,
+                    openSettings: { settingsShown = true },
+                    backToToday: shownDay == timeline.today ? nil : { timeline.pickedDay = nil }
+                )
+                .id(shownDay)
+                .toolbar(.hidden, for: .navigationBar)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .background { Color.paper.ignoresSafeArea() }
+    }
+
+    private var systemWide: some View {
         HStack(spacing: 0) {
             NavigationStack {
                 Group {
@@ -194,7 +263,6 @@ struct RootView: View {
                 .sensoryFeedback(.selection, trigger: leftPane)
             }
             .frame(maxWidth: .infinity)
-            .modifier(OpensLikeACover(unfolding: pages && wasNarrow))
             Divider()
             // The day's bar holds its buttons, so on the iPhone Duo the system sets them in the side
             // column with the clock and Wi-Fi, as it does other apps' bar buttons.

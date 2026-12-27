@@ -5,6 +5,7 @@ import SwiftUI
 struct ReminderList: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.pages) private var pages
     let day: String
     @State private var doneTaps = 0
     /// The reminder whose time of day is being set.
@@ -68,7 +69,7 @@ struct ReminderList: View {
                 .showsProblems()
             }
         } header: {
-            SectionTitle("Reminders")
+            if !pages { SectionTitle("Reminders") }
         }
     }
 

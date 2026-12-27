@@ -3,11 +3,23 @@ import SwiftUI
 /// "Your year": the quiet way into what can fairly be said about a year. A row under the average;
 /// the sentences wait behind it, so the year itself stays the whole screen.
 struct YourYearButton: View {
+    @Environment(\.pages) private var pages
     @State private var open = false
     let map: YearMap
 
     var body: some View {
         Button { open = true } label: {
+            if pages {
+                HStack(spacing: 4) {
+                    Text("your year")
+                    Image(systemName: "chevron.right").font(.caption2.weight(.medium)).accessibilityHidden(true)
+                }
+                .font(.footnote)
+                .foregroundStyle(Color.quiet)
+                .fixedSize()
+                .frame(minHeight: Page.target)
+                .contentShape(Rectangle())
+            } else {
             HStack {
                 Text("Your \(String(map.year))")
                     .foregroundStyle(.primary)
@@ -20,6 +32,7 @@ struct YourYearButton: View {
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: Page.target)
             .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityHint("A few things your days say about \(String(map.year))")

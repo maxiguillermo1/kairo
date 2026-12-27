@@ -11,7 +11,7 @@ struct KairoApp: App {
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
     @AppStorage(KairoTwo.key) private var kairoTwo = false
     @AppStorage(Prototype.key) private var prototype = false
-    @AppStorage(Pages.key) private var pagesChosen = false
+    @AppStorage(Pages.key) private var pagesChosen = Pages.byDefault
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
@@ -21,7 +21,7 @@ struct KairoApp: App {
     var body: some Scene {
         WindowGroup {
             let covered = lock.enabled && (lock.sealed || scenePhase != .active)
-            let pages = Pages.on(pagesChosen, prototype: prototype)
+            let pages = Pages.on(pagesChosen)
             RootView()
                 // Another store is another Kairo: every screen is made again over it.
                 .id(ObjectIdentifier(timeline))

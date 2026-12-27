@@ -63,16 +63,17 @@ finish() {
 PHONE=$(device "iPhone" "iPhone Duo")
 # `KAIRO_SHOTS=pages`: the Pages look alone (Prototype Mode), for a quick look while it is designed.
 if [ "${KAIRO_SHOTS:-all}" = pages ]; then
-  P="-kairoPages YES -KairoDemoMoments YES"
+  P="-pagesLook YES -KairoDemoMoments YES"
   start "$PHONE"
   EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages light large today year journal
   EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages-dark dark large today year
+  EXTRA="$P -pagesInk YES" shoot "$PHONE" pages-ink light large year
   EXTRA="$P -KairoSpan month" shoot "$PHONE" pages-month light large year
   EXTRA="$P -KairoSpan week" shoot "$PHONE" pages-week light large year
   EXTRA="$P -KairoOpen day" shoot "$PHONE" pages-day light large year
   EXTRA="$P -KairoFullDay YES -KairoScrub $(date +%Y)-09-15" shoot "$PHONE" pages-scrub light large year
   EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages-xxl light accessibility-extra-extra-extra-large today
-  DEMO=NO EXTRA="-kairoPages YES -KairoStore first-pages.db" shoot "$PHONE" pages-new light large today
+  DEMO=NO EXTRA="-pagesLook YES -KairoStore first-pages.db" shoot "$PHONE" pages-new light large today
   finish "$PHONE"
   PAD=$(device "iPad" || true)
   if [ -n "$PAD" ]; then

@@ -7,6 +7,9 @@ struct YearView: View {
     @Environment(\.moodPalette) private var palette
     @Environment(Timeline.self) private var timeline
     @Environment(\.kairoTwo) private var shaped
+    @Environment(\.pages) private var pages
+    /// Pages: each day a dot of ink, bigger the better it was, with no color.
+    @AppStorage("pagesInk") private var ink = false
     /// The open Duo has no tabs, so there the title's menu also leads to the journal.
     var pane: Binding<RootView.LeftPane>? = nil
 
@@ -15,7 +18,8 @@ struct YearView: View {
             switch timeline.span {
             case .year: year
             case .month: month
-            case .week: WeekList()
+            case .week:
+                if pages { PagesWeek { pagesHeader } } else { WeekList() }
             }
         }
         // A swipe does what the arrows do. The end of a press-and-drag is not one.
@@ -76,6 +80,56 @@ struct YearView: View {
         .animation(lessMotion ? nil : .easeInOut(duration: 0.2), value: timeline.span)
     }
 
+    /// Pages' own header: how many days are written, the title as the menu, and the arrows.
+    private var pagesHeader: some View {
+        let map = timeline.yearMaps[timeline.shownYear]
+        return PageHeader(eyebrow: written(map)) {
+            Menu {
+                PlacePicker(pane: pane)
+                if timeline.span == .year {
+                    Button(ink ? "In Color" : "In Ink", systemImage: ink ? "circle.hexagongrid" : "circle.fill") { ink.toggle() }
+                }
+            } label: {
+                BigTitle(text: pagesTitle, opens: true)
+            }
+            .accessibilityLabel(title)
+            .accessibilityHint("Shows the year, the month or the week")
+        } buttons: {
+            RoundButton(symbol: "chevron.left", label: "Previous \(spanWord)") { step(-1) }
+            if !timeline.calendarAtToday {
+                RoundButton(symbol: "chevron.right", label: "Next \(spanWord)") { step(1) }
+            }
+            if timeline.span == .year, let map {
+                RoundButton(symbol: "square.and.arrow.up", label: "Share Year") { sharing = map }
+            }
+        }
+    }
+
+    /// "december", without the year the line above it says when it is another one.
+    private var pagesTitle: String {
+        switch timeline.span {
+        case .year: return title
+        case .month: return DayKey.monthName(DayKey.month(of: timeline.calendarDay))
+        case .week: return timeline.week.contains { $0.day == timeline.today } ? "this week" : title
+        }
+    }
+
+    private func written(_ map: YearMap?) -> String {
+        guard let map else { return " " }
+        switch timeline.span {
+        case .year:
+            let come = (try? daysSoFar(year: map.year, today: timeline.today)) ?? 0
+            return "\(map.days.count) of \(come) days"
+        case .month:
+            let number = DayKey.month(of: timeline.calendarDay)
+            return "\(String(map.year)) · \(map.days.filter { Int($0.month) == number }.count) days"
+        case .week:
+            return "\(timeline.week.filter { $0.entry != nil }.count) days written"
+        }
+    }
+
+    private var margin: CGFloat { pages ? Sheet.margin : Page.margin }
+
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     /// Which way the last arrow went, so the next year slides in from that side.
     @State private var forward = true
@@ -127,10 +181,15 @@ struct YearView: View {
         GeometryReader { space in
             ScrollViewReader { scroll in
                 ScrollView {
+                    if pages {
+                        pagesHeader
+                            .padding(.horizontal, margin)
+                            .padding(.bottom, 26)
+                    }
                     Group {
                     if let map = timeline.yearMaps[timeline.shownYear] {
                         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
-                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters), spacing: Space.m) {
+                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters, gap: pages ? 22 : 14), spacing: pages ? Space.l : Space.m) {
                             ForEach(map.months, id: \.month) { month in
                                 MonthMap(
                                     year: timeline.shownYear,
@@ -141,7 +200,8 @@ struct YearView: View {
                                     // Only the month the finger is in hears which day it is,
                                     // so a drag redraws the months it enters and leaves.
                                     looking: scrubbed.flatMap { DayKey.month(of: $0) == Int(month.month) ? $0 : nil },
-                                    drawn: { monthFrames[Int(month.month)] = $0 }
+                                    drawn: { monthFrames[Int(month.month)] = $0 },
+                                    ink: pages && ink
                                 ) { key in
                                     timeline.pickedDay = key
                                 }
@@ -165,8 +225,14 @@ struct YearView: View {
                         }
                         #endif
                         .sensoryFeedback(.selection, trigger: scrubbed) { _, now in now != nil }
-                        .padding(.horizontal, Page.margin)
+                        .padding(.horizontal, margin)
                         .padding(.top, Space.xs)
+                        if pages {
+                            YearFoot(map: map)
+                                .padding(.horizontal, margin)
+                                .padding(.top, 20)
+                                .padding(.bottom, Sheet.foot)
+                        } else {
                         Legend()
                             .padding(.top, Space.m)
                         // The average and Your year as two rows of one grouped section, as Settings
@@ -182,6 +248,7 @@ struct YearView: View {
                         .padding(.horizontal, Page.margin)
                         .padding(.top, Space.m)
                         .padding(.bottom, Space.l)
+                        }
                     } else {
                         ProgressView().padding(.top, 80)
                     }
@@ -197,6 +264,8 @@ struct YearView: View {
                 // The whole year fits most iPhones, so it opens at January and moves only as far as it
                 // must for this month to show: on a small screen, or with letters in the days.
                 .task(id: timeline.yearMaps[timeline.shownYear]?.year) {
+                    // Pages opens at its title.
+                    guard !pages else { return }
                     guard timeline.yearMaps[timeline.shownYear] != nil, timeline.shownYear == DayKey.year(of: timeline.today) else { return }
                     scroll.scrollTo(DayKey.month(of: timeline.today))
                 }
@@ -279,6 +348,11 @@ struct YearView: View {
     private var month: some View {
         ScrollView {
             let number = DayKey.month(of: timeline.calendarDay)
+            if pages {
+                pagesHeader
+                    .padding(.horizontal, margin)
+                    .padding(.bottom, 26)
+            }
             if let map = timeline.yearMaps[timeline.shownYear], let shape = map.months.first(where: { Int($0.month) == number }) {
                 MonthMap(
                     year: timeline.shownYear,
@@ -291,15 +365,23 @@ struct YearView: View {
                     timeline.pickedDay = key
                 }
                 .frame(maxWidth: 520)
-                .padding(.horizontal, Page.margin)
+                .padding(.horizontal, margin)
                 .padding(.top, Space.xs)
                 .frame(maxWidth: .infinity)
-                Legend()
-                    .padding(.top, Space.l)
-                RowGroup { AverageLine(map: map) }
-                    .padding(.horizontal, Page.margin)
-                    .padding(.top, Space.m)
-                    .padding(.bottom, Space.l)
+                if pages {
+                    CornerKey().padding(.top, Space.xl)
+                    YearFoot(map: map)
+                        .padding(.horizontal, margin)
+                        .padding(.top, Space.xl)
+                        .padding(.bottom, Sheet.foot)
+                } else {
+                    Legend()
+                        .padding(.top, Space.l)
+                    RowGroup { AverageLine(map: map) }
+                        .padding(.horizontal, Page.margin)
+                        .padding(.top, Space.m)
+                        .padding(.bottom, Space.l)
+                }
             } else {
                 ProgressView().padding(.top, 80)
             }
@@ -309,9 +391,9 @@ struct YearView: View {
     /// Three months across, as in the first Kairo, so the whole year reads at a glance; four on a
     /// wide screen. With letters in the days (Differentiate Without Color) two, so a letter is big
     /// enough to read.
-    static func columns(for width: CGFloat, letters: Bool) -> [GridItem] {
+    static func columns(for width: CGFloat, letters: Bool, gap: CGFloat = 14) -> [GridItem] {
         let count = letters ? 2 : (width >= 840 ? 4 : 3)
-        return Array(repeating: GridItem(.flexible(maximum: 320), spacing: 14, alignment: .top), count: count)
+        return Array(repeating: GridItem(.flexible(maximum: 320), spacing: gap, alignment: .top), count: count)
     }
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
@@ -412,6 +494,8 @@ struct MonthMap: View, Equatable {
     var drawn: ((CGRect) -> Void)? = nil
     /// Where the month is drawn, which sets how big its days and letters are.
     var size = Size.year
+    /// Pages in ink: a dot's size is how good the day was.
+    var ink = false
     let pick: (String) -> Void
 
     /// The system setting for people who cannot tell the colors apart: each cell then says its grade.
@@ -474,7 +558,8 @@ struct MonthMap: View, Equatable {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityLabel("\(name) \(String(year))")
                 .accessibilityValue("\(days.count) of \(shape.days) days have a mood")
-            if !textSize.isAccessibilitySize {
+            // In Pages a year is dots alone.
+            if !textSize.isAccessibilitySize, !(pages && named) {
                 HStack(spacing: gap) {
                     ForEach(Array(MonthMap.weekdays.enumerated()), id: \.offset) { _, letter in
                         Text(letter)
@@ -504,8 +589,15 @@ struct MonthMap: View, Equatable {
                         let rect = ring.map { cellRect.insetBy(dx: $0 + max(1, cell * 0.07), dy: $0 + max(1, cell * 0.07)) } ?? cellRect
                         // The first Kairo's days: a circle, in the grade's bloom.
                         // In Pages, a corner is square for each kind of thing the day holds.
-                        let path = pages ? PageShape(holds[day]).path(in: rect) : Path(ellipseIn: rect)
-                        if let mood = moods[day] {
+                        // Only where a day is big enough for its shape to be read; a small one is a dot.
+                        let shape = pages && size == .month
+                        let small = pages && !shape
+                        let dot = small ? inkSide(moods[day]) * rect.width : rect.width
+                        let drawn = CGRect(x: rect.midX - dot / 2, y: rect.midY - dot / 2, width: dot, height: dot)
+                        let path = shape ? PageShape(holds[day]).path(in: rect) : Path(ellipseIn: drawn)
+                        if ink, moods[day] != nil {
+                            context.fill(path, with: .color(.primary))
+                        } else if let mood = moods[day] {
                             context.fill(
                                 path,
                                 with: .linearGradient(
@@ -539,7 +631,7 @@ struct MonthMap: View, Equatable {
                         }
                         if let ring {
                             context.stroke(
-                                pages ? PageShape(holds[day]).path(in: cellRect.insetBy(dx: ring / 2, dy: ring / 2)) : Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
+                                shape ? PageShape(holds[day]).path(in: cellRect.insetBy(dx: ring / 2, dy: ring / 2)) : Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
                                 with: .color(.primary.opacity(key == picked || key == looking ? 1 : 0.55)),
                                 lineWidth: ring
                             )
@@ -586,6 +678,19 @@ struct MonthMap: View, Equatable {
         .accessibilityElement(children: .contain)
     }
 
+    /// How much of its cell a small dot takes: nine tenths in color, and in ink more for a better day.
+    private func inkSide(_ mood: MoodGrade?) -> CGFloat {
+        guard ink, let mood else { return 0.88 }
+        switch mood {
+        case .aPlus: return 0.94
+        case .a: return 0.8
+        case .b: return 0.66
+        case .c: return 0.52
+        case .d: return 0.38
+        case .f: return 0.25
+        }
+    }
+
     /// "Saturday, December 12, mood B, Good, today", or "…, no mood".
     private func spoken(day: Int, key: String) -> String {
         let mood = days.first { Int($0.dayOfMonth) == day }?.mood
@@ -602,7 +707,7 @@ struct MonthMap: View, Equatable {
     /// month would redraw whenever the year screen did.
     nonisolated static func == (a: MonthMap, b: MonthMap) -> Bool {
         a.year == b.year && a.shape == b.shape && a.days == b.days && a.today == b.today
-            && a.picked == b.picked && a.looking == b.looking && a.size == b.size
+            && a.picked == b.picked && a.looking == b.looking && a.size == b.size && a.ink == b.ink
     }
 
     private func frame(of day: Int, cell: CGFloat) -> CGRect {
@@ -631,17 +736,9 @@ struct MonthMap: View, Equatable {
 /// The six grades and their colors, best first.
 private struct Legend: View {
     @Environment(\.moodPalette) private var palette
-    @Environment(\.pages) private var pages
     @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 14
 
     var body: some View {
-        VStack(spacing: Space.m) {
-            moods
-            if pages { CornerKey() }
-        }
-    }
-
-    private var moods: some View {
         ViewThatFits {
             HStack(spacing: 14) { keys(MoodGrade.all) }
             // At large text the six do not fit one line: three and three.
@@ -694,7 +791,6 @@ struct ThisMonth: View {
 /// One week, Sunday first: each day's mood and the start of its note. A tap opens the day.
 struct WeekList: View {
     @Environment(Timeline.self) private var timeline
-    @Environment(\.pages) private var pages
 
     var body: some View {
         List(timeline.week, id: \.day) { day in
@@ -704,7 +800,7 @@ struct WeekList: View {
                     MoodBadge(mood: day.entry?.mood, holds: timeline.holds(on: day.day))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(DayKey.weekdayAndDay(for: day.day).quiet(pages))
+                        Text(DayKey.weekdayAndDay(for: day.day))
                             .font(.subheadline.weight(day.day == timeline.today ? .bold : .semibold))
                             .foregroundStyle(.primary)
                         if let note = day.entry?.note, !note.isEmpty {
@@ -741,12 +837,10 @@ struct WeekList: View {
     }
 }
 
-/// The title as the menu of where to look: Year, Month and Week, the journal too where there are
-/// no tabs (`pane`), then whatever else the screen can do.
-struct PlaceMenu<More: View>: ViewModifier {
+/// Where to look, as one choice: the year, a month or a week, and the journal where there are no tabs.
+struct PlacePicker: View {
     @Environment(Timeline.self) private var timeline
     let pane: Binding<RootView.LeftPane>?
-    @ViewBuilder let more: () -> More
 
     /// A calendar view, or the journal, as one choice.
     private enum Place: Hashable {
@@ -768,18 +862,82 @@ struct PlaceMenu<More: View>: ViewModifier {
         )
     }
 
+    var body: some View {
+        Picker("Show", selection: place) {
+            Label("Year", systemImage: "square.grid.3x3").tag(Place.calendar(.year))
+            Label("Month", systemImage: "calendar").tag(Place.calendar(.month))
+            Label("Week", systemImage: "list.bullet").tag(Place.calendar(.week))
+            if pane != nil {
+                Label("Journal", systemImage: "book").tag(Place.journal)
+            }
+        }
+    }
+}
+
+/// The title as the menu of where to look: Year, Month and Week, the journal too where there are
+/// no tabs (`pane`), then whatever else the screen can do.
+struct PlaceMenu<More: View>: ViewModifier {
+    let pane: Binding<RootView.LeftPane>?
+    @ViewBuilder let more: () -> More
+
     func body(content: Content) -> some View {
         content.toolbarTitleMenu {
-            Picker("Show", selection: place) {
-                Label("Year", systemImage: "square.grid.3x3").tag(Place.calendar(.year))
-                Label("Month", systemImage: "calendar").tag(Place.calendar(.month))
-                Label("Week", systemImage: "list.bullet").tag(Place.calendar(.week))
-                if pane != nil {
-                    Label("Journal", systemImage: "book").tag(Place.journal)
-                }
-            }
+            PlacePicker(pane: pane)
             more()
         }
+    }
+}
+
+/// The average of the span chosen, and how to say it. A value, not a view, so whatever draws an
+/// average can ask it.
+@MainActor
+struct SpanAverage {
+    let timeline: Timeline
+    let map: YearMap
+
+    var showing: (name: String, average: Average?) {
+        switch timeline.averageSpan {
+        case .year:
+            return (String(map.year), map.average)
+        case .month:
+            let number = DayKey.month(of: timeline.calendarDay)
+            return (DayKey.monthName(number), map.months.first { Int($0.month) == number }?.average)
+        case .week:
+            let name = timeline.calendarDay == timeline.today ? "This week" : "Week of \(DayKey.short(for: timeline.calendarDay))"
+            return (name, timeline.weekAverage)
+        }
+    }
+
+    /// The span a tap goes to.
+    var next: Span {
+        switch timeline.averageSpan {
+        case .year: return .month
+        case .month: return .week
+        case .week: return .year
+        }
+    }
+
+    var spoken: String {
+        let (name, average) = showing
+        return average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)\(spokenChange)" } ?? "\(name) average, no moods yet"
+    }
+
+    /// Points up or down from the span before, when both have a mood.
+    var change: Int32? { timeline.averageChanges[timeline.averageSpan] }
+
+    /// "2025", "last month" or "last week", for VoiceOver.
+    var before: String {
+        switch timeline.averageSpan {
+        case .year: return String(map.year - 1)
+        case .month: return "last month"
+        case .week: return "last week"
+        }
+    }
+
+    private var spokenChange: String {
+        guard let change else { return "" }
+        if change == 0 { return ", the same as \(before)" }
+        return ", \(change > 0 ? "up" : "down") \(abs(change)) from \(before)"
     }
 }
 
@@ -793,66 +951,31 @@ struct AverageLine: View {
     @ScaledMetric(relativeTo: .caption2) private var badge: CGFloat = 20
     let map: YearMap
 
-    private var showing: (name: String, average: Average?) {
-        switch timeline.averageSpan {
-        case .year:
-            return (String(map.year), map.average)
-        case .month:
-            let number = DayKey.month(of: timeline.calendarDay)
-            return (DayKey.monthName(number), map.months.first { Int($0.month) == number }?.average)
-        case .week:
-            let name = timeline.calendarDay == timeline.today ? "This week" : "Week of \(DayKey.short(for: timeline.calendarDay))"
-            return (name, timeline.weekAverage)
-        }
-    }
-
     var body: some View {
-        let (name, average) = showing
+        let shown = SpanAverage(timeline: timeline, map: map)
+        let (name, average) = shown.showing
         Button {
-            let next: Span = switch timeline.averageSpan {
-            case .year: .month
-            case .month: .week
-            case .week: .year
-            }
             if lessMotion {
-                timeline.averageSpan = next
+                timeline.averageSpan = shown.next
             } else {
-                withAnimation(Motion.select) { timeline.averageSpan = next }
+                withAnimation(Motion.select) { timeline.averageSpan = shown.next }
             }
         } label: {
             // One line when it fits. When large text would wrap it, the name goes above the
             // number, so neither is cut or overlapped.
             ViewThatFits(in: .horizontal) {
-                row(name, average, stacked: false)
-                row(name, average, stacked: true)
+                row(name, average, shown, stacked: false)
+                row(name, average, shown, stacked: true)
             }
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: timeline.averageSpan)
-        .accessibilityLabel(average.map { "\(name) average, \($0.percent) percent, nearest \($0.grade.letter)\(spokenChange)" } ?? "\(name) average, no moods yet")
+        .accessibilityLabel(shown.spoken)
         .accessibilityHint("Shows the year's, the month's or the week's average")
     }
 
-    /// Points up or down from the span before, when both have a mood.
-    private var change: Int32? { timeline.averageChanges[timeline.averageSpan] }
-
-    /// "2025", "last month" or "last week", for VoiceOver.
-    private var before: String {
-        switch timeline.averageSpan {
-        case .year: return String(map.year - 1)
-        case .month: return "last month"
-        case .week: return "last week"
-        }
-    }
-
-    private var spokenChange: String {
-        guard let change else { return "" }
-        if change == 0 { return ", the same as \(before)" }
-        return ", \(change > 0 ? "up" : "down") \(abs(change)) from \(before)"
-    }
-
     /// A row: the span's name on the leading side, its average and grade on the trailing side.
-    private func row(_ name: String, _ average: Average?, stacked: Bool) -> some View {
+    private func row(_ name: String, _ average: Average?, _ shown: SpanAverage, stacked: Bool) -> some View {
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
             Text("\(name) Average")
@@ -873,8 +996,8 @@ struct AverageLine: View {
                         .foregroundStyle(average.grade.inkOnBloom(in: palette))
                         .frame(width: badge, height: badge)
                         .background(average.grade.bloom(in: palette), in: Circle())
-                    if let change {
-                        Text(change == 0 ? "same as \(before)" : "\(change > 0 ? "▲" : "▼") \(abs(change))")
+                    if let change = shown.change {
+                        Text(change == 0 ? "same as \(shown.before)" : "\(change > 0 ? "▲" : "▼") \(abs(change))")
                             .font(.footnote)
                             .monospacedDigit()
                             .foregroundStyle(Color.quiet)
@@ -901,12 +1024,11 @@ extension YearMap: Identifiable {
 /// Rows on one rounded surface, as an inset grouped section is set, for a page that is not a list.
 struct RowGroup<Content: View>: View {
     @Environment(\.kairoTwo) private var two
-    @Environment(\.pages) private var pages
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: 0) { content() }
             .font(.subheadline)
-            .background(pages ? Color.clear : (two ? Color.sheet : Color.veil), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(two ? Color.sheet : Color.veil, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

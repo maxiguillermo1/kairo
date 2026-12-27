@@ -1,31 +1,26 @@
 import SwiftUI
 
-/// The Pages look, an experiment inside Prototype Mode: color is how a day felt, shape is what
-/// happened in it. A day begins as a circle, and each kind of thing it holds squares off a corner,
-/// clockwise from the top left: a note, a habit, a photo, a reminder done or a goal shown up for.
-/// A day with all four is a page. Paper, ink and the moods' flat colors; no glass, no gradient.
+/// The Pages look (the Kairo 2 design study), in builds that have Prototype Mode and in no build
+/// testers get: color is how a day felt, and where a day is drawn big enough to read, its shape is
+/// what happened in it. A day begins as a circle, and each kind of thing it holds squares off a
+/// corner, clockwise from the top left: a note, a habit, a photo, a reminder done or a goal shown
+/// up for. Paper, ink and the moods' flat colors; no glass, no gradient.
 enum Pages {
-    /// The setting's key, and the launch argument that turns the look on (`-kairoPages YES`).
-    static let key = "kairoPages"
+    /// The setting's key, and the launch argument that turns the look on (`-pagesLook YES`).
+    static let key = "pagesLook"
 
-    /// Only in builds that have Prototype Mode, and there only while it is on. A Debug build also
-    /// takes the launch argument over its demo year, for screenshots.
-    static func on(_ chosen: Bool, prototype: Bool) -> Bool {
-        #if DEBUG
-        return chosen
-        #else
-        return Prototype.offered && prototype && chosen
-        #endif
-    }
+    /// On from the start in the build `phone.sh` puts on Maxi's iPhone, so what he opens is the look
+    /// being worked on; Settings turns it off. A Debug build, which the UI tests drive, asks for it.
+    #if KAIRO_OWNER
+    static let byDefault = true
+    #else
+    static let byDefault = false
+    #endif
 
-    /// The bloom is a gradient, which this look has none of, so it is drawn in Natural.
-    static func palette(_ chosen: MoodPalette) -> MoodPalette { chosen == .current ? .natural : chosen }
+    static func on(_ chosen: Bool) -> Bool { Prototype.offered && chosen }
 
-    /// "a note, a habit", or nothing for a day that holds only its mood.
-    static func words(_ holds: DayHolds) -> String {
-        let all: [(Bool, String)] = [(holds.note, "a note"), (holds.habit, "a habit"), (holds.photo, "a photo"), (holds.task, "something done")]
-        return all.filter(\.0).map(\.1).joined(separator: ", ")
-    }
+    /// The bloom is a gradient, which this look has none of, so it is drawn in the same hues, flat.
+    static func palette(_ chosen: MoodPalette) -> MoodPalette { chosen == .current ? .plain : chosen }
 }
 
 extension EnvironmentValues {
@@ -117,59 +112,7 @@ struct DayPage: View {
     }
 }
 
-/// The top of a day: its page, its date, and in words what gave the page its shape.
-struct DayHero<Trailing: View>: View {
-    @Environment(\.dynamicTypeSize) private var textSize
-    let day: String
-    let today: String
-    let mood: MoodGrade?
-    let holds: DayHolds?
-    @ViewBuilder let trailing: () -> Trailing
-
-    var body: some View {
-        let layout = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.l))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 20))
-        layout {
-            DayPage(mood: mood, holds: holds, mark: String(Int(day.suffix(2)) ?? 0), side: 116)
-            VStack(alignment: .leading, spacing: Space.xs) {
-                // The number is on the page, so the words are the weekday and the month.
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(DayKey.weekday(for: day).lowercased())
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(Color(.label))
-                    Text(month.lowercased())
-                        .font(.title2)
-                        .foregroundStyle(Color.quiet)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(DayKey.title(for: day, seenFrom: today))
-                .accessibilityAddTraits(.isHeader)
-                Text(line)
-                    .font(.footnote)
-                    .foregroundStyle(Color.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-            }
-            Spacer(minLength: 0)
-            trailing()
-        }
-        .padding(.vertical, Space.m)
-    }
-
-    /// "december", and its year when that is not this one.
-    private var month: String {
-        DayKey.year(of: day) == DayKey.year(of: today) ? DayKey.monthName(DayKey.month(of: day)) : DayKey.monthTitle(for: day)
-    }
-
-    private var line: String {
-        guard mood != nil else { return "how did it feel?" }
-        let words = holds.map(Pages.words) ?? ""
-        return words.isEmpty ? "just how it felt, so far" : words
-    }
-}
-
-/// The six moods as six flat circles; the chosen one is filled.
+/// The six moods as six dots with their letters under them; ink rings the chosen one.
 struct MoodRow: View {
     @Environment(\.moodPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var lessMotion
@@ -181,25 +124,33 @@ struct MoodRow: View {
             ForEach(MoodGrade.all, id: \.self) { grade in
                 let on = chosen == grade
                 Button { pick(grade) } label: {
-                    Text(grade.letter)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(on ? grade.inkOnBloom(in: palette) : Color(.label))
-                        .frame(width: 40, height: 40)
-                        .background { Circle().fill(grade.washColor(in: palette).opacity(on ? 1 : 0)) }
-                        .overlay { Circle().strokeBorder(grade.washColor(in: palette), lineWidth: 2) }
-                        .scaleEffect(on && !lessMotion ? 1.06 : 1)
-                        .frame(maxWidth: .infinity, minHeight: Page.target)
-                        .contentShape(Rectangle())
+                    VStack(spacing: 10) {
+                        Circle()
+                            .fill(grade.washColor(in: palette))
+                            .frame(width: 34, height: 34)
+                            .accessibilityIgnoresInvertColors()
+                            .overlay {
+                                Circle()
+                                    .stroke(Color(.label), lineWidth: 2)
+                                    .frame(width: 44, height: 44)
+                                    .scaleEffect(on || lessMotion ? 1 : 0.8)
+                                    .opacity(on ? 1 : 0)
+                            }
+                        Text(grade.letter)
+                            .font(.caption.weight(on ? .semibold : .regular))
+                            .foregroundStyle(on ? Color(.label) : Color.quiet)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 76)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("\(grade.letter), \(grade.meaning)")
                 .accessibilityAddTraits(on ? [.isSelected] : [])
             }
         }
-        .animation(lessMotion ? nil : .spring(duration: 0.35, bounce: 0.3), value: chosen)
+        .animation(lessMotion ? nil : .spring(duration: 0.35, bounce: 0.35), value: chosen)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mood-row")
-        .listRowSeparator(.hidden)
     }
 }
 

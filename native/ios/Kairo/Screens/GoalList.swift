@@ -5,6 +5,7 @@ import SwiftUI
 /// out the streak and the ring.
 struct GoalList: View {
     @Environment(Timeline.self) private var timeline
+    @Environment(\.pages) private var pages
     let day: String
     @State private var taps = 0
 
@@ -54,7 +55,7 @@ struct GoalList: View {
             // On this one row: a section's modifiers land on every row in it.
             .sensoryFeedback(.selection, trigger: taps)
         } header: {
-            SectionTitle("Goals")
+            if !pages { SectionTitle("Goals") }
         }
     }
 

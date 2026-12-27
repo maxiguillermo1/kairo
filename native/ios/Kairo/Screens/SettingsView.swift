@@ -16,7 +16,7 @@ struct SettingsView: View {
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
     @AppStorage(KairoTwo.key) private var kairoTwo = false
     @AppStorage(Prototype.key) private var prototype = false
-    @AppStorage(Pages.key) private var pagesChosen = false
+    @AppStorage(Pages.key) private var pagesChosen = Pages.byDefault
 
     private struct Outcome: Identifiable {
         let id = UUID()
@@ -85,8 +85,12 @@ struct SettingsView: View {
                 // build testers get has neither the switch nor its words (`testflight.sh` looks).
                 #if DEBUG || KAIRO_OWNER
                 Section {
+                    Toggle("New Look", isOn: $pagesChosen)
+                } footer: {
+                    Text("The redesign being worked on, on your own days. It changes how Kairo looks and nothing it keeps. Off is the look you had.").foregroundStyle(Color.quiet)
+                }
+                Section {
                     Toggle("Prototype Mode", isOn: $prototype)
-                    if prototype { Toggle("Pages Look", isOn: $pagesChosen) }
                 } footer: {
                     Text("Kairo after years of use, with a made-up person's days since 2010. Your own days are kept apart and are not touched.").foregroundStyle(Color.quiet)
                 }

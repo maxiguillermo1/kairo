@@ -65,17 +65,15 @@ struct DoneMark: View {
         if pages { page } else { circle }
     }
 
-    /// In Pages, a ring that becomes a small page of ink.
+    /// In Pages, a small ring that fills with ink.
     private var page: some View {
-        let shape = PageShape(every: done ? 1 : 0)
-        return shape
+        Circle()
             .fill(Color(.label).opacity(done ? 1 : 0))
-            .overlay { shape.stroke(Color(.label).opacity(done ? 1 : 0.45), lineWidth: 1.5) }
-            .frame(width: 18, height: 18)
-            .padding(2)
+            .overlay { Circle().strokeBorder(Color(.label), lineWidth: 1.5) }
+            .frame(width: 10, height: 10)
             // Beside words, its middle is on theirs.
-            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
-            .animation(lessMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: done)
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            .animation(lessMotion ? nil : .spring(duration: 0.3, bounce: 0.3), value: done)
             .accessibilityHidden(true)
     }
 
@@ -91,7 +89,17 @@ struct DoneMark: View {
 
 /// The mark in front of a row that adds something.
 struct AddMark: View {
+    @Environment(\.pages) private var pages
+
     var body: some View {
+        if pages {
+            Text("+").foregroundStyle(Color.quiet).frame(width: 10).accessibilityHidden(true)
+        } else {
+            mark
+        }
+    }
+
+    private var mark: some View {
         // Reminders' New Reminder mark, in the app's tint.
         Image(systemName: "plus.circle.fill")
             .font(.body)
@@ -113,12 +121,13 @@ struct AddField: View {
     /// The core is keeping the words, so a second Return cannot add them twice.
     @State private var keeping = false
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.pages) private var pages
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: Space.m) {
             AddMark()
-            TextField(name, text: $draft, prompt: Text(prompt).foregroundStyle(.tint), axis: textSize.isAccessibilitySize ? .vertical : .horizontal)
+            TextField(name, text: $draft, prompt: Text(prompt.quiet(pages)).foregroundStyle(pages ? AnyShapeStyle(Color.quiet) : AnyShapeStyle(.tint)), axis: textSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(1...4)
                 .submitLabel(.done)
                 .focused($focused)
@@ -478,15 +487,30 @@ struct SectionTitle: View {
 /// On a sheet, which is glass already, the same shapes are plain fills.
 struct ChipLook: ViewModifier {
     @Environment(\.onGlass) private var onGlass
+    @Environment(\.pages) private var pages
     @Environment(\.kairoTwo) private var two
     let filled: Bool
 
     func body(content: Content) -> some View {
+        if pages {
+            // Ink when done, white until then.
+            content
+                .foregroundStyle(filled ? Color(.systemBackground) : Color(.label))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 32)
+                .background(filled ? Color(.label) : Color.card, in: Capsule())
+                .reach(from: 32, limit: 4)
+        } else {
+            classic(content)
+        }
+    }
+
+    private func classic(_ content: Content) -> some View {
         let chip = content
             .foregroundStyle(filled ? Color(.systemBackground) : Color(.label))
             .padding(.horizontal, 10)
             .frame(minHeight: Page.chip)
-        Group {
+        return Group {
             // Kairo 2 has no glass in the page: a chip is ink when done and a quiet fill until then.
             if onGlass || two {
                 chip.background(filled ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())

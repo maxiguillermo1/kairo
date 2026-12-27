@@ -71,6 +71,18 @@ enum DayKey {
         return date.formatted(words.weekday(.wide))
     }
 
+    /// "Sat".
+    static func weekdayShort(for key: String) -> String {
+        guard let date = date(for: key) else { return key }
+        return date.formatted(words.weekday(.abbreviated))
+    }
+
+    /// "Thursday, Dec 24" over Today's title.
+    static func eyebrow(for key: String) -> String {
+        guard let date = date(for: key) else { return key }
+        return date.formatted(words.weekday(.wide).month(.abbreviated).day())
+    }
+
     /// "Saturday 12" for a journal row under its month.
     static func weekdayAndDay(for key: String) -> String {
         guard let date = date(for: key) else { return key }

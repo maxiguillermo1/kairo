@@ -24,6 +24,7 @@ let chipReach: CGFloat = 3
 struct HabitStrip: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.kairoTwo) private var two
+    @Environment(\.pages) private var pages
     let day: String
     @State private var choosing = false
     @State private var taps = 0
@@ -35,7 +36,7 @@ struct HabitStrip: View {
             // Clear glass until done, then glass in the app's tint: one color for every habit, so the
             // moods stay the only colors on the day.
             GlassGroup {
-                FlowLayout(spacing: 6) {
+                FlowLayout(spacing: pages ? 8 : 6) {
                     if timeline.steps.shown {
                         StepsChip(day: day)
                     }
@@ -51,9 +52,16 @@ struct HabitStrip: View {
                         .accessibilityValue(state.checked ? "Done" : "Not done")
                         .accessibilityAddTraits(state.checked ? [.isSelected] : [])
                     }
+                    if pages {
+                        Button { choosing = true } label: {
+                            Image(systemName: "ellipsis").font(.footnote).modifier(ChipLook(filled: false))
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel("Choose which habits show")
+                    }
                 }
             }
-            .padding(.vertical, 3)
+            .padding(.vertical, pages ? 14 : 3)
             // One tick for a tap, none when a day's habits only arrive from storage.
             .sensoryFeedback(.selection, trigger: taps)
             .animation(Motion.unless(lessMotion, Motion.select), value: shown.map(\.checked))
@@ -63,6 +71,7 @@ struct HabitStrip: View {
                     .showsProblems()
             }
         } header: {
+            if !pages {
             HStack {
                 SectionTitle("Habits")
                 Spacer()
@@ -72,6 +81,7 @@ struct HabitStrip: View {
                     .accessibilityLabel("Choose which habits show")
             }
             .headerRow()
+            }
         }
     }
 }
@@ -143,18 +153,23 @@ private struct HabitChooser: View {
 
 private struct HabitChip: View {
     let habit: HabitKind
+    @Environment(\.pages) private var pages
     let label: String
     let done: Bool
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: habit.symbol)
-                .font(.caption.weight(done ? .semibold : .regular))
-                .opacity(done ? 1 : 0.6)
-                .accessibilityHidden(true)
-            Text(label)
-                .font(.caption.weight(done ? .semibold : .medium))
-                .multilineTextAlignment(.leading)
+            if pages {
+                Text(label.lowercased()).font(.footnote).multilineTextAlignment(.leading)
+            } else {
+                Image(systemName: habit.symbol)
+                    .font(.caption.weight(done ? .semibold : .regular))
+                    .opacity(done ? 1 : 0.6)
+                    .accessibilityHidden(true)
+                Text(label)
+                    .font(.caption.weight(done ? .semibold : .medium))
+                    .multilineTextAlignment(.leading)
+            }
         }
         .modifier(ChipLook(filled: done))
     }

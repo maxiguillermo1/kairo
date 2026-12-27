@@ -897,3 +897,15 @@ fn the_made_up_store_and_my_own_never_change_each_others_files() {
         );
     }
 }
+
+#[test]
+fn the_days_of_a_year_that_have_come_are_counted_through_today() {
+    let so_far = |year, today: &str| days_so_far(year, today.into()).unwrap();
+    assert_eq!(so_far(2026, "2026-12-24"), 358);
+    assert_eq!(so_far(2024, "2024-03-01"), 61);
+    assert_eq!(
+        (so_far(2024, "2026-01-01"), so_far(2025, "2026-01-01")),
+        (366, 365)
+    );
+    assert_eq!((so_far(2026, "2026-01-01"), so_far(2027, "2026-12-31")), (1, 0));
+}

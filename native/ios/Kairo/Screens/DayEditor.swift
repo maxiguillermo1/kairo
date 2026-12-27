@@ -15,6 +15,9 @@ struct DayEditor<More: View>: View {
     let day: String
     /// Opened as a sheet: the page is thin paper over the sheet's glass, and nothing on it is glass.
     var onSheet = false
+    /// Pages has no bar, so its header carries what the bar's buttons did.
+    var openSettings: (() -> Void)? = nil
+    var backToToday: (() -> Void)? = nil
     @ViewBuilder var more: () -> More
 
     @State private var note = ""
@@ -26,31 +29,9 @@ struct DayEditor<More: View>: View {
     private var entry: DayEntry? { timeline.entries[day] }
 
     var body: some View {
-        List {
-            Group {
-                Section {
-                    moodPicker
-                    noteField
-                } header: {
-                    dayHeader
-                }
-
-                if let before = timeline.yearsAgo[day], !before.isEmpty {
-                    Section {
-                        OnThisDay(entries: before)
-                    } header: {
-                        SectionTitle("On This Day")
-                    }
-                }
-                ReminderList(day: day)
-                HabitStrip(day: day)
-                GoalList(day: day)
-                DayPhoto(day: day)
-                more()
-            }
-            .quietRows()
+        Group {
+            if pages { pagesList } else { classicList }
         }
-        .compactList()
         .background { DayWash(mood: timeline.shownMood(on: day), onSheet: onSheet) }
         .environment(\.onGlass, onSheet)
         .scrollDismissesKeyboard(.interactively)
@@ -90,22 +71,88 @@ struct DayEditor<More: View>: View {
         }
     }
 
-    /// The day's date over its first section, a dot of the day's color after it once it has one,
-    /// and the day's menu at the end. The dot is the day as the year will show it.
-    @ViewBuilder
-    private var dayHeader: some View {
-        if pages {
-            DayHero(day: day, today: timeline.today, mood: timeline.shownMood(on: day), holds: timeline.holds(on: day)) {
-                dayMenu
+    private var classicList: some View {
+        List {
+            Group {
+                Section {
+                    moodPicker
+                    noteField
+                } header: {
+                    dayHeader
+                }
+
+                if let before = timeline.yearsAgo[day], !before.isEmpty {
+                    Section {
+                        OnThisDay(entries: before)
+                    } header: {
+                        SectionTitle("On This Day")
+                    }
+                }
+                ReminderList(day: day)
+                HabitStrip(day: day)
+                GoalList(day: day)
+                DayPhoto(day: day)
+                more()
             }
-            .textCase(nil)
-            .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
-        } else {
-            lineHeader
+            .quietRows()
+        }
+        .compactList()
+    }
+
+    /// The day in Pages: its title, how it was, what was written, then what filled it.
+    private var pagesList: some View {
+        List {
+            Group {
+                pagesHeader
+                VStack(alignment: .leading, spacing: Space.s) {
+                    Text("how was it?").font(.footnote).foregroundStyle(Color.quiet)
+                    moodPicker
+                }
+                .padding(.top, 28)
+                VStack(spacing: 0) {
+                    Hairline()
+                    noteField.padding(.vertical, Space.s)
+                    Hairline()
+                }
+                .padding(.top, Space.s)
+                HabitStrip(day: day)
+                ReminderList(day: day)
+                GoalList(day: day)
+                DayPhoto(day: day)
+                if let before = timeline.yearsAgo[day], !before.isEmpty {
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        Text("on this day").font(.footnote).foregroundStyle(Color.quiet)
+                        OnThisDay(entries: before)
+                    }
+                    .padding(.top, Space.l)
+                }
+                more()
+            }
+            .pagesRow()
+        }
+        .modifier(PagesList())
+    }
+
+    @ViewBuilder
+    private var pagesHeader: some View {
+        let isToday = day == timeline.today
+        let year = DayKey.year(of: day)
+        PageHeader(eyebrow: isToday ? DayKey.eyebrow(for: day) : "\(DayKey.monthName(DayKey.month(of: day))) \(Int(day.suffix(2)) ?? 0)\(year == DayKey.year(of: timeline.today) ? "" : ", \(String(year))")") {
+            BigTitle(text: isToday ? "today" : DayKey.weekday(for: day))
+                .accessibilityAddTraits(.isHeader)
+        } buttons: {
+            dayMenu
+            if let backToToday { RoundButton(symbol: "arrow.uturn.backward", label: "Back to today", act: backToToday) }
+            if let openSettings {
+                RoundAppearance()
+                RoundButton(symbol: "equal", label: "Settings", act: openSettings)
+            }
         }
     }
 
-    private var lineHeader: some View {
+    /// The day's date over its first section, a dot of the day's color after it once it has one,
+    /// and the day's menu at the end. The dot is the day as the year will show it.
+    private var dayHeader: some View {
         let mood = timeline.shownMood(on: day)
         return HStack(spacing: Space.s) {
             // The one place the date is written, so it says the year when it is not this one.
@@ -297,8 +344,8 @@ private struct OnThisDay: View {
 }
 
 extension DayEditor where More == EmptyView {
-    init(day: String, onSheet: Bool = false) {
-        self.init(day: day, onSheet: onSheet) { EmptyView() }
+    init(day: String, onSheet: Bool = false, openSettings: (() -> Void)? = nil, backToToday: (() -> Void)? = nil) {
+        self.init(day: day, onSheet: onSheet, openSettings: openSettings, backToToday: backToToday) { EmptyView() }
     }
 }
 
