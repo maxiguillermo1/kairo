@@ -18,6 +18,7 @@ struct DayEditor<More: View>: View {
     /// Pages has no bar, so its header carries what the bar's buttons did.
     var openSettings: (() -> Void)? = nil
     var backToToday: (() -> Void)? = nil
+    var close: (() -> Void)? = nil
     @ViewBuilder var more: () -> More
 
     @State private var note = ""
@@ -103,9 +104,21 @@ struct DayEditor<More: View>: View {
     private var pagesList: some View {
         List {
             Group {
-                pagesHeader
+                // Under a sheet's grabber there is no clock to keep clear of, only the grabber.
+                pagesHeader.padding(.top, onSheet ? Space.m : 0)
                 VStack(alignment: .leading, spacing: Space.s) {
-                    Text("how was it?").font(.footnote).foregroundStyle(Color.quiet)
+                    HStack {
+                        Text("how was it?")
+                        Spacer()
+                        if entry != nil {
+                            Button("clear") { confirmingRemoval = true }
+                                .buttonStyle(PressStyle())
+                                .reach(from: 18, limit: 13)
+                                .accessibilityLabel("Remove mood and note")
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Color.quiet)
                     moodPicker
                 }
                 .padding(.top, 28)
@@ -141,12 +154,12 @@ struct DayEditor<More: View>: View {
             BigTitle(text: isToday ? "today" : DayKey.weekday(for: day))
                 .accessibilityAddTraits(.isHeader)
         } buttons: {
-            dayMenu
             if let backToToday { RoundButton(symbol: "arrow.uturn.backward", label: "Back to today", act: backToToday) }
             if let openSettings {
                 RoundAppearance()
                 RoundButton(symbol: "equal", label: "Settings", act: openSettings)
             }
+            if let close { RoundButton(symbol: "checkmark", label: "Done", act: close) }
         }
     }
 
@@ -258,7 +271,7 @@ struct DayEditor<More: View>: View {
         TextField(
             "Note",
             text: $note,
-            prompt: Text(entry == nil ? "Pick a mood, then add a note" : "Add a note").foregroundStyle(Color.quiet),
+            prompt: Text((entry == nil ? "Pick a mood, then add a note" : "Add a note").quiet(pages)).foregroundStyle(Color.quiet),
             axis: .vertical
         )
         .lineLimit(1...8)
@@ -344,8 +357,8 @@ private struct OnThisDay: View {
 }
 
 extension DayEditor where More == EmptyView {
-    init(day: String, onSheet: Bool = false, openSettings: (() -> Void)? = nil, backToToday: (() -> Void)? = nil) {
-        self.init(day: day, onSheet: onSheet, openSettings: openSettings, backToToday: backToToday) { EmptyView() }
+    init(day: String, onSheet: Bool = false, openSettings: (() -> Void)? = nil, backToToday: (() -> Void)? = nil, close: (() -> Void)? = nil) {
+        self.init(day: day, onSheet: onSheet, openSettings: openSettings, backToToday: backToToday, close: close) { EmptyView() }
     }
 }
 

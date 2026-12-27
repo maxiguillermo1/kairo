@@ -104,15 +104,21 @@ struct RootView: View {
         .sheet(item: pickedDaySheet) { picked in
             NavigationStack {
                 // No title: the day's own header says its date.
-                DayEditor(day: picked.key, onSheet: true)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { timeline.pickedDay = nil }
+                if pages {
+                    DayEditor(day: picked.key, onSheet: true, close: { timeline.pickedDay = nil })
+                        .toolbar(.hidden, for: .navigationBar)
+                } else {
+                    DayEditor(day: picked.key, onSheet: true)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { timeline.pickedDay = nil }
+                            }
                         }
-                    }
+                }
             }
             .presentationDetents([.medium, .large])
+            .modifier(PaperSheet(on: pages))
             .showsProblems()
         }
     }

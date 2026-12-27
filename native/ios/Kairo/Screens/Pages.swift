@@ -17,6 +17,9 @@ enum Pages {
     static let byDefault = false
     #endif
 
+    /// "1 day", "27 days".
+    static func days(_ count: Int) -> String { count == 1 ? "1 day" : "\(count) days" }
+
     static func on(_ chosen: Bool) -> Bool { Prototype.offered && chosen }
 
     /// The bloom is a gradient, which this look has none of, so it is drawn in the same hues, flat.

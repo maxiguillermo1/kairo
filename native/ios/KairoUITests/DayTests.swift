@@ -262,6 +262,46 @@ final class DayTests: XCTestCase {
         yearSays("holds 1 more thing", "a habit taken back to leave the day")
     }
 
+    /// The new look has its own tabs, mood dots, header buttons and day sheet, so each is touched once:
+    /// a mood and a note are kept, every place opens, a past day opens and closes, Settings opens.
+    func testTheNewLookKeepsADayAndOpensEveryPlace() {
+        let app = XCUIApplication()
+        let store = "uitest-\(UUID().uuidString).db"
+        app.launchArguments = ["-KairoStore", store, "-pagesLook", "YES"]
+        app.launch()
+        let good = app.buttons["B, Good"]
+        expect(good, within: 30, "the new look never showed its moods")
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+        let note = app.textFields["day-note"]
+        focus(note)
+        note.typeText("Walked by the river\n")
+
+        app.buttons["Journal"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Walked by the river'")).firstMatch
+        expect(row, within: 10, "the journal does not show today's note")
+        row.tap()
+        let done = app.buttons["Done"].firstMatch
+        expect(done, within: 10, "a day tapped in the journal did not open")
+        done.tap()
+        waitUntil("the day to close") { !done.exists }
+
+        app.buttons["Year"].tap()
+        expect(app.buttons["Previous year"], within: 10, "Year never opened")
+        app.buttons["Previous year"].tap()
+        expect(app.buttons["Next year"], within: 10, "the arrow did not turn the year")
+
+        app.buttons["Today"].tap()
+        expect(app.buttons["Settings"], within: 10, "Today never came back")
+        XCTAssertTrue(app.buttons["B, Good"].isSelected)
+        app.buttons["Remove mood and note"].tap()
+        expect(app.buttons["Remove"].firstMatch, within: 10, "clearing a day did not ask first")
+        app.buttons["Remove"].firstMatch.tap()
+        waitUntil("the mood to be gone") { !app.buttons["B, Good"].isSelected }
+        app.buttons["Settings"].tap()
+        expect(app.switches["New Look"], within: 20, "Settings never opened, or has no way back to the look before")
+    }
+
     func testAHabitIsCheckedOffAndStillDoneAfterTheAppCloses() {
         let store = "uitest-\(UUID().uuidString).db"
         var app = launch(store: store)

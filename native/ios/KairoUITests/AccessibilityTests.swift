@@ -72,6 +72,14 @@ final class AccessibilityTests: XCTestCase {
     func testKairoTwoJournal() { everyLook("Kairo 2 journal", ["-kairoTwo", "YES", "-KairoTab", "journal"]) }
     func testKairoTwoADay() { everyLook("Kairo 2 day sheet", ["-kairoTwo", "YES", "-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
 
+    // The new look, off in this build until asked for: its own header, dots, pill and rows.
+    private static let pages = ["-pagesLook", "YES", "-KairoDemoMoments", "YES"]
+    func testPagesToday() { everyLook("Pages today", Self.pages + ["-KairoFullDay", "YES"]) }
+    func testPagesYear() { everyLook("Pages year", Self.pages + ["-KairoTab", "year"], tooSlow: [.elementDetection]) }
+    func testPagesMonth() { everyLook("Pages month", Self.pages + ["-KairoTab", "year", "-KairoSpan", "month"]) }
+    func testPagesJournal() { everyLook("Pages journal", Self.pages + ["-KairoTab", "journal"]) }
+    func testPagesADay() { everyLook("Pages day sheet", Self.pages + ["-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
+
     func testYourYear() { everyLook("Your year", ["-KairoTab", "year", "-KairoOpen", "yourYear", "-KairoDemoYears", "2"]) { self.pullUp($0) } }
     func testShareYear() { everyLook("Share Year", ["-KairoTab", "year", "-KairoOpen", "share"]) }
 

@@ -119,12 +119,12 @@ struct YearView: View {
         switch timeline.span {
         case .year:
             let come = (try? daysSoFar(year: map.year, today: timeline.today)) ?? 0
-            return "\(map.days.count) of \(come) days"
+            return map.days.isEmpty ? "nothing written yet" : "\(map.days.count) of \(Pages.days(Int(come)))"
         case .month:
             let number = DayKey.month(of: timeline.calendarDay)
-            return "\(String(map.year)) · \(map.days.filter { Int($0.month) == number }.count) days"
+            return "\(String(map.year)) · \(Pages.days(map.days.filter { Int($0.month) == number }.count))"
         case .week:
-            return "\(timeline.week.filter { $0.entry != nil }.count) days written"
+            return "\(Pages.days(timeline.week.filter { $0.entry != nil }.count)) written"
         }
     }
 

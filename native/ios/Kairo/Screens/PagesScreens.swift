@@ -132,11 +132,15 @@ struct PillTabs: View {
         .frame(maxWidth: .infinity)
         .padding(.bottom, Space.xs)
         .background(alignment: .bottom) {
-            // The page fades out under the pill, so words never run through it.
-            LinearGradient(stops: [.init(color: Color.paper.opacity(0), location: 0), .init(color: Color.paper, location: 0.6)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 120)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
+            // The page fades out above the pill and stays paper to the bottom edge, so words never
+            // run through it or show again under it.
+            VStack(spacing: 0) {
+                LinearGradient(colors: [Color.paper.opacity(0), Color.paper], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 64)
+                Color.paper.frame(height: 30)
+            }
+            .background(alignment: .bottom) { Color.paper.frame(height: 60).offset(y: 60) }
+            .allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
@@ -180,7 +184,8 @@ struct PagesMonth: View {
                     Text(DayKey.monthName(month).lowercased())
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Text("\(days.count) of \(Int(today.suffix(2)) ?? 0) days").monospacedDigit()
+                    // Nothing to count yet is not a score of none.
+                    if !days.isEmpty { Text("\(days.count) of \(Int(today.suffix(2)) ?? 0) days").monospacedDigit() }
                 }
                 .font(.footnote)
                 .foregroundStyle(Color.quiet)
@@ -225,6 +230,8 @@ struct YearFoot: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var lessMotion
+    @ScaledMetric(relativeTo: .callout) private var side: CGFloat = 52
+    @ScaledMetric(relativeTo: .callout) private var number: CGFloat = 17
     let map: YearMap
 
     var body: some View {
@@ -272,12 +279,12 @@ struct YearFoot: View {
                 .stroke(Color(.label), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Text(average.map { String($0.percent) } ?? "–")
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: number, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Color(.label))
                 .contentTransition(.numericText())
         }
-        .frame(width: 52, height: 52)
+        .frame(width: side, height: side)
         .padding(2)
     }
 
@@ -400,7 +407,7 @@ struct PagesJournal<Title: View>: View {
         let count = timeline.yearMaps[year]?.days.count ?? 0
         List {
             Group {
-                PageHeader(eyebrow: "\(count) days written in \(String(year))", title: title) { EmptyView() }
+                PageHeader(eyebrow: count == 0 ? "nothing written yet" : "\(Pages.days(count)) written in \(String(year))", title: title) { EmptyView() }
                     .padding(.bottom, Space.l)
                 if entries.isEmpty {
                     Text("pick a mood on today and it shows up here").foregroundStyle(Color.quiet)
@@ -447,5 +454,14 @@ struct PagesWeek<Header: View>: View {
             .pagesRow()
         }
         .modifier(PagesList())
+    }
+}
+
+/// A sheet as a page of paper in Pages, and the system's own everywhere else.
+struct PaperSheet: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.presentationBackground(Color.paper) } else { content }
     }
 }
