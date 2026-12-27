@@ -8,6 +8,7 @@ struct YearView: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.kairoTwo) private var shaped
     @Environment(\.pages) private var pages
+    @Environment(\.pageRoom) private var room
     /// Pages: each day a dot of ink, bigger the better it was, with no color.
     @AppStorage("pagesInk") private var ink = false
     /// The open Duo has no tabs, so there the title's menu also leads to the journal.
@@ -184,12 +185,12 @@ struct YearView: View {
                     if pages {
                         pagesHeader
                             .padding(.horizontal, margin)
-                            .padding(.bottom, 26)
+                            .padding(.bottom, room.tight ? 14 : 26)
                     }
                     Group {
                     if let map = timeline.yearMaps[timeline.shownYear] {
                         let moods = Dictionary(grouping: map.days, by: { Int($0.month) })
-                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters, gap: pages ? 22 : 14), spacing: pages ? Space.l : Space.m) {
+                        LazyVGrid(columns: YearView.columns(for: space.size.width, letters: letters, gap: pages ? (room.paired ? 16 : 22) : 14, across: pages ? room.months : nil), spacing: pages ? (room.tight ? 10 : Space.l) : Space.m) {
                             ForEach(map.months, id: \.month) { month in
                                 MonthMap(
                                     year: timeline.shownYear,
@@ -230,8 +231,8 @@ struct YearView: View {
                         if pages {
                             YearFoot(map: map)
                                 .padding(.horizontal, margin)
-                                .padding(.top, 20)
-                                .padding(.bottom, Sheet.foot)
+                                .padding(.top, room.tight ? 10 : 20)
+                                .padding(.bottom, room.foot)
                         } else {
                         Legend()
                             .padding(.top, Space.m)
@@ -346,12 +347,17 @@ struct YearView: View {
 
     /// One month, its days big enough to carry their numbers.
     private var month: some View {
+        GeometryReader { space in monthPage(room.paired ? space.size.height : nil) }
+    }
+
+    /// `height` is the page's when two are open: the month is then no wider than lets it all show.
+    private func monthPage(_ height: CGFloat?) -> some View {
         ScrollView {
             let number = DayKey.month(of: timeline.calendarDay)
             if pages {
                 pagesHeader
                     .padding(.horizontal, margin)
-                    .padding(.bottom, 26)
+                    .padding(.bottom, room.tight ? 14 : 26)
             }
             if let map = timeline.yearMaps[timeline.shownYear], let shape = map.months.first(where: { Int($0.month) == number }) {
                 MonthMap(
@@ -364,7 +370,7 @@ struct YearView: View {
                 ) { key in
                     timeline.pickedDay = key
                 }
-                .frame(maxWidth: 520)
+                .frame(maxWidth: height.map { min(520, max(260, ($0 - 150) / 6 * 7)) } ?? 520)
                 .padding(.horizontal, margin)
                 .padding(.top, Space.xs)
                 .frame(maxWidth: .infinity)
@@ -373,7 +379,7 @@ struct YearView: View {
                     YearFoot(map: map)
                         .padding(.horizontal, margin)
                         .padding(.top, Space.xl)
-                        .padding(.bottom, Sheet.foot)
+                        .padding(.bottom, room.foot)
                 } else {
                     Legend()
                         .padding(.top, Space.l)
@@ -391,8 +397,8 @@ struct YearView: View {
     /// Three months across, as in the first Kairo, so the whole year reads at a glance; four on a
     /// wide screen. With letters in the days (Differentiate Without Color) two, so a letter is big
     /// enough to read.
-    static func columns(for width: CGFloat, letters: Bool, gap: CGFloat = 14) -> [GridItem] {
-        let count = letters ? 2 : (width >= 840 ? 4 : 3)
+    static func columns(for width: CGFloat, letters: Bool, gap: CGFloat = 14, across: Int? = nil) -> [GridItem] {
+        let count = letters ? 2 : across ?? (width >= 840 ? 4 : 3)
         return Array(repeating: GridItem(.flexible(maximum: 320), spacing: gap, alignment: .top), count: count)
     }
 

@@ -123,29 +123,50 @@ struct RootView: View {
         }
     }
 
-    /// Pages: the same three places with no system bar, and the pill over them.
+    /// Pages: the same three places with no system bar, and their names over them, or in the closed
+    /// Duo's side column.
     private var pagesTabs: some View {
-        TabView(selection: $tab) {
-            NavigationStack {
-                DayEditor(day: timeline.today, openSettings: { settingsShown = true }) { PagesMonth() }
-                    .id(timeline.today)
-                    .toolbar(.hidden, for: .navigationBar)
-            }
-            .toolbar(.hidden, for: .tabBar)
-            .tag(Tab.today)
-            NavigationStack { YearView().toolbar(.hidden, for: .navigationBar) }
+        GeometryReader { proxy in
+            let spread = Spread(proxy)
+            TabView(selection: $tab) {
+                NavigationStack {
+                    DayEditor(day: timeline.today, openSettings: { settingsShown = true }) { PagesMonth() }
+                        .id(timeline.today)
+                        .toolbar(.hidden, for: .navigationBar)
+                }
                 .toolbar(.hidden, for: .tabBar)
-                .tag(Tab.year)
-            NavigationStack {
-                PagesJournal { BigTitle(text: "journal").accessibilityAddTraits(.isHeader) }
-                    .toolbar(.hidden, for: .navigationBar)
+                .tag(Tab.today)
+                NavigationStack { YearView().toolbar(.hidden, for: .navigationBar) }
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(Tab.year)
+                NavigationStack {
+                    PagesJournal { BigTitle(text: "journal").accessibilityAddTraits(.isHeader) }
+                        .toolbar(.hidden, for: .navigationBar)
+                }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(Tab.journal)
             }
-            .toolbar(.hidden, for: .tabBar)
-            .tag(Tab.journal)
+            .environment(\.pageRoom, PageRoom(foot: spread.column == nil ? Sheet.foot : Space.xl, tight: spread.short))
+            .overlay(alignment: .bottom) {
+                // Under the keyboard, not on top of it.
+                if spread.column == nil {
+                    VStack { Spacer(); PillTabs(tab: $tab) }.ignoresSafeArea(.keyboard)
+                }
+            }
+            .overlay { inColumn(spread) { PillTabs(tab: $tab, column: spread.columnWidth) } }
         }
-        .overlay(alignment: .bottom) {
-            // Under the keyboard, not on top of it.
-            VStack { Spacer(); PillTabs(tab: $tab) }.ignoresSafeArea(.keyboard)
+        .background { Color.paper.ignoresSafeArea() }
+    }
+
+    /// Something at the foot of the clock's column, outside the page and clear of the home bar.
+    @ViewBuilder
+    private func inColumn(_ spread: Spread, @ViewBuilder _ content: () -> some View) -> some View {
+        if let edge = spread.column {
+            content()
+                .frame(width: spread.columnWidth)
+                .offset(x: edge == .trailing ? spread.columnWidth : -spread.columnWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .trailing ? .bottomTrailing : .bottomLeading)
+                .ignoresSafeArea(.keyboard)
         }
     }
 
@@ -220,34 +241,57 @@ struct RootView: View {
         if pages { pagesWide } else { systemWide }
     }
 
-    /// Pages on the opened Duo: the calendar or the journal on one page, the day on the other.
+    /// Pages on the opened Duo: the calendar or the journal on one page, the day on the other, and
+    /// nothing across the fold between them.
     private var pagesWide: some View {
-        HStack(spacing: 0) {
-            NavigationStack {
-                Group {
-                    if leftPane == .journal {
-                        PagesJournal {
-                            Menu { PlacePicker(pane: $leftPane) } label: { BigTitle(text: "journal", opens: true) }
+        GeometryReader { proxy in
+            let spread = Spread(proxy)
+            // One layout that changes, so turning the phone keeps both pages and what is being typed.
+            let layout = spread.stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            layout {
+                NavigationStack {
+                    Group {
+                        if leftPane == .journal {
+                            PagesJournal {
+                                Menu { PlacePicker(pane: $leftPane) } label: { BigTitle(text: "journal", opens: true) }
+                            }
+                        } else {
+                            YearView(pane: $leftPane)
                         }
-                    } else {
-                        YearView(pane: $leftPane)
+                    }
+                    .toolbar(.hidden, for: .navigationBar)
+                }
+                .environment(\.pageRoom, PageRoom(foot: Space.xl, months: spread.stacked ? 6 : 4, tight: spread.short || spread.stacked, paired: true))
+                .modifier(OpensLikeACover(unfolding: wasNarrow, across: spread.stacked))
+                .frame(width: spread.stacked ? nil : spread.first, height: spread.stacked ? spread.first : nil)
+                .opacity(spread.writing ? 0 : 1)
+                .accessibilityHidden(spread.writing)
+                .clipped()
+                Color.hairline
+                    .frame(width: spread.stacked ? nil : 1, height: spread.stacked ? 1 : nil)
+                    .frame(width: spread.stacked ? nil : spread.gap, height: spread.stacked ? spread.gap : nil)
+                    .accessibilityHidden(true)
+                NavigationStack {
+                    DayEditor(
+                        day: shownDay,
+                        // Beside the clock when there is a column for them, or in the day's header.
+                        openSettings: spread.column == nil ? { settingsShown = true } : nil,
+                        backToToday: shownDay == timeline.today ? nil : { timeline.pickedDay = nil }
+                    )
+                    .id(shownDay)
+                    .toolbar(.hidden, for: .navigationBar)
+                }
+                .environment(\.pageRoom, PageRoom(foot: Space.xl, paired: true))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .overlay {
+                inColumn(spread) {
+                    VStack(spacing: Space.s) {
+                        RoundAppearance()
+                        RoundButton(symbol: "equal", label: "Settings") { settingsShown = true }
                     }
                 }
-                .toolbar(.hidden, for: .navigationBar)
             }
-            .frame(maxWidth: .infinity)
-            .modifier(OpensLikeACover(unfolding: wasNarrow))
-            Color.hairline.frame(width: 1).ignoresSafeArea()
-            NavigationStack {
-                DayEditor(
-                    day: shownDay,
-                    openSettings: { settingsShown = true },
-                    backToToday: shownDay == timeline.today ? nil : { timeline.pickedDay = nil }
-                )
-                .id(shownDay)
-                .toolbar(.hidden, for: .navigationBar)
-            }
-            .frame(maxWidth: .infinity)
         }
         .background { Color.paper.ignoresSafeArea() }
     }

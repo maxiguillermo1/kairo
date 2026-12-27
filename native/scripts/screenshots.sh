@@ -39,7 +39,7 @@ shoot() {
     # shellcheck disable=SC2086
     xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo "${DEMO:-YES}" -KairoTab "$tab" $colors ${EXTRA:-} > /dev/null
     sleep 7
-    xcrun simctl io "$udid" screenshot "$OUT/$label-$tab.png" > /dev/null
+    xcrun simctl io "$udid" screenshot ${DISPLAY_ARG:-} "$OUT/$label-$tab.png" > /dev/null
     sips -Z 1000 -s format jpeg -s formatOptions 45 "$OUT/$label-$tab.png" --out "$OUT/$label-$tab.jpg" > /dev/null
     echo "SHOT-BEGIN $label-$tab"
     base64 -b 160 -i "$OUT/$label-$tab.jpg"
@@ -59,6 +59,24 @@ finish() {
   xcrun simctl ui "$1" content_size large || true
   xcrun simctl shutdown "$1" 2>/dev/null || true
 }
+
+# `KAIRO_SHOTS=duo`: the closed iPhone Duo itself. It starts closed, on its outer screen, display 1.
+# Only a Mac with Xcode 27.1 has one.
+if [ "${KAIRO_SHOTS:-all}" = duo ]; then
+  xcrun simctl list devices available | grep -i duo || true
+  DUO=$(device "iPhone Duo")
+  [ -n "$DUO" ] || { echo "no iPhone Duo Simulator on this Mac"; exit 1; }
+  DISPLAY_ARG="--display=1"
+  P="-pagesLook YES -KairoDemoMoments YES -KairoFullDay YES"
+  start "$DUO"
+  EXTRA="$P" shoot "$DUO" realduo light large today year journal
+  EXTRA="$P -KairoSpan month" shoot "$DUO" realduo-month light large year
+  EXTRA="$P -KairoOpen day" shoot "$DUO" realduo-day light large year
+  EXTRA="$P" shoot "$DUO" realduo-dark dark large today year
+  shoot "$DUO" realduo-before light large today year
+  finish "$DUO"
+  exit 0
+fi
 
 PHONE=$(device "iPhone" "iPhone Duo")
 # `KAIRO_SHOTS=pages`: the Pages look alone (Prototype Mode), for a quick look while it is designed.
@@ -82,6 +100,14 @@ if [ "${KAIRO_SHOTS:-all}" = pages ]; then
     start "$PAD"
     EXTRA="$P -KairoFullDay YES -KairoSpan month" shoot "$PAD" pages-pad light large today
     EXTRA="$P -KairoFullDay YES" shoot "$PAD" pages-pad-dark dark large today
+    # The opened Duo at its own size, and turned upright.
+    for pose in open upright closed; do
+      EXTRA="$P -KairoFullDay YES -KairoStage $pose" shoot "$PAD" "duo-$pose" light large year
+      EXTRA="$P -KairoFullDay YES -KairoStage $pose -KairoSpan month" shoot "$PAD" "duo-$pose-month" light large year
+    done
+    EXTRA="$P -KairoFullDay YES -KairoStage open" shoot "$PAD" duo-open-dark dark large year
+    EXTRA="$P -KairoFullDay YES -KairoStage closed" shoot "$PAD" duo-closed light large today journal
+    EXTRA="$P -KairoFullDay YES -KairoStage open" shoot "$PAD" duo-open light large journal
     finish "$PAD"
   fi
   exit 0

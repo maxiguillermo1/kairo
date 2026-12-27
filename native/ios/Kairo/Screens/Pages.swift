@@ -191,12 +191,14 @@ struct CornerKey: View {
 struct OpensLikeACover: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     let unfolding: Bool
+    /// The fold runs across, so the page lifts from its lower edge.
+    var across = false
     @State private var open = false
 
     func body(content: Content) -> some View {
         let shut = unfolding && !open
         content
-            .rotation3DEffect(.degrees(shut && !lessMotion ? 75 : 0), axis: (x: 0, y: 1, z: 0), anchor: .trailing, perspective: 0.35)
+            .rotation3DEffect(.degrees(shut && !lessMotion ? 75 : 0), axis: (x: across ? -1 : 0, y: across ? 0 : 1, z: 0), anchor: across ? .bottom : .trailing, perspective: 0.35)
             .opacity(shut ? 0 : 1)
             .onAppear {
                 withAnimation(lessMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.6, bounce: 0.12)) { open = true }

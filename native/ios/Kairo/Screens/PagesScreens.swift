@@ -113,37 +113,64 @@ struct RoundAppearance: View {
 }
 
 /// The three places, as words in a white pill; ink marks the one showing and slides to the next.
+/// On the closed Duo they stand in the clock's column, one under another, as the system's own bars do
+/// there, so a short screen keeps its height.
 struct PillTabs: View {
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     @Binding var tab: RootView.Tab
+    /// The clock's column, when the tabs stand in it.
+    var column: CGFloat?
     @Namespace private var ink
 
     var body: some View {
-        HStack(spacing: Space.xs) {
-            place(.today, "today")
-            place(.year, "year")
-            place(.journal, "journal")
+        if let column {
+            VStack(spacing: Space.xs) { places }
+                .padding(4)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                .frame(width: column)
+                .modifier(AsTabs(tab: tab))
+        } else {
+            HStack(spacing: Space.xs) { places }
+                .padding(.horizontal, 7)
+                .frame(height: 52)
+                .background(Color.card, in: Capsule())
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, Space.xs)
+                .background(alignment: .bottom) { fade }
+                .modifier(AsTabs(tab: tab))
         }
-        .padding(.horizontal, 7)
-        .frame(height: 52)
-        .background(Color.card, in: Capsule())
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .sensoryFeedback(.selection, trigger: tab)
-        .frame(maxWidth: .infinity)
-        .padding(.bottom, Space.xs)
-        .background(alignment: .bottom) {
-            // The page fades out above the pill and stays paper to the bottom edge, so words never
-            // run through it or show again under it.
-            VStack(spacing: 0) {
-                LinearGradient(colors: [Color.paper.opacity(0), Color.paper], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 64)
-                Color.paper.frame(height: 30)
-            }
-            .background(alignment: .bottom) { Color.paper.frame(height: 60).offset(y: 60) }
-            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var places: some View {
+        place(.today, "today")
+        place(.year, "year")
+        place(.journal, "journal")
+    }
+
+    /// The page fades out above the pill and stays paper to the bottom edge, so words never run
+    /// through it or show again under it.
+    private var fade: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Color.paper.opacity(0), Color.paper], startPoint: .top, endPoint: .bottom)
+                .frame(height: 64)
+            Color.paper.frame(height: 30)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isTabBar)
+        .background(alignment: .bottom) { Color.paper.frame(height: 60).offset(y: 60) }
+        .allowsHitTesting(false)
+    }
+
+    private struct AsTabs: ViewModifier {
+        let tab: RootView.Tab
+
+        func body(content: Content) -> some View {
+            content
+                .sensoryFeedback(.selection, trigger: tab)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isTabBar)
+        }
     }
 
     private func place(_ which: RootView.Tab, _ name: String) -> some View {
@@ -154,8 +181,9 @@ struct PillTabs: View {
             Text(name)
                 .font(.subheadline)
                 .foregroundStyle(on ? Color(.systemBackground) : Color(.label))
-                .padding(.horizontal, 18)
-                .frame(height: 38)
+                .lineLimit(1)
+                .padding(.horizontal, column == nil ? 18 : 0)
+                .frame(width: column.map { min($0 - 16, 68) }, height: 38)
                 .background {
                     if on { Capsule().fill(Color(.label)).matchedGeometryEffect(id: "ink", in: ink) }
                 }
@@ -374,6 +402,8 @@ struct PagesDayRow: View {
 
 /// A plain list on the paper: no lines, no cards, the page's own margins.
 struct PagesList: ViewModifier {
+    @Environment(\.pageRoom) private var room
+
     func body(content: Content) -> some View {
         content
             .listStyle(.plain)
@@ -382,7 +412,7 @@ struct PagesList: ViewModifier {
             .environment(\.defaultMinListHeaderHeight, 0)
             .scrollContentBackground(.hidden)
             .contentMargins(.top, 0, for: .scrollContent)
-            .contentMargins(.bottom, Sheet.foot, for: .scrollContent)
+            .contentMargins(.bottom, room.foot, for: .scrollContent)
             .scrollIndicators(.hidden)
             .font(.callout)
     }

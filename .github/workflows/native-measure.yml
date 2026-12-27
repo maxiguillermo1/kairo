@@ -11,16 +11,17 @@ on:
   workflow_dispatch:
     inputs:
       shots:
-        description: Which screenshots, all or pages (the Pages look alone, and no speed run)
+        description: Which screenshots, all, pages (the Pages look alone) or duo (the closed iPhone Duo); the last two without the speed run
         default: all
 
 concurrency:
-  group: native-measure
+  group: native-measure-${{ inputs.shots }}
   cancel-in-progress: false
 
 jobs:
   screens:
-    runs-on: macos-26
+    # The Duo Simulator comes with Xcode 27.1, which only this image has.
+    runs-on: ${{ inputs.shots == 'duo' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -40,7 +41,7 @@ jobs:
           retention-days: 14
 
   speed:
-    if: inputs.shots != 'pages'
+    if: inputs.shots != 'pages' && inputs.shots != 'duo'
     runs-on: macos-26
     timeout-minutes: 90
     steps:
