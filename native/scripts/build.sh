@@ -188,10 +188,16 @@ if [ -n "$PAD" ]; then
   grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -40 || true
   xcrun simctl shutdown "$PAD" 2>/dev/null || true
   grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests in the wide layout, see native/$LOG"
-  [ "$(grep -cE "Test Case .* passed" "$LOG")" -ge 3 ] || fail "fewer than three tests ran in the wide layout, see native/$LOG"
+  # The same check the iPhone run gets: each calendar test by name, once started and passed. A
+  # count of "passed" lines let one test passing three times stand for three tests.
+  python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests --only-suite CalendarTouchTests \
+    || fail "UI tests in the wide layout, see native/$LOG"
   pass "the calendar scrolls and turns in the wide layout"
+elif [ -n "${CI:-}" ]; then
+  # On GitHub the wide layout is part of what this run says it verified.
+  fail "this runner has no iPad Simulator, so the wide layout was not driven"
 else
-  echo "note: no iPad Simulator here, so the wide layout was not driven"
+  echo "NOT DRIVEN: no iPad Simulator here, so the wide layout was not tested"
 fi
 fi
 
