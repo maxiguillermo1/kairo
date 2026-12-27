@@ -51,7 +51,10 @@ struct SettingsView: View {
                 Section {
                     EveningReminderRows()
                     #if DEBUG
-                    if UserDefaults.standard.bool(forKey: "KairoProbe") { HeldEvenings() }
+                    if UserDefaults.standard.bool(forKey: "KairoProbe") {
+                        HeldEvenings()
+                        WidgetProbe()
+                    }
                     #endif
                 } footer: {
                     Text(EveningReminderRows.promise).foregroundStyle(Color.quiet)
@@ -77,13 +80,15 @@ struct SettingsView: View {
                     Text("A quiet page where the moods are the only color.").foregroundStyle(Color.quiet)
                 }
 
-                if Prototype.offered {
-                    Section {
-                        Toggle("Prototype Mode", isOn: $prototype)
-                    } footer: {
-                        Text("Kairo after years of use, with a made-up person's days since 2010. Your own days are kept apart and are not touched.").foregroundStyle(Color.quiet)
-                    }
+                // Compiled in for Debug builds and Maxi's own phone only (`Prototype.offered`): the
+                // build testers get has neither the switch nor its words (`testflight.sh` looks).
+                #if DEBUG || KAIRO_OWNER
+                Section {
+                    Toggle("Prototype Mode", isOn: $prototype)
+                } footer: {
+                    Text("Kairo after years of use, with a made-up person's days since 2010. Your own days are kept apart and are not touched.").foregroundStyle(Color.quiet)
                 }
+                #endif
 
                 Section {
                     Button {
@@ -248,6 +253,16 @@ struct ExportFile: FileDocument {
 }
 
 #if DEBUG
+/// What the widgets' file holds, read when Settings opens, for a UI test: how many days of the
+/// month carry a mood. The file is the one the widgets draw from, so this is what they would show.
+private struct WidgetProbe: View {
+    var body: some View {
+        let held = WidgetSnapshot.read()
+        Text(held.map { "Widgets hold \($0.days.count) days with a mood" } ?? "Widgets hold nothing")
+            .accessibilityIdentifier("widget-probe")
+    }
+}
+
 /// What iOS holds for the evenings to come, read again each second for a UI test.
 private struct HeldEvenings: View {
     @State private var held = ""

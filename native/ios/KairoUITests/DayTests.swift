@@ -184,6 +184,52 @@ final class DayTests: XCTestCase {
         waitUntil("the year to hold only my one day again", timeout: 20) { moods.count == 1 }
     }
 
+    /// Prototype Mode leaves the widgets alone. They draw from one file, which is the person's: with
+    /// Prototype Mode on it still holds their month (one day with a mood here), not the made-up
+    /// person's, and it holds the same after the switch back. Before 2026-12-27 the made-up month
+    /// was written into it.
+    func testPrototypeModeLeavesTheWidgetsWithMyOwnMonth() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KairoStore", "widgets-\(UUID().uuidString).db", "-KairoProbe", "YES"]
+        app.launch()
+        let good = mood(app, "B")
+        expect(good, within: 30, "Today never showed its mood buttons")
+        good.tap()
+        waitUntil("the picked mood to show as chosen") { good.isSelected }
+
+        /// What Settings says the widgets hold. Settings is opened for it and closed again.
+        func held() -> String {
+            app.buttons["Settings"].tap()
+            let probe = app.staticTexts["widget-probe"]
+            expect(probe, within: 15, "Settings does not say what the widgets hold")
+            let words = probe.label
+            app.buttons["Done"].tap()
+            expect(good, within: 15, "Settings did not close")
+            return words
+        }
+        func flipPrototype() {
+            app.buttons["Settings"].tap()
+            let toggle = app.switches["Prototype Mode"]
+            expect(toggle, within: 15, "Settings does not offer Prototype Mode")
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            expect(good, within: 40, "Today did not come back after the switch")
+        }
+        let mine = "Widgets hold 1 days with a mood"
+        waitUntil("the widgets to hold my one day", timeout: 40) { held() == mine }
+
+        flipPrototype()
+        // The made-up person's year is read and on the screen before the widgets are looked at.
+        app.tabBars.buttons["Year"].tap()
+        let moods = app.buttons.matching(NSPredicate(format: "label CONTAINS ', mood '"))
+        waitUntil("the made-up person's year to show", timeout: 40) { moods.count > 100 }
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertEqual(held(), mine, "with Prototype Mode on, the widgets do not hold my own month")
+
+        flipPrototype()
+        waitUntil("my own mood to be there again") { good.isSelected }
+        XCTAssertEqual(held(), mine, "back from Prototype Mode, the widgets do not hold my own month")
+    }
+
     /// Kairo 2 Look (Settings): today's day in the year says how much it holds, and each thing kept
     /// or taken back changes it at once. VoiceOver is told.
     func testADayHoldsMoreAsItFillsInKairoTwo() {
