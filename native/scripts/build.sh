@@ -156,12 +156,10 @@ DEVICE=$(simulator "iPhone" "iPhone Duo")
 # the wide layout on an iPad) or `audit` (the accessibility audit alone). CI runs `smoke` on every
 # push (native.yml) and the two full halves each night (native-nightly.yml).
 SMOKE=(
-  CalendarTouchTests/testTheYearScrollsAndStillDoesAfterAPressAndDrag
-  CalendarTouchTests/testASwipeTurnsTheYear
-  CalendarTouchTests/testASwipeTurnsTheMonthAndTheWeek
-  DayTests/testAMoodAndANoteAreKeptAndShownAgainAfterTheAppCloses
-  DayTests/testTheWholeYearIsOnTheScreenWhenYearOpens
-  DayTests/testClearAllDataRemovesTheDayAfterAsking
+  EveningTests/testTheEveningsFollowTodaysMood
+  EveningTests/testTurnedOffInPrototypeModeNoEveningIsLeft
+  EveningTests/testTheQuestionComesAndOpensToday
+  EveningTests/testARefusedReminderSaysWhereToAllowIt
 )
 TESTS="${KAIRO_TESTS:-all}"
 case "$TESTS" in
