@@ -13,12 +13,14 @@ its age and never from another revision's results.
     runs). A caller treats 2 as "not verified".
     check_ci_evidence.py --self-test    the rules against planted check runs
 
-FILE holds check runs as GitHub's API gives them: the whole reply, or one run a line
-(`gh api --paginate ".../commits/SHA/check-runs?per_page=100&filter=all" --jq '.check_runs[]'`).
+FILE holds check runs, the whole reply or one run a line, each with a `workflow` (the file that
+ran it), which GitHub's reply does not carry: --fetch adds it from each job's own run. FILE is for
+planted runs; a run with no `workflow`, or no `head_sha`, is not evidence.
 """
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -26,6 +28,15 @@ import urllib.request
 # not named `screens` and `audit` alone because native-measure.yml has a `screens` job of its own.
 FULL = ["full (screens)", "full (audit)"]
 PUSH = ["docs", "backend", "core", "ios (smoke)"]
+# The workflow each check comes from. A check of the same name from any other workflow is not it.
+WORKFLOW = {
+    "docs": ".github/workflows/repo.yml",
+    "backend": ".github/workflows/repo.yml",
+    "core": ".github/workflows/native.yml",
+    "ios (smoke)": ".github/workflows/native.yml",
+    "full (screens)": ".github/workflows/native-nightly.yml",
+    "full (audit)": ".github/workflows/native-nightly.yml",
+}
 # A run that says nothing about the code: it was told not to run.
 SAYS_NOTHING = {"skipped", "neutral"}
 
@@ -44,62 +55,91 @@ def read_runs(text):
     return runs
 
 
+def ask_github(url):
+    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "kairo-check-ci-evidence"})
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=30) as reply:
+        return json.load(reply)
+
+
 def fetch_runs(repo, sha):
+    """This commit's check runs, each with the workflow file that ran it. A check run names its job
+    and not its workflow, so the workflow is read from the run the job belongs to; a job whose run
+    is of another commit is left without one, and so is not evidence."""
     runs, page = [], 1
     while True:
-        request = urllib.request.Request(
-            f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs?per_page=100&filter=all&page={page}",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "kairo-check-ci-evidence"},
-        )
-        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-        if token:
-            request.add_header("Authorization", f"Bearer {token}")
-        with urllib.request.urlopen(request, timeout=30) as reply:
-            batch = json.load(reply)["check_runs"]
+        batch = ask_github(f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs?per_page=100&filter=all&page={page}")["check_runs"]
         runs += batch
         if len(batch) < 100:
-            return runs
+            break
         page += 1
+    seen = {}
+    for run in runs:
+        if run["name"] not in WORKFLOW:
+            continue
+        found = re.search(r"/actions/runs/(\d+)/", run.get("details_url") or "")
+        if not found:
+            continue
+        number = found.group(1)
+        if number not in seen:
+            seen[number] = ask_github(f"https://api.github.com/repos/{repo}/actions/runs/{number}")
+        if seen[number].get("head_sha") == sha:
+            run["workflow"] = seen[number].get("path")
+    return runs
 
 
 def standing(runs, sha, name):
-    """Where one check stands on this revision: (word, newest run that says something). Runs of
-    another revision are not this revision's evidence and are left out."""
-    mine = [run for run in runs if run["name"] == name and run.get("head_sha", sha) == sha]
+    """Where one check stands on this commit: (word, newest finished run that says something, runs
+    not finished). A run is this commit's evidence only when it says so itself: its `head_sha` is
+    this commit in full and its workflow is the one this check comes from. A run that leaves either
+    out is not evidence, the same as a run of another commit."""
+    mine = [run for run in runs if run.get("name") == name and run.get("head_sha") == sha and run.get("workflow") == WORKFLOW[name]]
     said = [run for run in mine if run.get("status") == "completed" and run.get("conclusion") not in SAYS_NOTHING]
-    said.sort(key=lambda run: run.get("completed_at") or "")
-    running = [run for run in mine if run.get("status") != "completed"]
+    # Newest last. GitHub numbers check runs as it makes them, which orders two with one timestamp.
+    said.sort(key=lambda run: (run.get("completed_at") or "", run.get("id") or 0))
+    unfinished = [run for run in mine if run.get("status") != "completed"]
     if not mine:
-        return "has no result for this revision", None, running
+        return "has no result for this commit", None, unfinished
     if not said:
-        return ("is still running" if running else "was only skipped"), None, running
+        return ("is queued or running" if unfinished else "was only skipped"), None, unfinished
     last = said[-1]
     word = "passed" if last.get("conclusion") == "success" else f"ended as {last.get('conclusion')}"
-    return word, last, running
+    return word, last, unfinished
 
 
 def nightly_problems(runs, sha):
-    """Why tonight's full run is still owed. A run in progress is tonight's own and says nothing."""
+    """Why tonight's full run is still owed. A run not finished is tonight's own and says nothing."""
     return [f"{name} {word}" for name in FULL for word, _, _ in [standing(runs, sha, name)] if word != "passed"]
 
 
 def release_problems(runs, sha):
+    """Why this commit may not be released. Stricter than the nightly's question: a check that is
+    queued, waiting or running is not a yes, whenever it started and whatever passed before it."""
     found = []
     for name in PUSH + FULL:
-        word, last, running = standing(runs, sha, name)
-        if word != "passed":
+        word, _, unfinished = standing(runs, sha, name)
+        if unfinished:
+            found.append(f"{name} is queued or running ({len(unfinished)} not finished); wait for it")
+        elif word != "passed":
             found.append(f"{name} {word}")
-        elif any((run.get("started_at") or "") > (last.get("completed_at") or "") for run in running):
-            # It passed, and is being run again: the newer answer is the one that counts.
-            found.append(f"{name} passed and is running again; wait for that run")
     return found
 
 
 def self_test():
     sha = "a" * 40
 
-    def run(name, conclusion, at="2026-12-27T09:00:00Z", status="completed", head=sha):
-        return {"name": name, "status": status, "conclusion": conclusion, "started_at": at, "completed_at": at if status == "completed" else None, "head_sha": head}
+    made = iter(range(1, 10_000))
+
+    def run(name, conclusion, at="2026-12-27T09:00:00Z", status="completed", head=sha, **more):
+        one = {"id": next(made), "name": name, "status": status, "conclusion": conclusion, "started_at": at,
+               "completed_at": at if status == "completed" else None, "head_sha": head, "workflow": WORKFLOW.get(name)}
+        one.update(more)
+        return one
+
+    def without(runs, name, key):
+        return [{k: v for k, v in r.items() if not (r["name"] == name and k == key)} for r in runs]
 
     full = [run(name, "success") for name in FULL]
     push = [run(name, "success") for name in PUSH]
@@ -121,6 +161,8 @@ def self_test():
         "the screenshots job passed, not the UI tests": ([run("screens", "success"), run("audit", "success")], True),
         "tonight's own run is in progress": (full + [run(name, None, later, status="queued") for name in FULL], False),
         "only tonight's own run, in progress": ([run(name, None, later, status="in_progress") for name in FULL], True),
+        "a pass that does not say which commit it is for": (without(full, FULL[1], "head_sha"), True),
+        "a pass from another workflow under the same name": ([run(FULL[0], "success"), run(FULL[1], "success", workflow=".github/workflows/native-measure.yml")], True),
     }
     release = {
         "everything passed": (push + full, False),
@@ -133,6 +175,22 @@ def self_test():
         "a check passed and is running again": (push + full + [run("core", None, later, status="in_progress")], True),
         "passed, then skipped on a later night": (push + full + [run(name, "skipped", later) for name in FULL], False),
         "a docs-only commit: no core or smoke result": ([r for r in push if r["name"] in ("docs", "backend")] + full, True),
+        # Whose result it is must be said, not assumed.
+        "a pass that does not say which commit it is for": (without(push + full, FULL[1], "head_sha"), True),
+        "a pass whose commit is null": (push + [run(FULL[0], "success"), run(FULL[1], "success", head=None)], True),
+        "a pass whose commit is empty": (push + [run(FULL[0], "success"), run(FULL[1], "success", head="")], True),
+        "a pass whose commit is cut short": (push + [run(FULL[0], "success"), run(FULL[1], "success", head=sha[:7])], True),
+        "a pass that does not say which workflow ran it": (without(push + full, FULL[1], "workflow"), True),
+        "a pass from another workflow under the same name": (push + [run(FULL[0], "success"), run(FULL[1], "success", workflow=".github/workflows/native-measure.yml")], True),
+        # Anything not finished is not a yes, with or without a start time.
+        "passed, then queued with no start time": (push + full + [run(FULL[1], None, None, status="queued")], True),
+        "passed, then running with no start time": (push + full + [run(FULL[1], None, None, status="in_progress")], True),
+        "passed, then waiting": (push + full + [run("core", None, None, status="waiting")], True),
+        "passed, then failed when run again": (push + full + [run(FULL[1], "failure", later)], True),
+        "passed, then cancelled when run again": (push + full + [run(FULL[1], "cancelled", later)], True),
+        "no Mac took it, then it passed": (push + [run(FULL[0], "success"), run(FULL[1], "cancelled"), run(FULL[1], "success", later)], False),
+        "two runs at once, the newer one failed, same times": (push + [run(FULL[0], "success"), run(FULL[1], "success"), run(FULL[1], "failure")], True),
+        "two runs with one time, the newer one failed, listed newest first": (push + [run(FULL[0], "success")] + [run(FULL[1], "success"), run(FULL[1], "failure")][::-1], True),
     }
     wrong = []
     for rules, cases in ((nightly_problems, nightly), (release_problems, release)):
@@ -162,8 +220,8 @@ def main(args):
     parser.add_argument("--fetch", metavar="OWNER/REPO")
     parser.add_argument("--sha", required=True)
     given = parser.parse_args(args)
-    if len(given.sha) != 40:
-        parser.error("--sha is the full 40-character revision")
+    if not re.fullmatch(r"[0-9a-f]{40}", given.sha):
+        parser.error("--sha is the commit's full name: 40 characters, 0-9 and a-f")
     if bool(given.file) == bool(given.fetch):
         parser.error("give a FILE of check runs or --fetch OWNER/REPO, one of them")
     try:
