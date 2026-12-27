@@ -8,6 +8,7 @@ struct DayEditor<More: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.moodPalette) private var palette
     @Environment(\.kairoTwo) private var two
+    @Environment(\.pages) private var pages
     @Environment(\.accessibilityReduceMotion) private var lessMotion
     /// How long a note may be, in Unicode scalars, as the core counts.
     static var noteLimit: Int { noteLengthLimit }
@@ -91,7 +92,20 @@ struct DayEditor<More: View>: View {
 
     /// The day's date over its first section, a dot of the day's color after it once it has one,
     /// and the day's menu at the end. The dot is the day as the year will show it.
+    @ViewBuilder
     private var dayHeader: some View {
+        if pages {
+            DayHero(day: day, today: timeline.today, mood: timeline.shownMood(on: day), holds: timeline.holds(on: day)) {
+                dayMenu
+            }
+            .textCase(nil)
+            .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
+        } else {
+            lineHeader
+        }
+    }
+
+    private var lineHeader: some View {
         let mood = timeline.shownMood(on: day)
         return HStack(spacing: Space.s) {
             // The one place the date is written, so it says the year when it is not this one.
@@ -107,27 +121,32 @@ struct DayEditor<More: View>: View {
                     .accessibilityHidden(true)
             }
             Spacer()
-            if entry != nil {
-                Menu {
-                    Button("Remove Mood and Note", systemImage: "trash", role: .destructive) {
-                        confirmingRemoval = true
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.quiet)
-                        // A menu answers only where its label is, so the label is the header's height.
-                        .frame(minWidth: Page.target, minHeight: 32, alignment: .trailing)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("More for this day")
-            }
+            dayMenu
         }
         .animation(Motion.unless(lessMotion, Motion.select), value: mood)
         // The menu's height with or without it, so picking a mood moves nothing below.
         .frame(minHeight: 32)
         .textCase(nil)
         .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
+    }
+
+    @ViewBuilder
+    private var dayMenu: some View {
+        if entry != nil {
+            Menu {
+                Button("Remove Mood and Note", systemImage: "trash", role: .destructive) {
+                    confirmingRemoval = true
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.quiet)
+                    // A menu answers only where its label is, so the label is the header's height.
+                    .frame(minWidth: Page.target, minHeight: 32, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("More for this day")
+        }
     }
 
     @Environment(\.dynamicTypeSize) private var textSize
@@ -138,6 +157,8 @@ struct DayEditor<More: View>: View {
     private var moodPicker: some View {
         if textSize.isAccessibilitySize {
             largeMoods
+        } else if pages {
+            MoodRow(chosen: timeline.shownMood(on: day), pick: pick)
         } else {
             moodSegments
         }
@@ -256,7 +277,7 @@ private struct OnThisDay: View {
                     ForEach(entries, id: \.day) { entry in
                         Button { timeline.pickedDay = entry.day } label: {
                             VStack(spacing: 3) {
-                                MoodBadge(mood: entry.mood)
+                                MoodBadge(mood: entry.mood, holds: timeline.holds(on: entry.day))
                                 Text(String(DayKey.year(of: entry.day)))
                                     .font(.caption2.weight(.medium))
                                     .monospacedDigit()

@@ -11,6 +11,7 @@ struct RootView: View {
     @Environment(Timeline.self) private var timeline
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.kairoTwo) private var two
+    @Environment(\.pages) private var pages
     @State private var tab = RootView.firstTab
     @State private var leftPane = RootView.firstTab == .journal ? LeftPane.journal : LeftPane.year
     @State private var settingsShown = false
@@ -57,10 +58,11 @@ struct RootView: View {
             } else if widthClass == .regular {
                 wide
             } else {
-                narrow
+                narrow.onAppear { wasNarrow = true }
             }
         }
         .showsProblems()
+        .onChange(of: widthClass) { _, now in fold(to: now) }
         .onAppear { LaunchLog.firstScreen() }
         .sheet(isPresented: $settingsShown) { SettingsView() }
         // The evening question opens the day it asked about, which by the next morning is yesterday.
@@ -160,6 +162,20 @@ struct RootView: View {
         }
     }
 
+    /// Closed just before, so the calendar opens like a cover (Pages).
+    @State private var wasNarrow = false
+
+    /// Folding and unfolding keep the person's place: the journal stays the journal, and closing
+    /// comes back to the day that was open, or to today.
+    private func fold(to width: UserInterfaceSizeClass?) {
+        guard pages else { return }
+        if width == .regular {
+            leftPane = tab == .journal ? .journal : .year
+        } else {
+            tab = leftPane == .journal ? .journal : (timeline.pickedDay == nil ? .today : .year)
+        }
+    }
+
     /// Two equal halves, so the line between them is the middle of the screen, where the Duo folds.
     private var wide: some View {
         HStack(spacing: 0) {
@@ -178,6 +194,7 @@ struct RootView: View {
                 .sensoryFeedback(.selection, trigger: leftPane)
             }
             .frame(maxWidth: .infinity)
+            .modifier(OpensLikeACover(unfolding: pages && wasNarrow))
             Divider()
             // The day's bar holds its buttons, so on the iPhone Duo the system sets them in the side
             // column with the clock and Wi-Fi, as it does other apps' bar buttons.

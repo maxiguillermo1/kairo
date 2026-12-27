@@ -550,6 +550,11 @@ final class Timeline {
     /// Hands the widgets this month as it now is, and asks them to draw again when it changed.
     /// Writes what the widgets show. With Lock with Face ID on, they get the month's shape and no
     /// moods, so a widget never shows what the lock keeps.
+    /// What a day holds besides its mood, once its year has been read.
+    func holds(on day: String) -> DayHolds? {
+        yearMaps[DayKey.year(of: day)]?.days.first { $0.day == day }?.holds
+    }
+
     func feedWidgets() {
         let locked = UserDefaults.standard.bool(forKey: PrivacyLock.key)
         guard feedsWidgets else {

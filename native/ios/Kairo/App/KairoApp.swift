@@ -11,6 +11,7 @@ struct KairoApp: App {
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
     @AppStorage(KairoTwo.key) private var kairoTwo = false
     @AppStorage(Prototype.key) private var prototype = false
+    @AppStorage(Pages.key) private var pagesChosen = false
 
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
@@ -20,6 +21,7 @@ struct KairoApp: App {
     var body: some Scene {
         WindowGroup {
             let covered = lock.enabled && (lock.sealed || scenePhase != .active)
+            let pages = Pages.on(pagesChosen, prototype: prototype)
             RootView()
                 // Another store is another Kairo: every screen is made again over it.
                 .id(ObjectIdentifier(timeline))
@@ -33,8 +35,10 @@ struct KairoApp: App {
                 // Turning the lock on or off rewrites the widgets: no moods in them while it is on.
                 .onChange(of: lock.enabled) { _, _ in timeline.feedWidgets() }
                 // Every screen draws moods in the palette chosen in Settings, and so do the widgets.
-                .environment(\.moodPalette, palette)
-                .environment(\.kairoTwo, kairoTwo)
+                .environment(\.moodPalette, pages ? Pages.palette(palette) : palette)
+                // Pages is drawn on the quiet look's paper.
+                .environment(\.kairoTwo, kairoTwo || pages)
+                .environment(\.pages, pages)
                 .onChange(of: palette) { _, _ in timeline.feedWidgets() }
                 // Prototype Mode in Settings: the made-up person's store, or back to the person's own.
                 .onChange(of: prototype) { _, _ in

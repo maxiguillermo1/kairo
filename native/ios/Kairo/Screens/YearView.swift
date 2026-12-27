@@ -358,7 +358,7 @@ private struct ScrubLabel: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 40)
-            .glass(in: Capsule())
+            .modifier(ScrubPaper())
             .fixedSize()
             // Its middle 64 points above the finger, so the finger never covers it. Placed by
             // `position` in the grid's own space, the space the finger is measured in. (Alignment
@@ -369,6 +369,21 @@ private struct ScrubLabel: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .transition(.opacity)
+        }
+    }
+}
+
+/// What the preview is written on: glass, or in Pages a sheet of paper with an ink edge.
+private struct ScrubPaper: ViewModifier {
+    @Environment(\.pages) private var pages
+
+    func body(content: Content) -> some View {
+        if pages {
+            content
+                .background(Color.sheet, in: Capsule())
+                .overlay { Capsule().strokeBorder(Color(.label), lineWidth: 1.5) }
+        } else {
+            content.glass(in: Capsule())
         }
     }
 }
@@ -385,6 +400,7 @@ enum MonthDraws {
 struct MonthMap: View, Equatable {
     @Environment(\.moodPalette) private var palette
     @Environment(\.kairoTwo) private var shaped
+    @Environment(\.pages) private var pages
     let year: Int
     let shape: MonthShape
     let days: [DayMood]
@@ -477,6 +493,7 @@ struct MonthMap: View, Equatable {
                     MonthDraws.count += 1
                     #endif
                     let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
+                    let holds = pages ? Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.holds) }) : [:]
                     for day in 1...Int(shape.days) {
                         let cellRect = frame(of: day, cell: cell)
                         let key = DayKey.key(year: year, month: Int(shape.month), day: day)
@@ -486,7 +503,8 @@ struct MonthMap: View, Equatable {
                         let ring: CGFloat? = key == picked || key == looking ? max(2, cell * 0.06) : (key == today ? max(1.5, cell * 0.045) : nil)
                         let rect = ring.map { cellRect.insetBy(dx: $0 + max(1, cell * 0.07), dy: $0 + max(1, cell * 0.07)) } ?? cellRect
                         // The first Kairo's days: a circle, in the grade's bloom.
-                        let path = Path(ellipseIn: rect)
+                        // In Pages, a corner is square for each kind of thing the day holds.
+                        let path = pages ? PageShape(holds[day]).path(in: rect) : Path(ellipseIn: rect)
                         if let mood = moods[day] {
                             context.fill(
                                 path,
@@ -505,7 +523,13 @@ struct MonthMap: View, Equatable {
                                 context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
                             }
                         } else {
-                            context.fill(path, with: .color(.primary.opacity(key > today ? DayPaint.dayToComeOpacity : DayPaint.emptyDayOpacity)))
+                            if !pages {
+                                context.fill(path, with: .color(.primary.opacity(key > today ? DayPaint.dayToComeOpacity : DayPaint.emptyDayOpacity)))
+                            } else if cell < 22 {
+                                // A day not written is a speck on the paper; one to come, a fainter one.
+                                let speck = cell * 0.2
+                                context.fill(Path(ellipseIn: CGRect(x: rect.midX - speck / 2, y: rect.midY - speck / 2, width: speck, height: speck)), with: .color(.primary.opacity(key > today ? 0.16 : 0.34)))
+                            }
                             if cell >= 22 {
                                 let text = Text(String(day))
                                     .font(.system(size: cell * 0.4, weight: .regular))
@@ -515,7 +539,7 @@ struct MonthMap: View, Equatable {
                         }
                         if let ring {
                             context.stroke(
-                                Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
+                                pages ? PageShape(holds[day]).path(in: cellRect.insetBy(dx: ring / 2, dy: ring / 2)) : Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
                                 with: .color(.primary.opacity(key == picked || key == looking ? 1 : 0.55)),
                                 lineWidth: ring
                             )
@@ -607,9 +631,17 @@ struct MonthMap: View, Equatable {
 /// The six grades and their colors, best first.
 private struct Legend: View {
     @Environment(\.moodPalette) private var palette
+    @Environment(\.pages) private var pages
     @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 14
 
     var body: some View {
+        VStack(spacing: Space.m) {
+            moods
+            if pages { CornerKey() }
+        }
+    }
+
+    private var moods: some View {
         ViewThatFits {
             HStack(spacing: 14) { keys(MoodGrade.all) }
             // At large text the six do not fit one line: three and three.
@@ -668,7 +700,7 @@ struct WeekList: View {
             let toCome = day.day > timeline.today
             Button { timeline.pickedDay = day.day } label: {
                 HStack(alignment: .center, spacing: 12) {
-                    MoodBadge(mood: day.entry?.mood)
+                    MoodBadge(mood: day.entry?.mood, holds: timeline.holds(on: day.day))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(DayKey.weekdayAndDay(for: day.day))
@@ -868,11 +900,12 @@ extension YearMap: Identifiable {
 /// Rows on one rounded surface, as an inset grouped section is set, for a page that is not a list.
 struct RowGroup<Content: View>: View {
     @Environment(\.kairoTwo) private var two
+    @Environment(\.pages) private var pages
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: 0) { content() }
             .font(.subheadline)
-            .background(two ? Color.sheet : Color.veil, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(pages ? Color.clear : (two ? Color.sheet : Color.veil), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

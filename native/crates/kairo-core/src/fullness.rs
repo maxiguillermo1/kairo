@@ -4,16 +4,29 @@ use rusqlite::params;
 
 use crate::{CoreError, Day, Habit, Store};
 
+/// What a day holds besides its mood.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Held {
+    /// How many things: a note, each habit checked off that still shows, each reminder done and
+    /// each goal shown up for.
+    pub count: u32,
+    pub note: bool,
+    pub habit: bool,
+    /// A reminder done or a goal shown up for.
+    pub task: bool,
+}
+
 impl Store {
-    /// For each day from `first` to `last` that holds any: how many things it holds besides its
-    /// mood. A note is one. So is each habit checked off that still shows, each reminder done and
-    /// each goal shown up for. Photos are files and are counted by the caller.
-    pub fn moments(&self, first: Day, last: Day) -> Result<BTreeMap<Day, u32>, CoreError> {
+    /// For each day from `first` to `last` that holds any: what it holds besides its mood. Photos
+    /// are files and are counted by the caller.
+    pub fn held(&self, first: Day, last: Day) -> Result<BTreeMap<Day, Held>, CoreError> {
         let range = params![first.key(), last.key()];
-        let mut found: BTreeMap<Day, u32> = BTreeMap::new();
-        let mut add = |date: String, count: u32| -> Result<(), CoreError> {
+        let mut found: BTreeMap<Day, Held> = BTreeMap::new();
+        let mut add = |date: String, count: u32, mark: fn(&mut Held)| -> Result<(), CoreError> {
             let day = Day::parse(&date).map_err(|_| CoreError::Corrupt(date))?;
-            *found.entry(day).or_default() += count;
+            let held = found.entry(day).or_default();
+            held.count += count;
+            mark(held);
             Ok(())
         };
 
@@ -21,7 +34,7 @@ impl Store {
             .conn
             .prepare_cached("SELECT date FROM mood_entries WHERE date BETWEEN ?1 AND ?2 AND note != ''")?;
         for date in notes.query_map(range, |row| row.get::<_, String>(0))? {
-            add(date?, 1)?;
+            add(date?, 1, |held| held.note = true)?;
         }
         // A habit the person has hidden does not show on the day, so it does not shape it.
         let mut checks = self.conn.prepare_cached(
@@ -35,7 +48,7 @@ impl Store {
             let (date, id) = row?;
             // An id from a newer build is left in the file and not counted.
             if Habit::parse(&id).is_ok() {
-                add(date, 1)?;
+                add(date, 1, |held| held.habit = true)?;
             }
         }
         for counted in [
@@ -47,7 +60,7 @@ impl Store {
                 statement.query_map(range, |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)))?;
             for row in rows {
                 let (date, count) = row?;
-                add(date, count)?;
+                add(date, count, |held| held.task = true)?;
             }
         }
         Ok(found)
@@ -63,15 +76,37 @@ mod tests {
         Day::from_ymd(2026, 3, n).unwrap()
     }
 
+    fn counts(store: &Store, from: u32) -> BTreeMap<Day, u32> {
+        let held = store.held(day(from), day(31)).unwrap();
+        held.into_iter().map(|(day, held)| (day, held.count)).collect()
+    }
+
+    /// Each kind of thing is told apart, and an open reminder is nothing yet.
+    #[test]
+    fn a_day_says_which_kinds_of_things_it_holds() {
+        let mut store = Store::open_in_memory().unwrap();
+        for n in 1..=4 {
+            store.set_mood(day(n), Mood::B, 1).unwrap();
+        }
+        store.set_note(day(1), "kept", 2).unwrap();
+        store.set_habit_checked(day(2), Habit::Workout, true, 3).unwrap();
+        let done = store.add_reminder(day(3), "call", "r1", 4).unwrap();
+        store.set_reminder_done(&done.id, true, 5).unwrap();
+        store.add_reminder(day(4), "still open", "r2", 6).unwrap();
+        let kinds = |held: &Held| (held.note, held.habit, held.task);
+        let held = store.held(day(1), day(31)).unwrap();
+        assert_eq!(kinds(&held[&day(1)]), (true, false, false));
+        assert_eq!(kinds(&held[&day(2)]), (false, true, false));
+        assert_eq!(kinds(&held[&day(3)]), (false, false, true));
+        assert!(!held.contains_key(&day(4)));
+    }
+
     #[test]
     fn a_day_counts_its_note_habits_done_reminders_done_and_goals_shown_up_for() {
         let mut store = Store::open_in_memory().unwrap();
         store.set_mood(day(1), Mood::B, 1).unwrap();
         store.set_mood(day(2), Mood::A, 2).unwrap();
-        assert!(
-            store.moments(day(1), day(31)).unwrap().is_empty(),
-            "a mood alone is no moment"
-        );
+        assert!(counts(&store, 1).is_empty(), "a mood alone is no moment");
 
         store.set_note(day(2), "kept", 3).unwrap();
         store.set_habit_checked(day(2), Habit::Workout, true, 4).unwrap();
@@ -81,10 +116,7 @@ mod tests {
         let reminder = store.add_reminder(day(2), "call", "r1", 6).unwrap();
         let open = store.add_reminder(day(2), "not done", "r2", 7).unwrap();
         store.set_reminder_done(&reminder.id, true, 8).unwrap();
-        assert_eq!(
-            store.moments(day(1), day(31)).unwrap(),
-            BTreeMap::from([(day(2), 4)])
-        );
+        assert_eq!(counts(&store, 1), BTreeMap::from([(day(2), 4)]));
 
         // Each can be taken back.
         store.set_note(day(2), "", 9).unwrap();
@@ -93,14 +125,8 @@ mod tests {
             .unwrap();
         store.set_reminder_done(&open.id, true, 11).unwrap();
         store.delete_reminder(&reminder.id, 12).unwrap();
-        assert_eq!(
-            store.moments(day(1), day(31)).unwrap(),
-            BTreeMap::from([(day(2), 2)])
-        );
-        assert!(
-            store.moments(day(3), day(31)).unwrap().is_empty(),
-            "outside the range asked for"
-        );
+        assert_eq!(counts(&store, 1), BTreeMap::from([(day(2), 2)]));
+        assert!(counts(&store, 3).is_empty(), "outside the range asked for");
     }
 
     #[test]
@@ -109,11 +135,8 @@ mod tests {
         store.set_mood(day(5), Mood::B, 1).unwrap();
         store.set_habit_checked(day(5), Habit::Workout, true, 2).unwrap();
         store.set_habit_tracked(Habit::Workout, false, 3).unwrap();
-        assert!(store.moments(day(1), day(31)).unwrap().is_empty());
+        assert!(counts(&store, 1).is_empty());
         store.set_habit_tracked(Habit::Workout, true, 4).unwrap();
-        assert_eq!(
-            store.moments(day(1), day(31)).unwrap(),
-            BTreeMap::from([(day(5), 1)])
-        );
+        assert_eq!(counts(&store, 1), BTreeMap::from([(day(5), 1)]));
     }
 }

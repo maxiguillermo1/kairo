@@ -250,6 +250,17 @@ pub struct DayMood {
     /// How many things the day holds besides its mood: a note, each habit done, each reminder
     /// done, each goal shown up for, each photo.
     pub moments: u32,
+    pub holds: DayHolds,
+}
+
+/// Which kinds of things a day holds besides its mood.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DayHolds {
+    pub note: bool,
+    pub habit: bool,
+    pub photo: bool,
+    /// A reminder done or a goal shown up for.
+    pub task: bool,
 }
 
 /// What a calendar needs to draw one month.
@@ -721,16 +732,20 @@ impl Kairo {
     pub fn year_map(&self, year: i32) -> Result<YearMap, KairoError> {
         let store = self.store()?;
         let days = store.year(year)?;
-        let mut moments = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
-            (Some(first), Some(last)) => store.moments(first, last)?,
+        let mut held = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
+            (Some(first), Some(last)) => store.held(first, last)?,
             _ => Default::default(),
         };
+        let mut pictured = std::collections::BTreeSet::new();
         {
             let photos = self.photos()?;
             for day in photos.days().into_iter().filter(|day| day.year() == year) {
                 let count = u32::try_from(photos.photos(day).len()).unwrap_or(u32::MAX);
-                let held = moments.entry(day).or_default();
-                *held = held.saturating_add(count);
+                let held = held.entry(day).or_default();
+                held.count = held.count.saturating_add(count);
+                if count > 0 {
+                    pictured.insert(day);
+                }
             }
         }
         let pattern = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
@@ -766,13 +781,19 @@ impl Kairo {
             days: days
                 .into_iter()
                 .map(|(day, mood)| {
-                    let held = moments.get(&day).copied().unwrap_or(0);
+                    let held = held.get(&day).copied().unwrap_or_default();
                     DayMood {
                         day: day.key(),
                         month: day.month(),
                         day_of_month: day.day_of_month(),
                         mood: mood.into(),
-                        moments: held,
+                        moments: held.count,
+                        holds: DayHolds {
+                            note: held.note,
+                            habit: held.habit,
+                            photo: pictured.contains(&day),
+                            task: held.task,
+                        },
                     }
                 })
                 .collect(),
@@ -907,6 +928,12 @@ impl Kairo {
             let many = [0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 5][(state >> 16) as usize % 11];
             for habit in habits.iter().take(many) {
                 store.set_habit_checked(day, *habit, true, wall_ms())?;
+            }
+            // Some days have a reminder done too, so every kind but a photo is seen.
+            if (state >> 8).is_multiple_of(4) && store.held(day, day)?.get(&day).is_none_or(|held| !held.task)
+            {
+                let made = store.add_reminder(day, "Call Mom", &format!("demo-{}", day.key()), wall_ms())?;
+                store.set_reminder_done(&made.id, true, wall_ms())?;
             }
         }
         Ok(())

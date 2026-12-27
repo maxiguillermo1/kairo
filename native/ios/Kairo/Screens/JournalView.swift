@@ -75,7 +75,7 @@ private struct JournalRow: View {
             // At very large text the badge sits over the words, so a note keeps the width to read.
             let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: entry.note.isEmpty ? .center : .top, spacing: 12))
             layout {
-                MoodBadge(mood: entry.mood)
+                MoodBadge(mood: entry.mood, holds: timeline.holds(on: entry.day) ?? DayHolds(note: !entry.note.isEmpty, habit: false, photo: false, task: false))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(DayKey.weekdayAndDay(for: entry.day).quiet(two))
                         .font(.subheadline.weight(.semibold))

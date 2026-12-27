@@ -57,9 +57,27 @@ enum Motion {
 
 /// The one mark for done: a ring, filled once the thing is done.
 struct DoneMark: View {
+    @Environment(\.pages) private var pages
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
     let done: Bool
 
     var body: some View {
+        if pages { page } else { circle }
+    }
+
+    /// In Pages, a ring that becomes a small page of ink.
+    private var page: some View {
+        let shape = PageShape(every: done ? 1 : 0)
+        return shape
+            .fill(Color(.label).opacity(done ? 1 : 0))
+            .overlay { shape.stroke(Color(.label).opacity(done ? 1 : 0.45), lineWidth: 1.5) }
+            .frame(width: 18, height: 18)
+            .padding(2)
+            .animation(lessMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: done)
+            .accessibilityHidden(true)
+    }
+
+    private var circle: some View {
         // Reminders' own circle, hollow until done, then filled in the app's tint. Its line is 3 to 1
         // on the page, which a control's outline needs to be seen (WCAG 2.2, 1.4.11).
         Image(systemName: done ? "checkmark.circle.fill" : "circle")
@@ -256,8 +274,10 @@ extension String {
 /// A row's surface: a veil over the day's color, or in Kairo 2 a sheet on the paper.
 struct RowPaper: View {
     @Environment(\.kairoTwo) private var two
+    @Environment(\.pages) private var pages
 
-    var body: some View { two ? Color.sheet : Color.veil }
+    // In Pages a row is written on the paper itself.
+    var body: some View { pages ? Color.clear : (two ? Color.sheet : Color.veil) }
 }
 
 /// In Kairo 2, a screen that scrolls lies on the paper. Otherwise it is left as the system sets it.
@@ -485,11 +505,15 @@ extension EnvironmentValues {
 /// every list uses; it grows with the text, so "A+" set very large still sits inside.
 struct MoodBadge: View {
     @Environment(\.moodPalette) private var palette
+    @Environment(\.pages) private var pages
     @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 26
     let mood: MoodGrade?
+    var holds: DayHolds? = nil
 
     var body: some View {
-        if let mood {
+        if pages, let mood {
+            DayPage(mood: mood, holds: holds, mark: mood.letter, side: side + 6)
+        } else if let mood {
             Text(mood.letter)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(mood.inkOnBloom(in: palette))

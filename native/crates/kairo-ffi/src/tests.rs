@@ -170,6 +170,7 @@ fn the_year_map_carries_the_calendar_and_the_colors() {
                 day_of_month: 1,
                 mood: MoodGrade::C,
                 moments: 0,
+                holds: DayHolds::default(),
             },
             DayMood {
                 day: "2026-02-28".into(),
@@ -177,6 +178,7 @@ fn the_year_map_carries_the_calendar_and_the_colors() {
                 day_of_month: 28,
                 mood: MoodGrade::APlus,
                 moments: 0,
+                holds: DayHolds::default(),
             },
         ]
     );

@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage(MoodPalette.key) private var palette = MoodPalette.current
     @AppStorage(KairoTwo.key) private var kairoTwo = false
     @AppStorage(Prototype.key) private var prototype = false
+    @AppStorage(Pages.key) private var pagesChosen = false
 
     private struct Outcome: Identifiable {
         let id = UUID()
@@ -85,6 +86,7 @@ struct SettingsView: View {
                 #if DEBUG || KAIRO_OWNER
                 Section {
                     Toggle("Prototype Mode", isOn: $prototype)
+                    if prototype { Toggle("Pages Look", isOn: $pagesChosen) }
                 } footer: {
                     Text("Kairo after years of use, with a made-up person's days since 2010. Your own days are kept apart and are not touched.").foregroundStyle(Color.quiet)
                 }

@@ -61,6 +61,27 @@ finish() {
 }
 
 PHONE=$(device "iPhone" "iPhone Duo")
+# `KAIRO_SHOTS=pages`: the Pages look alone (Prototype Mode), for a quick look while it is designed.
+if [ "${KAIRO_SHOTS:-all}" = pages ]; then
+  P="-kairoPages YES -KairoDemoMoments YES"
+  start "$PHONE"
+  EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages light large today year journal
+  EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages-dark dark large today year
+  EXTRA="$P -KairoSpan month" shoot "$PHONE" pages-month light large year
+  EXTRA="$P -KairoSpan week" shoot "$PHONE" pages-week light large year
+  EXTRA="$P -KairoOpen day" shoot "$PHONE" pages-day light large year
+  EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages-xxl light accessibility-extra-extra-extra-large today
+  DEMO=NO EXTRA="-kairoPages YES -KairoStore first-pages.db" shoot "$PHONE" pages-new light large today
+  finish "$PHONE"
+  PAD=$(device "iPad" || true)
+  if [ -n "$PAD" ]; then
+    start "$PAD"
+    EXTRA="$P -KairoFullDay YES -KairoSpan month" shoot "$PAD" pages-pad light large today
+    EXTRA="$P -KairoFullDay YES" shoot "$PAD" pages-pad-dark dark large today
+    finish "$PAD"
+  fi
+  exit 0
+fi
 if [ -n "$PHONE" ]; then
   start "$PHONE"
   # Each palette Settings → Colors offers, over the same demo year. The default, Kairo, is the
