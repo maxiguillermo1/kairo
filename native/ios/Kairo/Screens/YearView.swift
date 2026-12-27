@@ -9,6 +9,7 @@ struct YearView: View {
     @Environment(\.kairoTwo) private var shaped
     @Environment(\.pages) private var pages
     @Environment(\.pageRoom) private var room
+    @Environment(\.dynamicTypeSize) private var textSize
     /// Pages: each day a dot of ink, bigger the better it was, with no color.
     @AppStorage("pagesInk") private var ink = false
     /// The open Duo has no tabs, so there the title's menu also leads to the journal.
@@ -96,6 +97,7 @@ struct YearView: View {
             .accessibilityLabel(title)
             .accessibilityHint("Shows the year, the month or the week")
         } buttons: {
+            if beside, let map { YearFoot(map: map, beside: true).padding(.trailing, Space.s) }
             RoundButton(symbol: "chevron.left", label: "Previous \(spanWord)") { step(-1) }
             if !timeline.calendarAtToday {
                 RoundButton(symbol: "chevron.right", label: "Next \(spanWord)") { step(1) }
@@ -128,6 +130,9 @@ struct YearView: View {
             return "\(Pages.days(timeline.week.filter { $0.entry != nil }.count)) written"
         }
     }
+
+    /// The average goes beside the title where the page is half the upright Duo.
+    private var beside: Bool { room.paired && room.tight && !textSize.isAccessibilitySize }
 
     private var margin: CGFloat { pages ? Sheet.margin : Page.margin }
 
@@ -229,10 +234,12 @@ struct YearView: View {
                         .padding(.horizontal, margin)
                         .padding(.top, Space.xs)
                         if pages {
+                            if !beside {
                             YearFoot(map: map)
                                 .padding(.horizontal, margin)
                                 .padding(.top, room.tight ? 10 : 20)
                                 .padding(.bottom, room.foot)
+                            }
                         } else {
                         Legend()
                             .padding(.top, Space.m)
@@ -375,11 +382,13 @@ struct YearView: View {
                 .padding(.top, Space.xs)
                 .frame(maxWidth: .infinity)
                 if pages {
-                    CornerKey().padding(.top, Space.xl)
-                    YearFoot(map: map)
-                        .padding(.horizontal, margin)
-                        .padding(.top, Space.xl)
-                        .padding(.bottom, room.foot)
+                    CornerKey().padding(.top, beside ? Space.s : Space.xl)
+                    if !beside {
+                        YearFoot(map: map)
+                            .padding(.horizontal, margin)
+                            .padding(.top, Space.xl)
+                            .padding(.bottom, room.foot)
+                    }
                 } else {
                     Legend()
                         .padding(.top, Space.l)

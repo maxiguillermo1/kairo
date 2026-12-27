@@ -119,6 +119,7 @@ struct DayEditor<More: View>: View {
                     }
                     .font(.footnote)
                     .foregroundStyle(Color.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
                     moodPicker
                 }
                 .padding(.top, 28)

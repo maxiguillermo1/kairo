@@ -171,6 +171,7 @@ struct PillTabs: View {
                 .sensoryFeedback(.selection, trigger: tab)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isTabBar)
+                .accessibilityIdentifier("pages-tabs")
         }
     }
 
@@ -262,6 +263,8 @@ struct YearFoot: View {
     @ScaledMetric(relativeTo: .callout) private var side: CGFloat = 52
     @ScaledMetric(relativeTo: .callout) private var number: CGFloat = 17
     let map: YearMap
+    /// Beside the title, on the upright Duo's upper page, which has no room for a line of its own.
+    var beside = false
 
     var body: some View {
         let line = SpanAverage(timeline: timeline, map: map)
@@ -271,7 +274,7 @@ struct YearFoot: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.m))
             : AnyLayout(HStackLayout(spacing: 18))
         VStack(spacing: 18) {
-            Hairline()
+            if !beside { Hairline() }
             layout {
                 Button {
                     withAnimation(lessMotion ? nil : Motion.settle) { timeline.averageSpan = line.next }
@@ -293,7 +296,7 @@ struct YearFoot: View {
                 .buttonStyle(PressStyle())
                 .accessibilityLabel(line.spoken)
                 .accessibilityHint("Shows the year's, the month's or the week's average")
-                Spacer(minLength: 0)
+                if !beside { Spacer(minLength: 0) }
                 if reflects { YourYearButton(map: map) }
             }
         }

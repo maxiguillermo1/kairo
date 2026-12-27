@@ -74,11 +74,11 @@ final class AccessibilityTests: XCTestCase {
 
     // The new look, off in this build until asked for: its own header, dots, pill and rows.
     private static let pages = ["-pagesLook", "YES", "-KairoDemoMoments", "YES"]
-    func testPagesToday() { everyLook("Pages today", Self.pages + ["-KairoFullDay", "YES"]) }
-    func testPagesYear() { everyLook("Pages year", Self.pages + ["-KairoTab", "year"], tooSlow: [.elementDetection]) }
-    func testPagesMonth() { everyLook("Pages month", Self.pages + ["-KairoTab", "year", "-KairoSpan", "month"]) }
-    func testPagesJournal() { everyLook("Pages journal", Self.pages + ["-KairoTab", "journal"]) }
-    func testPagesADay() { everyLook("Pages day sheet", Self.pages + ["-KairoTab", "year", "-KairoOpen", "day"]) { self.pullUp($0) } }
+    func testPagesToday() { everyLook("Pages today", Self.pages + ["-KairoFullDay", "YES"], opensOn: "Settings") }
+    func testPagesYear() { everyLook("Pages year", Self.pages + ["-KairoTab", "year"], tooSlow: [.elementDetection], opensOn: "Previous year") }
+    func testPagesMonth() { everyLook("Pages month", Self.pages + ["-KairoTab", "year", "-KairoSpan", "month"], opensOn: "Previous month") }
+    func testPagesJournal() { everyLook("Pages journal", Self.pages + ["-KairoTab", "journal"], opensOn: "Journal") }
+    func testPagesADay() { everyLook("Pages day sheet", Self.pages + ["-KairoTab", "year", "-KairoOpen", "day"], opensOn: "Done") { self.pullUpPage($0) } }
 
     func testYourYear() { everyLook("Your year", ["-KairoTab", "year", "-KairoOpen", "yourYear", "-KairoDemoYears", "2"]) { self.pullUp($0) } }
     func testShareYear() { everyLook("Share Year", ["-KairoTab", "year", "-KairoOpen", "share"]) }
@@ -141,7 +141,9 @@ final class AccessibilityTests: XCTestCase {
 
     private func audit(_ app: XCUIApplication, _ screen: String, leavingOut: XCUIAccessibilityAuditType) {
         // The system draws these and sets their sizes and contrast; what passes under them is blurred.
+        let pill = app.descendants(matching: .any).matching(identifier: "pages-tabs").firstMatch
         let bars = (app.navigationBars.allElementsBoundByIndex + [app.tabBars.firstMatch]).filter(\.exists).map(\.frame)
+            + (pill.exists ? [Self.withFade(pill.frame)] : [])
         let picture = app.descendants(matching: .any).matching(identifier: "share-preview").firstMatch
         let place = Place(bars: bars, picture: picture.exists ? picture.frame : nil)
         var found: [String] = []
@@ -196,6 +198,7 @@ final class AccessibilityTests: XCTestCase {
         }
         let picture: [CGRect] = all.first(where: { $0.identifier == "share-preview" }).map { [$0.frame] } ?? []
         let bars: [CGRect] = all.filter { $0.elementType == .navigationBar }.map { $0.frame }
+            + all.filter { $0.identifier == "pages-tabs" }.map { Self.withFade($0.frame) }
         let skip: [CGRect] = bars + first(.tabBar) + picture + first(.segmentedControl) + first(.pickerWheel)
         let texts = all.filter { $0.elementType == .staticText }
         // A read that came back without the screen's text would measure nothing and pass.
@@ -347,6 +350,24 @@ final class AccessibilityTests: XCTestCase {
 
     /// A sheet at half height cuts off what grows, so each is judged at its full height, where a
     /// person who needs large text reads it.
+    /// The new look's tabs are its own, and the page fades out over the points above them, as a
+    /// system bar blurs what passes under it.
+    private static func withFade(_ pill: CGRect) -> CGRect {
+        CGRect(x: pill.minX, y: pill.minY - 64, width: pill.width, height: pill.height + 128)
+    }
+
+    /// The new look's day sheet has no bar, so it is pulled up by its header, beside Done.
+    private func pullUpPage(_ app: XCUIApplication) {
+        let done = app.buttons["Done"].firstMatch
+        for _ in 0..<3 {
+            guard done.exists, done.frame.minY > app.frame.height * 0.25 else { return }
+            done.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: -40, dy: 0))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        }
+        XCTAssertLessThan(done.frame.minY, app.frame.height * 0.25, "the day's sheet was not pulled up")
+    }
+
     private func pullUp(_ app: XCUIApplication) {
         for _ in 0..<3 {
             guard let bar = app.navigationBars.allElementsBoundByIndex.last(where: \.isHittable), bar.frame.minY > app.frame.height * 0.2 else { return }
