@@ -762,6 +762,7 @@ impl Store {
             "DELETE FROM mood_entries; DELETE FROM removed_days; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;
              DELETE FROM goals; DELETE FROM goal_progress;",
         )?;
+        crate::carry::count_a_clear(&tx)?;
         if !photos.is_empty() {
             tx.execute(
                 "INSERT INTO kairo_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

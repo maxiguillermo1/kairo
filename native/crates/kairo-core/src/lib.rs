@@ -4,6 +4,7 @@
 //! tested on any machine. Nothing in this crate reads the clock or the network: callers pass the
 //! time in, and `ChangeClock` turns it into a time later changes can be ordered by.
 
+mod carry;
 mod clock;
 mod compare;
 mod day;
@@ -24,6 +25,7 @@ mod simulate;
 mod steps;
 mod store;
 
+pub use carry::{CarriedDay, CarriedGrade, CarriedNote};
 pub use clock::{ChangeClock, LATEST_SEEN_MS, LATEST_TIME_MS};
 pub use day::{Day, MonthLayout, Span, year_layout};
 pub use error::CoreError;
