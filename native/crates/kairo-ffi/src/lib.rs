@@ -483,8 +483,8 @@ pub struct Kairo {
     /// This phone's own id, kept in the file since its first open.
     device: String,
     rescued_from: Option<i64>,
-    /// There while Clear All Data runs: empty until the days are gone, then the names of the photos
-    /// still to go.
+    /// There while Clear All Data runs. Empty, everything is still to go. With lines in it the days are
+    /// settled, and each line that names a photo is one still to go.
     clearing: PathBuf,
 }
 
@@ -582,18 +582,55 @@ impl Kairo {
             .collect())
     }
 
+    /// `asked` just now, or owed since a clear that was cut short.
+    fn clear(&self, asked: bool) -> Result<(), KairoError> {
+        self.mark_clearing("").map_err(|err| KairoError::Storage {
+            message: format!("nothing was cleared: {err}"),
+        })?;
+        let cleared = self
+            .photos()
+            .and_then(|photos| Ok(photos.names()?))
+            .and_then(|names| {
+                self.store()?.clear_all()?;
+                Ok(names)
+            });
+        let names = match cleared {
+            Ok(names) => names,
+            // Nothing went. A person who just asked is told, and may write more, so nothing may still be
+            // owed. One owed from before stays owed: they were never told it had not happened.
+            Err(err) => {
+                if asked {
+                    self.settle(&[]);
+                }
+                return Err(err);
+            }
+        };
+        // From here the next open owes these photos at most, never the days written since.
+        self.settle(&names);
+        let gone = self
+            .photos()
+            .and_then(|mut photos| Ok(photos.remove_named(&names)?));
+        if gone.is_ok() && !names.is_empty() {
+            self.settle(&[]);
+        }
+        gone
+    }
+
+    /// Leaves only `names` owed. With none the mark goes, and if it will not go it says that nothing is
+    /// owed, so the next open clears nothing.
+    fn settle(&self, names: &[String]) {
+        let written = self.mark_clearing(&format!("\n{}", names.join("\n"))).is_ok();
+        if names.is_empty() || !written {
+            let _ = std::fs::remove_file(&self.clearing);
+        }
+    }
+
     /// Writes the mark whole under its name, or leaves the one that was there.
     fn mark_clearing(&self, names: &str) -> std::io::Result<()> {
         let coming = self.clearing.with_extension("db-clearing-coming");
         std::fs::write(&coming, names)?;
         std::fs::File::open(&coming)?.sync_all()?;
         std::fs::rename(&coming, &self.clearing)
-    }
-
-    fn unmark(&self) -> Result<(), KairoError> {
-        std::fs::remove_file(&self.clearing).map_err(|err| KairoError::Storage {
-            message: format!("the mark of Clear All Data stayed: {err}"),
-        })
     }
 
     fn store(&self) -> Result<MutexGuard<'_, Store>, KairoError> {
@@ -629,12 +666,12 @@ impl Kairo {
         };
         // Clear All Data was cut short: the person asked for all of it to go, so the rest goes now.
         match std::fs::read_to_string(&kairo.clearing) {
-            Ok(names) if names.is_empty() => kairo.clear_all()?,
+            Ok(names) if names.is_empty() => kairo.clear(false)?,
             // The days had gone and these photos had not. What was written since stays.
             Ok(names) => {
                 let names: Vec<String> = names.lines().map(str::to_owned).collect();
                 if kairo.photos()?.remove_named(&names).is_ok() {
-                    kairo.unmark()?;
+                    kairo.settle(&[]);
                 }
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
@@ -985,31 +1022,7 @@ impl Kairo {
     /// first, all or none, and the photos after, so days that would not go still have theirs. A mark is
     /// set down first and taken up last, so one that was cut short is finished by the next open.
     pub fn clear_all(&self) -> Result<(), KairoError> {
-        self.mark_clearing("").map_err(|err| KairoError::Storage {
-            message: format!("nothing was cleared: {err}"),
-        })?;
-        let cleared = self
-            .photos()
-            .and_then(|photos| Ok(photos.names()?))
-            .and_then(|names| {
-                self.store()?.clear_all()?;
-                Ok(names)
-            });
-        let names = match cleared {
-            Ok(names) => names,
-            // Nothing went. The mark is taken up, since what is written next must not be cleared by the
-            // next open. Only a kill leaves it.
-            Err(err) => return self.unmark().and(Err(err)),
-        };
-        // From here the next open owes only these photos.
-        let listed = names.is_empty() || self.mark_clearing(&names.join("\n")).is_ok();
-        let gone = self
-            .photos()
-            .and_then(|mut photos| Ok(photos.remove_named(&names)?));
-        if gone.is_ok() || !listed {
-            self.unmark()?;
-        }
-        gone
+        self.clear(true)
     }
 
     /// Gives the demo year's days things besides their moods, a fixed few each, so what a day

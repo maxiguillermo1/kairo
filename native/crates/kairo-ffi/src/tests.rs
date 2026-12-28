@@ -1089,3 +1089,37 @@ fn days_still_to_come_are_kept_and_not_counted() {
     };
     assert_eq!(change("2026-02-10"), None);
 }
+
+/// A clear cut short by a kill, and an open that cannot finish it: it is still owed.
+#[test]
+fn a_clear_cut_short_stays_owed_until_it_is_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let open = || Kairo::open(at("kairo.db"), at("photos"));
+    let day = "2026-06-17".to_owned();
+    open().unwrap().set_mood(day.clone(), MoodGrade::B).unwrap();
+    std::fs::write(at("kairo.db-clearing"), "").unwrap();
+    std::fs::create_dir_all(at("kairo.db-damaged/held")).unwrap();
+    assert!(open().is_err());
+    std::fs::remove_dir_all(at("kairo.db-damaged")).unwrap();
+    assert!(
+        open().unwrap().entry(day).unwrap().is_none(),
+        "days asked to be cleared are back"
+    );
+    assert!(!dir.path().join("kairo.db-clearing").exists());
+}
+
+/// A mark that could not be taken up after the clear was settled must not clear what came after it.
+#[test]
+fn a_settled_mark_left_behind_clears_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let day = "2026-06-17".to_owned();
+    let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
+    kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
+    drop(kairo);
+    std::fs::write(at("kairo.db-clearing"), "\n").unwrap();
+    let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
+    assert!(kairo.entry(day).unwrap().is_some());
+    assert!(!dir.path().join("kairo.db-clearing").exists());
+}

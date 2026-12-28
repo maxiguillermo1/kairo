@@ -291,15 +291,22 @@ final class Timeline {
         // Counted before it starts: a photo still being read belongs to what is being cleared.
         clears += 1
         let cleared = await ask({ try $0.clearAll() }) != nil
-        if cleared { pickedDay = nil }
-        forgetLoaded()
+        // Only what went is forgotten. One that failed leaves the day on the screen, and what is being
+        // written on it, as they were.
+        if cleared {
+            pickedDay = nil
+            forgetLoaded()
+            emptied += 1
+        }
         storeReplaced += 1
         await refresh()
         return cleared
     }
 
-    /// How many times Clear All Data was asked for. What was half done before one is dropped by it.
+    /// How many times Clear All Data was asked for: a photo picked before one is not added after it.
     private(set) var clears = 0
+    /// How many times it finished: only then do half-typed words go too.
+    private(set) var emptied = 0
 
     /// Drops everything read from the store, every day and every year, after the store changed
     /// under it as a whole (Clear All Data, an import). Each field read from the core is here, so
