@@ -8,7 +8,7 @@ Kairo is a native iPhone app: Swift screens over a Rust core. Everything you ent
 
 - A mood and a short note for each day.
 - The year as a map of color, with month and week views and a journal.
-- Habits, goals and reminders as quiet context for a day, and one photo a day that never leaves the phone.
+- Habits, goals and reminders as quiet context for a day, and photos that never leave the phone.
 - A safety copy of your data, and a rescue if the store is ever damaged.
 
 ## Build and check

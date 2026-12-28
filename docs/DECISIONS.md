@@ -206,6 +206,8 @@ If you change one of these, update this doc and the relevant module comments.
 
 ### 24) A day can hold one photo, kept on the phone and never synced
 
+Native Kairo keeps several photos a day. The rest of this holds.
+
 - **Decision** (Maxi, 2026-12-11: "yes build the best way possible", to photos kept only on the phone, never synced, through Apple's photo picker): each calendar day can hold one photo. It shows under the note in the day's editor on Today, in the Calendar sheet and in the Journal editor. It is the day's reflection in picture form (product hierarchy, level 2), not a gallery.
 - **Where it lives**: `Documents/day-photos/<YYYY-MM-DD>.<stamp>.jpg` (`src/data/storage/dayPhotosStorage.js`). The files are the store. Sync, export and import never read them, and no code path sends one anywhere. iPhone backups include them, as they include everything in the app's Documents folder.
 - **How it gets there**: the system photo picker (`PHPickerViewController`, through expo-image-picker with editing off; read in `ImagePickerModule.swift` at ~58.0.10). It runs outside the app, so Kairo asks for no photo permission and sees only the picked photo. Kairo keeps a copy re-encoded from pixels as a JPEG with a long edge of at most 2,048 px (expo-image-manipulator saves with `UIImage.jpegData`), about half a megabyte a day (guess, from the size and quality). The original stays in the photo library, unchanged.
@@ -268,14 +270,7 @@ If you change one of these, update this doc and the relevant module comments.
 - **The React Native app is removed.** Decision 25 kept it until the native app did everything it did. Maxi chose to delete it now, knowing it was the only place sign in and sync worked: the repo held two apps, and that was the weight he wanted gone. Out: `src/` (26,588 lines), its 138 test files, its toolchain and 39 of its scripts, four workflows and about fifty docs. Its last commit is `1a1ac8e`.
 - **What was kept from it, and why.** `supabase/`, with the row-level security and advisor checks: it is the backend native sign in and sync will use. The sync design and the November audit: every sync bug that was found and fixed is a rule the native build has to hold. The decisions above this one.
 - **What was given up.** The two-phone property tests, the planted sync bugs and the mutation check ran against the JavaScript. They are in `1a1ac8e` to be ported, not in CI. Until the native core has its own, no test here holds a sync rule.
+- **The order changed the same day** (Maxi, 2026-12-26): a TestFlight beta of Kairo as it is, on the phone only, comes first, and sign in and sync after it (`engineering/PROGRESS.md`). The rest of the next point holds.
 - **Sign in and sync are built into native now**, before any TestFlight. This reverses "1.0 is local only" (2026-12-13). It is weeks of work, and it changes Kairo's promise: today the app makes no network call and its privacy manifest says so. Before the first call exists there is a written privacy review, and Maxi's answers to the open choices in `engineering/ACCOUNTS.md` and `engineering/NOTES_ENCRYPTION.md`. Nothing is deployed to Supabase without his yes.
 - **Kairo 2 Look becomes the default**, with the classic look kept as a choice in Settings (decision 28 holds: the look is Kairo's own).
 - **A prototype mode** (Maxi, the same day): a switch in Settings that shows Kairo as it would look after years of use, with a made-up person's days back to 2010. It reads from a store of its own and never touches the person's days. The days are simulated in the core from a seed; the notes are written for Kairo, not quotes from anyone.
-
-### Good vs bad extensions
-
-- **Good**: Add a new pure helper in `src/utils/*` or a narrowly scoped `src/lib/*` helper, then consume it from a screen.
-- **Bad**: Add “quick stats” logic directly in a screen by scanning the entire entries record on every render.
-- **Good**: Add a new storage key in `src/data/storage/*` with validation + quarantine (plus contract update).
-- **Bad**: Read/write raw AsyncStorage in a screen “just this once”.
-

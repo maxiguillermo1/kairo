@@ -24,9 +24,13 @@ LIVING = [
     "AGENTS.md",
     "docs/AGENTS.md",
     "docs/ACCESSIBILITY.md",
+    "docs/PRIVACY.md",
+    "docs/TERMS.md",
     "docs/engineering/PROGRESS.md",
     "docs/engineering/SHIP_BAR.md",
+    "docs/engineering/ACCOUNTS.md",
     "docs/engineering/BETA.md",
+    "docs/engineering/REDESIGN_2026-12.md",
 ]
 
 # What is in code marks and looks like a file: no spaces, and an ending a tracked file can have.
