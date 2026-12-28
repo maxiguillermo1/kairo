@@ -74,6 +74,12 @@ targets:
         # Rust's standard library asks for this.
         OTHER_LDFLAGS: $(inherited) -lresolv
         TARGETED_DEVICE_FAMILY: "1,2"
+        # The iPhone Duo's fold can be asked for from the iOS 27.1 SDK on. An SDK without it, as GitHub's
+        # own Macs have, builds the same app with the fold's place worked out instead (Duo.swift).
+        OTHER_SWIFT_FLAGS[sdk=iphone*27.1*]: $(inherited) -D KAIRO_FOLD
+        OTHER_SWIFT_FLAGS[sdk=iphone*27.2*]: $(inherited) -D KAIRO_FOLD
+        OTHER_SWIFT_FLAGS[sdk=iphone*27.3*]: $(inherited) -D KAIRO_FOLD
+        OTHER_SWIFT_FLAGS[sdk=iphone*27.4*]: $(inherited) -D KAIRO_FOLD
         # The Rust core is built for Apple silicon Simulators only.
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
         CODE_SIGN_STYLE: Automatic

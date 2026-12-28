@@ -137,6 +137,11 @@ if [ "${KAIRO_SHOTS:-all}" = pages ]; then
   EXTRA="$P -KairoOpen day" shoot "$PHONE" pages-day light large year
   EXTRA="$P -KairoFullDay YES -KairoScrub $(date +%Y)-09-15" shoot "$PHONE" pages-scrub light large year
   EXTRA="$P -KairoFullDay YES" shoot "$PHONE" pages-xxl light accessibility-extra-extra-extra-large today
+  # The fixed week of June 14 to 20, 2026, the same picture on every machine.
+  JUNE="-pagesLook YES -KairoStore june-pages.db -KairoToday 2026-06-20 -KairoFixture june"
+  DEMO=NO EXTRA="$JUNE -KairoSpan week" shoot "$PHONE" june-week light large year
+  DEMO=NO EXTRA="$JUNE -KairoSpan month" shoot "$PHONE" june-month light large year
+  EXTRA="$P -KairoToday 2026-11-30 -KairoSpan month" shoot "$PHONE" november-month light large year
   DEMO=NO EXTRA="-pagesLook YES -KairoStore first-pages.db" shoot "$PHONE" pages-new light large today
   finish "$PHONE"
   PAD=$(device "iPad" || true)
@@ -152,6 +157,11 @@ if [ "${KAIRO_SHOTS:-all}" = pages ]; then
       WIDE=$two EXTRA="$P -KairoFullDay YES -KairoStage $pose -KairoSpan month" shoot "$PAD" "duo-$pose-month" light large year
       # The largest text on each of the Duo's shapes.
       WIDE=$two EXTRA="$P -KairoFullDay YES -KairoStage $pose" shoot "$PAD" "duo-$pose-xxl" light accessibility-extra-extra-extra-large year
+    done
+    # One day, June 17, in each of the three.
+    DEMO=NO EXTRA="$JUNE -KairoOpen 2026-06-17 -KairoStage closed" shoot "$PAD" june-closed light large year
+    for pose in open upright; do
+      DEMO=NO WIDE=1 EXTRA="$JUNE -KairoOpen 2026-06-17 -KairoSpan month -KairoStage $pose" shoot "$PAD" "june-$pose" light large year
     done
     WIDE=1 EXTRA="$P -KairoFullDay YES -KairoStage open" shoot "$PAD" duo-open-dark dark large year
     EXTRA="$P -KairoFullDay YES -KairoStage closed" shoot "$PAD" duo-closed light large today journal

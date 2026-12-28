@@ -6,11 +6,15 @@ import SwiftUI
 /// Simulator (2026-10 and 11): closed 466 × 678, open 951 × 669 or, held upright, 669 × 951. Closed and
 /// open sideways, the clock and cameras stand in an 84-point column down one side, which the system
 /// reports as a side inset. The fold is the middle of the whole window, not of what the column
-/// leaves, and takes 40 points: nothing to read or touch goes there.
+/// leaves, and takes 40 points: nothing to read or touch goes there while the phone is partly folded.
+/// iOS says where the fold is and whether it is folded, when Kairo is built with an SDK that can ask.
+/// Flat, the pages come closer. Without an answer the fold is taken to be there.
 struct Spread: Equatable {
     /// The window, with what the system keeps for itself.
     let window: CGSize
     let insets: EdgeInsets
+    /// False only when the system says the screen has a fold and lies flat.
+    let folded: Bool
 
     init(_ proxy: GeometryProxy) {
         insets = proxy.safeAreaInsets
@@ -18,9 +22,23 @@ struct Spread: Equatable {
             width: proxy.size.width + insets.leading + insets.trailing,
             height: proxy.size.height + insets.top + insets.bottom
         )
+        folded = Spread.isFolded(proxy)
     }
 
-    static let fold: CGFloat = 40
+    private static func isFolded(_ proxy: GeometryProxy) -> Bool {
+        #if KAIRO_FOLD
+        if #available(iOS 27.1, *),
+           let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first {
+            return fold.isActive
+        }
+        #endif
+        return true
+    }
+
+    private static let creased: CGFloat = 40
+    private static let flat: CGFloat = 16
+    /// How far apart the two pages lie, with the fold in the middle of it.
+    private var fold: CGFloat { folded ? Spread.creased : Spread.flat }
 
     /// Held upright the Duo folds across, so the pages lie one over the other. The narrowest iPad is
     /// 744 points wide and keeps them side by side.
@@ -28,14 +46,14 @@ struct Spread: Equatable {
 
     /// The page before the fold: the left one, or the upper.
     var first: CGFloat {
-        if stacked { return writing ? 0 : max(0, window.height / 2 - Spread.fold / 2 - insets.top) }
-        return max(0, window.width / 2 - Spread.fold / 2 - insets.leading)
+        if stacked { return writing ? 0 : max(0, window.height / 2 - fold / 2 - insets.top) }
+        return max(0, window.width / 2 - fold / 2 - insets.leading)
     }
 
     /// Upright, the keyboard covers the lower page, so while it is up the day has the whole screen.
-    var writing: Bool { stacked && window.height / 2 - Spread.fold / 2 - insets.bottom < 220 }
+    var writing: Bool { stacked && window.height / 2 - fold / 2 - insets.bottom < 220 }
 
-    var gap: CGFloat { writing ? 0 : Spread.fold }
+    var gap: CGFloat { writing ? 0 : fold }
 
     /// The side the clock's column stands on, when there is one.
     var column: HorizontalEdge? {
