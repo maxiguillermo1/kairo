@@ -241,7 +241,8 @@ final class FoldTests: XCTestCase {
         XCTAssertEqual(note.value as? String, "Evening walk")
         app.terminate()
 
-        app = open("closed", june + ["-KairoTab", "journal"], store: store)
+        // Opened, where the whole of the day is on its page and nothing has to be scrolled to.
+        app = open("open,closed", june + ["-KairoTab", "journal"], store: store)
         let written = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Evening walk'"))
         XCTAssertTrue(written.firstMatch.waitForExistence(timeout: 20), "after a relaunch the note is gone")
         XCTAssertEqual(written.count, 1)

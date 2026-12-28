@@ -122,6 +122,12 @@ xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
 grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$LOG" | head -40 || true
 grep -q "BUILD SUCCEEDED" "$LOG" || fail "Simulator build, see native/$LOG"
 pass "Simulator build"
+# From the iOS 27.1 SDK on, the app asks iOS where the fold is (Duo.swift). Whether this build does.
+SDK_NOW=$(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null || echo 0)
+if [ "$(printf '27.1\n%s\n' "$SDK_NOW" | sort -V | head -1)" = 27.1 ]; then
+  grep -q -- "-D KAIRO_FOLD" "$LOG" || fail "built with the iOS $SDK_NOW SDK and does not ask iOS about the fold: add that SDK in ios/project.yml"
+  pass "this build asks iOS about the fold (SDK $SDK_NOW)"
+fi
 no_warnings "$LOG" "the app"
 
 step "The privacy manifest in the app covers what its binary calls"
