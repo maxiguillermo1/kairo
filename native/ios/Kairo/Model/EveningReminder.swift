@@ -34,6 +34,8 @@ final class EveningReminder: NSObject, UNUserNotificationCenterDelegate {
 
     @ObservationIgnored private var today: String?
     @ObservationIgnored private var logged = false
+    /// The evenings iOS should be holding.
+    @ObservationIgnored private var wanted: Set<String> = []
 
     /// Made before the app has finished launching, because iOS hands over the tap that opened Kairo
     /// only to a delegate that is already there.
@@ -91,14 +93,17 @@ final class EveningReminder: NSObject, UNUserNotificationCenterDelegate {
         // Off is off whether or not today is known yet. In Prototype Mode it never is, and the
         // switch once said off with the evenings still to come.
         guard enabled else {
+            wanted = []
             center.removeAllPendingNotificationRequests()
             return
         }
         guard let today, let days = try? eveningDays(today: today, now: ReminderTime.minutes(of: Date()), at: minutes, logged: logged) else { return }
-        // Tonight's goes once today has a mood, or its time has passed. Every other evening Kairo
-        // ever set is either still wanted or already over.
-        if !days.contains(today) {
-            center.removePendingNotificationRequests(withIdentifiers: [today])
+        // Any evening iOS holds that is not one of these goes: tonight's once today has a mood, and the
+        // fifteenth once that mood is taken back. By name, and against what is wanted when iOS answers.
+        wanted = Set(days)
+        Task {
+            let over = await Self.pending().filter { !wanted.contains($0) }
+            if !over.isEmpty { center.removePendingNotificationRequests(withIdentifiers: over) }
         }
         for day in days {
             let words = UNMutableNotificationContent()
@@ -115,6 +120,10 @@ final class EveningReminder: NSObject, UNUserNotificationCenterDelegate {
             let trigger = UNCalendarNotificationTrigger(dateMatching: when, repeats: false)
             center.add(UNNotificationRequest(identifier: day, content: words, trigger: trigger), withCompletionHandler: nil)
         }
+    }
+
+    nonisolated private static func pending() async -> [String] {
+        await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
     }
 
     nonisolated private static func askToNotify() async -> Bool {
@@ -139,7 +148,7 @@ final class EveningReminder: NSObject, UNUserNotificationCenterDelegate {
 
     /// The evenings iOS itself is holding, for a UI test: how many, and the first.
     nonisolated static func held() async -> String {
-        let days = await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier).sorted()
+        let days = await pending().sorted()
         return "evenings \(days.count) from \(days.first ?? "none")"
     }
     #endif

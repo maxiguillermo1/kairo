@@ -86,6 +86,16 @@ final class EveningTests: XCTestCase {
         mood.tap()
         app.buttons["Settings"].tap()
         expect(app.staticTexts["evenings 14 from \(key(daysFromNow: 1))"], within: 20, "a day with a mood is still asked about tonight")
+
+        // The mood taken back: tonight is asked about again, and the evening added at the far end goes.
+        app.navigationBars["Settings"].buttons["Done"].tap()
+        app.buttons["More for this day"].tap()
+        app.buttons["Remove Mood and Note"].tap()
+        let remove = app.buttons["Remove"].firstMatch
+        expect(remove, within: 10, "removing a day did not ask first")
+        remove.tap()
+        app.buttons["Settings"].tap()
+        expect(app.staticTexts["evenings 14 from \(key(daysFromNow: 0))"], within: 20, "a mood taken back left a fifteenth evening")
         flip(toggle)
         expect(app.staticTexts["evenings 0 from none"], within: 20, "turned off, the reminder left evenings with iOS")
     }
