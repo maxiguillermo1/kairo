@@ -561,9 +561,9 @@ final class Timeline {
         update(\.stepCounts[day], to: count)
     }
 
-    /// What a day holds besides its mood, once its year has been read.
-    func holds(on day: String) -> DayHolds? {
-        yearMaps[DayKey.year(of: day)]?.days.first { $0.day == day }?.holds
+    /// How many pages deep a day is drawn, once its year has been read.
+    func pages(on day: String) -> Int? {
+        yearMaps[DayKey.year(of: day)]?.days.first { $0.day == day }.map { Int($0.pages) }
     }
 
     /// Hands the widgets this month as it now is, and asks them to draw again when it changed. With

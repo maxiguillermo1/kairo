@@ -383,7 +383,7 @@ struct YearView: View {
                 .padding(.top, Space.xs)
                 .frame(maxWidth: .infinity)
                 if pages {
-                    CornerKey().padding(.top, beside ? Space.s : Space.xl)
+                    PileKey().padding(.top, beside ? Space.s : Space.xl)
                     if !beside {
                         YearFoot(map: map)
                             .padding(.horizontal, margin)
@@ -585,6 +585,8 @@ struct MonthMap: View, Equatable {
                     }
                 }
                 .padding(.bottom, named ? -4 : 2)
+                // Over the first page's middle, which leaves room beside it for the ones under it.
+                .offset(x: pages && size == .month ? -3.5 : 0)
                 .accessibilityHidden(true)
             }
             GeometryReader { space in
@@ -594,7 +596,7 @@ struct MonthMap: View, Equatable {
                     MonthDraws.count += 1
                     #endif
                     let moods = Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.mood) })
-                    let holds = pages ? Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), $0.holds) }) : [:]
+                    let depths = pages ? Dictionary(uniqueKeysWithValues: days.map { (Int($0.dayOfMonth), Int($0.pages)) }) : [:]
                     for day in 1...Int(shape.days) {
                         let cellRect = frame(of: day, cell: cell)
                         let key = DayKey.key(year: year, month: Int(shape.month), day: day)
@@ -604,13 +606,23 @@ struct MonthMap: View, Equatable {
                         let ring: CGFloat? = key == picked || key == looking ? max(2, cell * 0.06) : (key == today ? max(1.5, cell * 0.045) : nil)
                         let rect = ring.map { cellRect.insetBy(dx: $0 + max(1, cell * 0.07), dy: $0 + max(1, cell * 0.07)) } ?? cellRect
                         // The first Kairo's days: a circle, in the grade's bloom.
-                        // In Pages, a corner is square for each kind of thing the day holds.
-                        // Only where a day is big enough for its shape to be read; a small one is a dot.
+                        // In Pages, a day is as many pages deep as it is full, where it is big enough for
+                        // that to be read; a small one is a dot.
                         let shape = pages && size == .month
                         let small = pages && !shape
                         let dot = small ? inkSide(moods[day]) * rect.width : rect.width
                         let drawn = CGRect(x: rect.midX - dot / 2, y: rect.midY - dot / 2, width: dot, height: dot)
-                        let path = shape ? PageShape(holds[day]).path(in: rect) : Path(ellipseIn: drawn)
+                        let depth = depths[day] ?? 0
+                        let pile = Pile(in: rect)
+                        let path = shape ? pile.day(page: depth > 0 ? 1 : 0) : Path(ellipseIn: drawn)
+                        // The first page's middle, where the number stands.
+                        let middle = shape ? CGPoint(x: pile.front.midX, y: pile.front.midY) : CGPoint(x: rect.midX, y: rect.midY)
+                        if shape, let mood = moods[day], depth > 1 {
+                            let color = ink ? Color.primary : mood.washColor(in: palette)
+                            for below in 1..<min(depth, Pile.most) {
+                                context.fill(pile.edge(below), with: .color(color.opacity(Pile.strength(below))))
+                            }
+                        }
                         if ink, moods[day] != nil {
                             context.fill(path, with: .color(.primary))
                         } else if let mood = moods[day] {
@@ -628,7 +640,7 @@ struct MonthMap: View, Equatable {
                                 let text = Text(mark)
                                     .font(.system(size: cell * (letters ? 0.46 : 0.4), weight: .bold))
                                     .foregroundStyle(mood.inkOnBloom(in: palette))
-                                context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
+                                context.draw(text, at: middle)
                             }
                         } else {
                             if !pages {
@@ -642,12 +654,12 @@ struct MonthMap: View, Equatable {
                                 let text = Text(String(day))
                                     .font(.system(size: cell * 0.4, weight: .regular))
                                     .foregroundStyle(Color.primary.opacity(key > today ? 0.35 : 0.6))
-                                context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
+                                context.draw(text, at: middle)
                             }
                         }
                         if let ring {
                             context.stroke(
-                                shape ? PageShape(holds[day]).path(in: cellRect.insetBy(dx: ring / 2, dy: ring / 2)) : Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
+                                shape && depth > 0 ? Path(roundedRect: cellRect.insetBy(dx: ring / 2, dy: ring / 2), cornerRadius: cell * 0.24) : Path(ellipseIn: cellRect.insetBy(dx: ring / 2, dy: ring / 2)),
                                 with: .color(.primary.opacity(key == picked || key == looking ? 1 : 0.55)),
                                 lineWidth: ring
                             )
@@ -814,7 +826,7 @@ struct WeekList: View {
             let toCome = day.day > timeline.today
             Button { timeline.pickedDay = day.day } label: {
                 HStack(alignment: .center, spacing: 12) {
-                    MoodBadge(mood: day.entry?.mood, holds: timeline.holds(on: day.day))
+                    MoodBadge(mood: day.entry?.mood, depth: timeline.pages(on: day.day) ?? 0)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(DayKey.weekdayAndDay(for: day.day))

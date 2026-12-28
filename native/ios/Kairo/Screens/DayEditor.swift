@@ -353,7 +353,7 @@ private struct OnThisDay: View {
                     ForEach(entries, id: \.day) { entry in
                         Button { timeline.pickedDay = entry.day } label: {
                             VStack(spacing: 3) {
-                                MoodBadge(mood: entry.mood, holds: timeline.holds(on: entry.day))
+                                MoodBadge(mood: entry.mood, depth: timeline.pages(on: entry.day) ?? 0)
                                 Text(String(DayKey.year(of: entry.day)))
                                     .font(.caption2.weight(.medium))
                                     .monospacedDigit()

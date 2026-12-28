@@ -4,29 +4,30 @@ use rusqlite::params;
 
 use crate::{CoreError, Day, Habit, Store};
 
-/// What a day holds besides its mood.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Held {
-    /// How many things: a note, each habit checked off that still shows, each reminder done and
-    /// each goal shown up for.
-    pub count: u32,
-    pub note: bool,
-    pub habit: bool,
-    /// A reminder done or a goal shown up for.
-    pub task: bool,
+/// How many pages deep a day is drawn, from how many things it holds besides its mood. None is a dot,
+/// a day that is only a color. The first thing makes it a page; each two after that lay one more under
+/// it, four at the most. A step a thing would fill up at four, where over half the days of someone who
+/// tracks a few habits already are, and say nothing after that.
+pub fn pages(things: u32) -> u32 {
+    match things {
+        0 => 0,
+        1 => 1,
+        2..=3 => 2,
+        4..=5 => 3,
+        _ => 4,
+    }
 }
 
 impl Store {
-    /// For each day from `first` to `last` that holds any: what it holds besides its mood. Photos
-    /// are files and are counted by the caller.
-    pub fn held(&self, first: Day, last: Day) -> Result<BTreeMap<Day, Held>, CoreError> {
+    /// For each day from `first` to `last` that holds any, how many things it holds besides its mood: a
+    /// note, each habit checked off that still shows, each reminder done and each goal shown up for.
+    /// Photos are files and are counted by the caller.
+    pub fn held(&self, first: Day, last: Day) -> Result<BTreeMap<Day, u32>, CoreError> {
         let range = params![first.key(), last.key()];
-        let mut found: BTreeMap<Day, Held> = BTreeMap::new();
-        let mut add = |date: String, count: u32, mark: fn(&mut Held)| -> Result<(), CoreError> {
+        let mut found: BTreeMap<Day, u32> = BTreeMap::new();
+        let mut add = |date: String, count: u32| -> Result<(), CoreError> {
             let day = Day::parse(&date).map_err(|_| CoreError::Corrupt(date))?;
-            let held = found.entry(day).or_default();
-            held.count += count;
-            mark(held);
+            *found.entry(day).or_default() += count;
             Ok(())
         };
 
@@ -34,7 +35,7 @@ impl Store {
             .conn
             .prepare_cached("SELECT date FROM mood_entries WHERE date BETWEEN ?1 AND ?2 AND note != ''")?;
         for date in notes.query_map(range, |row| row.get::<_, String>(0))? {
-            add(date?, 1, |held| held.note = true)?;
+            add(date?, 1)?;
         }
         // A habit the person has hidden does not show on the day, so it does not shape it.
         let mut checks = self.conn.prepare_cached(
@@ -48,7 +49,7 @@ impl Store {
             let (date, id) = row?;
             // An id from a newer build is left in the file and not counted.
             if Habit::parse(&id).is_ok() {
-                add(date, 1, |held| held.habit = true)?;
+                add(date, 1)?;
             }
         }
         for counted in [
@@ -60,7 +61,7 @@ impl Store {
                 statement.query_map(range, |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)))?;
             for row in rows {
                 let (date, count) = row?;
-                add(date, count, |held| held.task = true)?;
+                add(date, count)?;
             }
         }
         Ok(found)
@@ -77,28 +78,15 @@ mod tests {
     }
 
     fn counts(store: &Store, from: u32) -> BTreeMap<Day, u32> {
-        let held = store.held(day(from), day(31)).unwrap();
-        held.into_iter().map(|(day, held)| (day, held.count)).collect()
+        store.held(day(from), day(31)).unwrap()
     }
 
-    /// Each kind of thing is told apart, and an open reminder is nothing yet.
+    /// A day with only a mood is a dot, one thing makes it a page, and more never make it thinner.
     #[test]
-    fn a_day_says_which_kinds_of_things_it_holds() {
-        let mut store = Store::open_in_memory().unwrap();
-        for n in 1..=4 {
-            store.set_mood(day(n), Mood::B, 1).unwrap();
-        }
-        store.set_note(day(1), "kept", 2).unwrap();
-        store.set_habit_checked(day(2), Habit::Workout, true, 3).unwrap();
-        let done = store.add_reminder(day(3), "call", "r1", 4).unwrap();
-        store.set_reminder_done(&done.id, true, 5).unwrap();
-        store.add_reminder(day(4), "still open", "r2", 6).unwrap();
-        let kinds = |held: &Held| (held.note, held.habit, held.task);
-        let held = store.held(day(1), day(31)).unwrap();
-        assert_eq!(kinds(&held[&day(1)]), (true, false, false));
-        assert_eq!(kinds(&held[&day(2)]), (false, true, false));
-        assert_eq!(kinds(&held[&day(3)]), (false, false, true));
-        assert!(!held.contains_key(&day(4)));
+    fn a_fuller_day_is_more_pages_deep() {
+        let deep: Vec<u32> = (0..=8).map(pages).collect();
+        assert_eq!(deep, [0, 1, 2, 2, 3, 3, 4, 4, 4]);
+        assert_eq!(pages(u32::MAX), 4);
     }
 
     #[test]

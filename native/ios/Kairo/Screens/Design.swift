@@ -544,11 +544,12 @@ struct MoodBadge: View {
     @Environment(\.pages) private var pages
     @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 26
     let mood: MoodGrade?
-    var holds: DayHolds? = nil
+    /// How many pages deep the day is, in the Pages look.
+    var depth = 0
 
     var body: some View {
         if pages, let mood {
-            DayPage(mood: mood, holds: holds, mark: mood.letter, side: side + 6)
+            DayPage(mood: mood, pages: depth, side: side + 12)
         } else if let mood {
             Text(mood.letter)
                 .font(.caption.weight(.bold))

@@ -2,9 +2,9 @@ import SwiftUI
 
 /// The Pages look (the Kairo 2 design study), in builds that have Prototype Mode and in no build
 /// testers get: color is how a day felt, and where a day is drawn big enough to read, its shape is
-/// what happened in it. A day begins as a circle, and each kind of thing it holds squares off a
-/// corner, clockwise from the top left: a note, a habit, a photo, a reminder done or a goal shown
-/// up for. Paper, ink and the moods' flat colors; no glass, no gradient.
+/// how much is in it. A day that is only a mood is a dot. The first thing kept in it makes it a page,
+/// and more lay pages under that one, so a full day is a thick one. What the things are is read by
+/// opening the day. Paper, ink and the moods' flat colors; no glass, no gradient.
 enum Pages {
     /// The setting's key, and the launch argument that turns the look on (`-pagesLook YES`).
     static let key = "pagesLook"
@@ -31,87 +31,107 @@ extension EnvironmentValues {
     @Entry var pages = false
 }
 
-/// A square whose corners are each round (0) or a page's (1), or on the way between.
-struct PageShape: Shape {
-    var topLeft: CGFloat = 0
-    var topRight: CGFloat = 0
-    var bottomRight: CGFloat = 0
-    var bottomLeft: CGFloat = 0
+/// Where the pages of one day lie in its square: the first at the top left, always in the same place,
+/// so its number does not move as the day fills, and each under it a step down and to the right.
+struct Pile {
+    let front: CGRect
+    private let step: CGFloat
+    /// The bare line between two pages.
+    private let gap: CGFloat
 
-    /// A page's corner, as a part of the side. The other end is half the side: a circle.
-    static let corner: CGFloat = 0.14
+    /// The most pages the core gives a day (`kairo_core::pages`).
+    static let most = 4
 
-    init(_ holds: DayHolds?) {
-        topLeft = holds?.note == true ? 1 : 0
-        topRight = holds?.habit == true ? 1 : 0
-        bottomRight = holds?.photo == true ? 1 : 0
-        bottomLeft = holds?.task == true ? 1 : 0
+    init(in square: CGRect) {
+        let side = min(square.width, square.height)
+        front = CGRect(x: square.minX + side * 0.02, y: square.minY + side * 0.02, width: side * 0.8, height: side * 0.8)
+        step = side * 0.06
+        gap = side * 0.026
     }
 
-    /// All four corners alike.
-    init(every corner: CGFloat) {
-        topLeft = corner
-        topRight = corner
-        bottomRight = corner
-        bottomLeft = corner
+    /// The day itself: a dot (`page` 0), a page (1), or on the way between.
+    func day(page: CGFloat) -> Path { Pile.sheet(front, page: page) }
+
+    /// What shows of the page `below` under the first: all but what the one over it covers. `out` is how
+    /// far it has slid from under that one, 1 when it is there.
+    func edge(_ below: Int, out: CGFloat = 1) -> Path {
+        let over = front.offsetBy(dx: step * CGFloat(below - 1), dy: step * CGFloat(below - 1))
+        let under = over.offsetBy(dx: step * out, dy: step * out)
+        return Pile.sheet(under, page: 1).subtracting(Pile.sheet(over.insetBy(dx: -gap, dy: -gap), page: 1))
     }
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
-        get { AnimatablePair(AnimatablePair(topLeft, topRight), AnimatablePair(bottomRight, bottomLeft)) }
-        set {
-            topLeft = newValue.first.first
-            topRight = newValue.first.second
-            bottomRight = newValue.second.first
-            bottomLeft = newValue.second.second
-        }
-    }
+    /// Fainter the deeper it lies.
+    static func strength(_ below: Int) -> Double { [1, 0.62, 0.42, 0.28][min(below, most - 1)] }
 
-    func path(in rect: CGRect) -> Path {
-        let side = min(rect.width, rect.height)
-        func radius(_ squared: CGFloat) -> CGFloat {
-            // A spring overshoots, so what it gives is held to what can be drawn.
-            side * (0.5 + (PageShape.corner - 0.5) * min(max(squared, 0), 1))
-        }
-        return Path(
-            roundedRect: rect,
-            cornerRadii: RectangleCornerRadii(topLeading: radius(topLeft), bottomLeading: radius(bottomLeft), bottomTrailing: radius(bottomRight), topTrailing: radius(topRight)),
-            style: .circular
-        )
+    private static func sheet(_ rect: CGRect, page: CGFloat) -> Path {
+        // A spring overshoots, so what it gives is held to what can be drawn.
+        let round = 0.5 - 0.29 * min(max(page, 0), 1)
+        return Path(roundedRect: rect, cornerRadius: rect.width * round, style: .circular)
     }
 }
 
-/// One day as its page: its mood's flat color, its shape, and what is written on it. A day with no
-/// mood yet is an outline waiting to be filled.
+private struct FrontPage: Shape {
+    var page: CGFloat
+    var animatableData: CGFloat {
+        get { page }
+        set { page = newValue }
+    }
+    func path(in rect: CGRect) -> Path { Pile(in: rect).day(page: page) }
+}
+
+private struct PageUnder: Shape {
+    let below: Int
+    var out: CGFloat
+    var animatableData: CGFloat {
+        get { out }
+        set { out = newValue }
+    }
+    func path(in rect: CGRect) -> Path { Pile(in: rect).edge(below, out: min(max(out, 0), 1.2)) }
+}
+
+/// One day as its pile of pages, in one color. A thing kept slides one more page out from under it.
+struct DayPile<Fill: ShapeStyle>: View {
+    @Environment(\.accessibilityReduceMotion) private var lessMotion
+    let pages: Int
+    let color: Fill
+
+    var body: some View {
+        ZStack {
+            ForEach(1..<Pile.most, id: \.self) { below in
+                PageUnder(below: below, out: pages > below ? 1 : 0)
+                    .fill(color)
+                    .opacity(pages > below ? Pile.strength(below) : 0)
+            }
+            FrontPage(page: pages > 0 ? 1 : 0).fill(color)
+        }
+        .animation(lessMotion ? nil : .spring(duration: 0.45, bounce: 0.28), value: pages)
+    }
+}
+
+/// A day in a list: its pile in its mood's flat color, with the mood's letter on it.
 struct DayPage: View {
     @Environment(\.moodPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var lessMotion
-    let mood: MoodGrade?
-    let holds: DayHolds?
-    let mark: String
+    let mood: MoodGrade
+    let pages: Int
     let side: CGFloat
-    var weight: Font.Weight = .bold
 
     var body: some View {
-        let shape = PageShape(holds)
-        ZStack {
-            if let mood {
-                shape.fill(mood.washColor(in: palette))
-            } else {
-                shape.stroke(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: max(1, side * 0.012), dash: [side * 0.05]))
+        let front = Pile(in: CGRect(x: 0, y: 0, width: side, height: side)).front
+        DayPile(pages: pages, color: mood.washColor(in: palette))
+            .overlay {
+                Text(mood.letter)
+                    .font(.system(size: side * 0.4, weight: .bold))
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(mood.inkOnBloom(in: palette))
+                    .frame(width: front.width, height: front.height)
+                    .position(x: front.midX, y: front.midY)
             }
-            Text(mark)
-                .font(.system(size: side * 0.42, weight: weight))
-                .monospacedDigit()
-                .minimumScaleFactor(0.5)
-                .foregroundStyle(mood.map { $0.inkOnBloom(in: palette) } ?? Color.quiet)
-        }
-        .frame(width: side, height: side)
-        // A thing done is a corner folding square: quick, with a little spring, or at once.
-        .animation(lessMotion ? nil : .spring(duration: 0.45, bounce: 0.28), value: shape.animatableData)
-        .animation(lessMotion ? nil : Motion.settle, value: mood)
-        // The color is the meaning, so Smart Invert leaves it.
-        .accessibilityIgnoresInvertColors()
-        .accessibilityHidden(true)
+            .frame(width: side, height: side)
+            .animation(lessMotion ? nil : Motion.settle, value: mood)
+            // The color is the meaning, so Smart Invert leaves it.
+            .accessibilityIgnoresInvertColors()
+            .accessibilityHidden(true)
     }
 }
 
@@ -157,31 +177,33 @@ struct MoodRow: View {
     }
 }
 
-/// What each corner stands for, under the calendar.
-struct CornerKey: View {
-    @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 13
+/// What a day's pages say, under the calendar: from a day that is only a color to a full one.
+struct PileKey: View {
+    @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 20
 
     var body: some View {
         ViewThatFits {
-            HStack(spacing: Space.l) { marks }
-            VStack(alignment: .leading, spacing: Space.s) { marks }
+            HStack(spacing: Space.m) {
+                Text("just a mood").fixedSize()
+                piles
+                Text("a full day").fixedSize()
+            }
+            VStack(spacing: Space.s) {
+                piles
+                Text("just a mood, to a full day").multilineTextAlignment(.center)
+            }
         }
+        .font(.caption)
+        .foregroundStyle(Color.quiet)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Corners: a note is the top left, a habit the top right, a photo the bottom right, and something done the bottom left")
+        .accessibilityLabel("A dot is a day with just a mood. The more a day holds, the more pages it has")
     }
 
-    @ViewBuilder
-    private var marks: some View {
-        mark(DayHolds(note: true, habit: false, photo: false, task: false), "note")
-        mark(DayHolds(note: false, habit: true, photo: false, task: false), "habit")
-        mark(DayHolds(note: false, habit: false, photo: true, task: false), "photo")
-        mark(DayHolds(note: false, habit: false, photo: false, task: true), "done")
-    }
-
-    private func mark(_ holds: DayHolds, _ name: String) -> some View {
-        HStack(spacing: 6) {
-            PageShape(holds).fill(Color(.label)).frame(width: side, height: side)
-            Text(name).font(.caption).foregroundStyle(Color.quiet)
+    private var piles: some View {
+        HStack(spacing: 8) {
+            ForEach(0...Pile.most, id: \.self) { pages in
+                DayPile(pages: pages, color: Color(.label)).frame(width: side, height: side)
+            }
         }
     }
 }

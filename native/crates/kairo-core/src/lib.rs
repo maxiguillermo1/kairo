@@ -28,6 +28,7 @@ pub use clock::{ChangeClock, LATEST_SEEN_MS, LATEST_TIME_MS};
 pub use day::{Day, MonthLayout, Span, year_layout};
 pub use error::CoreError;
 pub use evening::{EVENINGS_AHEAD, evenings};
+pub use fullness::pages;
 pub use goal::{
     GOAL_LOG_NOTE_MAX_CHARS, GOAL_TITLE_MAX_CHARS, Goal, GoalCategory, GoalDetails, GoalFrequency, GoalKind,
     GoalLength, GoalLog, GoalProgress, GoalStatus,

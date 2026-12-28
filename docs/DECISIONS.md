@@ -250,6 +250,7 @@ Native Kairo keeps several photos a day. The rest of this holds.
 - **Its own look**: Kairo 2 takes no other app's shapes, type, screens, name or marks. An experiment that drew each day as a lobed shape was removed the same evening for that reason. Kairo's mark is the year in its bloom colors.
 - **Kept from the experiment**: the core counts what a day holds besides its mood (`Store::moments`: a note, each habit done that still shows, each reminder done, each goal shown up for, each photo), and in this look VoiceOver reads it on each day of the year.
 - **Verify**: two core tests and one through the Swift API with a goal and a photo; `DayTests.testADayHoldsMoreAsItFillsInKairoTwo`; Apple's audit on Today, Year, Journal and a day sheet in this look; CI's `phone-two` screenshots.
+- **A day's shape is how much is in it** (Maxi, 2026-12-28; replaces one squared corner for each kind of thing): a day with only a mood is a dot. The first thing makes it a page. More lay pages under it, up to four: 1, then 2 to 3, 4 to 5, and 6 or more things (`kairo_core::pages`). Steps, because one page a thing is full at four, where 57 % of a made-up busy year's days already are. The corners pointed every way and read as random; five drawings were compared on one month before choosing. What the things are is read by opening the day. In the year a day stays a dot, too small for a shape.
 - **Open**: what else Kairo's second version should change.
 
 ### 29) Native Kairo's store: what a kill, a full phone and a dead battery leave
