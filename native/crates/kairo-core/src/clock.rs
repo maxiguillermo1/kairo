@@ -4,6 +4,9 @@
 /// 2200-01-01 UTC. A time at or past it is not a time: the React Native app's change clock ignores
 /// one, the import leaves one out, and this clock does not follow a phone that reads one.
 pub const LATEST_TIME_MS: i64 = 7_258_118_400_000;
+/// 2199-01-01 UTC. No clock and no file takes this phone's stamps past it, so the changes made after
+/// one that tried still fit before `LATEST_TIME_MS`, a millisecond each, with room for billions.
+pub const LATEST_SEEN_MS: i64 = LATEST_TIME_MS - 365 * 86_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ChangeClock {
@@ -23,7 +26,7 @@ impl ChangeClock {
     pub fn next(&mut self, wall_ms: i64) -> i64 {
         // A clock reading past 2200 would pin every later change to one moment, and then two
         // changes no longer order and two reminders share an id. It is passed over instead.
-        let wall_ms = if wall_ms < LATEST_TIME_MS { wall_ms } else { 0 };
+        let wall_ms = if wall_ms <= LATEST_SEEN_MS { wall_ms } else { 0 };
         self.last_ms = wall_ms.max(self.last_ms.saturating_add(1));
         self.last_ms
     }

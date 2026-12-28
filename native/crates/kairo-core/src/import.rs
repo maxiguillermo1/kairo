@@ -10,17 +10,25 @@
 //! Two copies of a part with the same time and different values are settled by the values alone,
 //! so two files read in either order leave the same data.
 
+use std::collections::{BTreeMap, HashSet};
+
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
 
 use crate::goal_file::{GoalsMerged, ImportedGoal, merge_goal, read_goals};
 use crate::store::{normalize_reminder_title, observe, read_entry};
-use crate::{CoreError, Day, Habit, LATEST_TIME_MS, MINUTES_IN_A_DAY, Mood, Store, normalize_note};
+use crate::{
+    CoreError, Day, Habit, LATEST_SEEN_MS, LATEST_TIME_MS, MINUTES_IN_A_DAY, Mood, Store, normalize_note,
+};
 
 pub(crate) const KIND: &str = "kairo.localExport.v1";
 pub(crate) const FORMAT_REVISION: i64 = 1;
 pub(crate) const ENTRIES_KEY: &str = "kairo.entries";
 pub(crate) const HABITS_KEY: &str = "kairo.habitSelections";
+/// Kairo's own: when each habit was last checked or cleared on a day.
+pub(crate) const HABIT_CHANGES_KEY: &str = "kairo.habitSelections.times";
+/// At the file's top level, true when its days are Prototype Mode's.
+pub(crate) const MADE_UP_KEY: &str = "madeUp";
 pub(crate) const TRACKED_KEY: &str = "kairo.trackedHabits";
 pub(crate) const TRACKED_TIMES_KEY: &str = "kairo.trackedHabits.syncTimes";
 pub(crate) const GOALS_KEY: &str = "kairo.goals";
@@ -40,11 +48,14 @@ pub struct ImportedDay {
     pub note_at_ms: i64,
 }
 
-/// A habit checked off for a day. The file keeps no time for it, so it carries the export's time.
+/// A habit checked off for a day, or cleared, and when. A file from the React Native app keeps no
+/// time for it and no clears, so there it was so by the time the file was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImportedCheckOff {
     pub day: Day,
     pub habit: Habit,
+    pub checked: bool,
+    pub at_ms: i64,
 }
 
 /// Whether a habit shows, and when that was last switched.
@@ -100,6 +111,7 @@ pub struct ReactNativeExport {
 pub struct ImportSummary {
     pub days_added: u32,
     pub days_changed: u32,
+    /// Checked off or cleared.
     pub check_offs_added: u32,
     pub habit_choices_changed: u32,
     pub reminders_added: u32,
@@ -113,13 +125,14 @@ fn bad(why: &str) -> CoreError {
     CoreError::BadImport(why.to_owned())
 }
 
-/// A time in whole milliseconds after 1970 and before 2200, or none.
+/// A time in whole milliseconds after 1970 and before 2200, or none. One in the last year before 2200
+/// is read as that year's start: the clock follows what it reads, and needs room for later changes.
 pub(crate) fn time(value: Option<&Value>) -> Option<i64> {
     let number = value?.as_f64()?;
     if number.fract() != 0.0 || number <= 0.0 || number >= LATEST_TIME_MS as f64 {
         return None;
     }
-    Some(number as i64)
+    Some((number as i64).min(LATEST_SEEN_MS))
 }
 
 /// The JSON text stored under `key`, parsed. None when the key is absent, an error when its value
@@ -183,6 +196,9 @@ impl ReactNativeExport {
         if root.get("formatRevision").and_then(Value::as_i64) != Some(FORMAT_REVISION) {
             return Err(bad("it was made by a Kairo this build does not know"));
         }
+        if root.get(MADE_UP_KEY).and_then(Value::as_bool) == Some(true) {
+            return Err(bad("its days are made up, from Prototype Mode"));
+        }
         let made_at_ms =
             time(root.get("exportedAtMs")).ok_or_else(|| bad("it does not say when it was made"))?;
         let kv = root
@@ -199,7 +215,12 @@ impl ReactNativeExport {
 
         let mut left_out = LeftOut::default();
         let days = read_days(stored(kv, ENTRIES_KEY)?, &mut left_out)?;
-        let check_offs = read_check_offs(stored(kv, HABITS_KEY)?, &mut left_out)?;
+        let check_offs = read_check_offs(
+            stored(kv, HABITS_KEY)?,
+            stored(kv, HABIT_CHANGES_KEY)?,
+            as_of_ms,
+            &mut left_out,
+        )?;
         let tracking = read_tracking(
             stored(kv, TRACKED_KEY)?,
             // The React Native app reads unreadable switch times as none.
@@ -277,6 +298,8 @@ fn read_days(entries: Option<Value>, left_out: &mut LeftOut) -> Result<Vec<Impor
 
 fn read_check_offs(
     selections: Option<Value>,
+    changes: Option<Value>,
+    as_of_ms: i64,
     left_out: &mut LeftOut,
 ) -> Result<Vec<ImportedCheckOff>, CoreError> {
     let Some(envelope) = selections else {
@@ -286,7 +309,7 @@ fn read_check_offs(
         .get("selections")
         .and_then(Value::as_object)
         .ok_or_else(|| bad("its habits are not readable"))?;
-    let mut check_offs = Vec::new();
+    let mut found: BTreeMap<(Day, Habit), (bool, i64)> = BTreeMap::new();
     for (key, ids) in by_day {
         let (Ok(day), Some(ids)) = (Day::parse(key), ids.as_array()) else {
             left_out.unreadable += 1;
@@ -295,16 +318,37 @@ fn read_check_offs(
         for id in ids {
             match id.as_str().map(Habit::parse) {
                 Some(Ok(habit)) => {
-                    let check_off = ImportedCheckOff { day, habit };
-                    if !check_offs.contains(&check_off) {
-                        check_offs.push(check_off);
-                    }
+                    found.insert((day, habit), (true, as_of_ms));
                 }
                 _ => left_out.unreadable += 1,
             }
         }
     }
-    Ok(check_offs)
+    // The times say more than the list, so where a habit has one it is the one that counts.
+    for (key, habits) in changes.as_ref().and_then(Value::as_object).into_iter().flatten() {
+        let (Ok(day), Some(habits)) = (Day::parse(key), habits.as_object()) else {
+            left_out.unreadable += 1;
+            continue;
+        };
+        for (id, change) in habits {
+            let checked = change.get("checked").and_then(Value::as_bool);
+            match (Habit::parse(id), checked, time(change.get("at"))) {
+                (Ok(habit), Some(checked), Some(at_ms)) => {
+                    found.insert((day, habit), (checked, at_ms));
+                }
+                _ => left_out.unreadable += 1,
+            }
+        }
+    }
+    Ok(found
+        .into_iter()
+        .map(|((day, habit), (checked, at_ms))| ImportedCheckOff {
+            day,
+            habit,
+            checked,
+            at_ms,
+        })
+        .collect())
 }
 
 /// A habit the file shows and never switched says nothing: showing is where every habit starts. A
@@ -383,6 +427,7 @@ fn read_reminder(day: Day, value: &Value, place: usize, as_of_ms: i64) -> Option
 
 fn read_reminders(kv: &Map<String, Value>, as_of_ms: i64, left_out: &mut LeftOut) -> Vec<ImportedReminder> {
     let mut reminders: Vec<ImportedReminder> = Vec::new();
+    let mut ids = HashSet::new();
     for (key, value) in kv {
         let Some(date) = key.strip_prefix(DAY_REMINDERS_PREFIX) else {
             continue;
@@ -397,9 +442,7 @@ fn read_reminders(kv: &Map<String, Value>, as_of_ms: i64, left_out: &mut LeftOut
         for (place, item) in items.iter().enumerate() {
             match read_reminder(day, item, place, as_of_ms) {
                 // One id is one reminder. A second with the same id is not read.
-                Some(reminder) if reminders.iter().all(|held| held.id != reminder.id) => {
-                    reminders.push(reminder)
-                }
+                Some(reminder) if ids.insert(reminder.id.clone()) => reminders.push(reminder),
                 _ => left_out.unreadable += 1,
             }
         }
@@ -427,7 +470,8 @@ impl Store {
             merge_day(&tx, day, &mut summary)?;
         }
         for check_off in &export.check_offs {
-            merge_check_off(&tx, *check_off, export.as_of_ms, &mut summary)?;
+            newest = newest.max(check_off.at_ms);
+            merge_check_off(&tx, *check_off, &mut summary)?;
         }
         for tracking in &export.tracking {
             newest = newest.max(tracking.switched_at_ms);
@@ -537,12 +581,10 @@ fn merge_day(tx: &Transaction<'_>, day: &ImportedDay, summary: &mut ImportSummar
     Ok(())
 }
 
-/// The file says the habit was checked when it was made. A clear made here after that stands. A
-/// check-off both hold keeps the later of the two times.
+/// The later of the two stands, a check-off over a clear at the same moment.
 fn merge_check_off(
     tx: &Transaction<'_>,
     check_off: ImportedCheckOff,
-    as_of_ms: i64,
     summary: &mut ImportSummary,
 ) -> Result<(), CoreError> {
     let held: Option<(bool, i64)> = tx
@@ -552,17 +594,20 @@ fn merge_check_off(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    match held {
-        Some((true, checked_at_ms)) if checked_at_ms >= as_of_ms => return Ok(()),
-        Some((false, cleared_at_ms)) if cleared_at_ms > as_of_ms => return Ok(()),
-        _ => {}
+    if held.is_some_and(|(checked, at_ms)| (at_ms, checked) >= (check_off.at_ms, check_off.checked)) {
+        return Ok(());
     }
     tx.execute(
-        "INSERT INTO habit_checks (date, habit_id, checked, changed_at_ms) VALUES (?1, ?2, 1, ?3)
-         ON CONFLICT(date, habit_id) DO UPDATE SET checked = 1, changed_at_ms = excluded.changed_at_ms",
-        params![check_off.day.key(), check_off.habit.id(), as_of_ms],
+        "INSERT INTO habit_checks (date, habit_id, checked, changed_at_ms) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(date, habit_id) DO UPDATE SET checked = excluded.checked, changed_at_ms = excluded.changed_at_ms",
+        params![
+            check_off.day.key(),
+            check_off.habit.id(),
+            check_off.checked,
+            check_off.at_ms
+        ],
     )?;
-    if !held.is_some_and(|(checked, _)| checked) {
+    if held.is_some_and(|(checked, _)| checked) != check_off.checked {
         summary.check_offs_added += 1;
     }
     Ok(())

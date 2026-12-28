@@ -9,8 +9,8 @@
 use serde_json::{Map, Value, json};
 
 use crate::import::{
-    CHANGE_CLOCK_KEY, DAY_REMINDERS_PREFIX, ENTRIES_KEY, FORMAT_REVISION, GOALS_KEY, HABITS_KEY, KIND,
-    TRACKED_KEY, TRACKED_TIMES_KEY,
+    CHANGE_CLOCK_KEY, DAY_REMINDERS_PREFIX, ENTRIES_KEY, FORMAT_REVISION, GOALS_KEY, HABIT_CHANGES_KEY,
+    HABITS_KEY, KIND, MADE_UP_KEY, TRACKED_KEY, TRACKED_TIMES_KEY,
 };
 use crate::{CoreError, Habit, Store};
 
@@ -49,15 +49,28 @@ impl Store {
         let mut selections: Map<String, Value> = Map::new();
         let mut statement = self
             .conn
-            .prepare("SELECT date, habit_id FROM habit_checks WHERE checked = 1 ORDER BY date")?;
+            .prepare("SELECT date, habit_id, checked, changed_at_ms FROM habit_checks ORDER BY date")?;
         let mut rows = statement.query([])?;
         let mut by_day: std::collections::BTreeMap<String, Vec<Habit>> = std::collections::BTreeMap::new();
+        // When each was last checked or cleared, clears among them. The React Native app kept no time
+        // for either, so this is Kairo's own, beside the list it knows.
+        let mut changes: std::collections::BTreeMap<String, Map<String, Value>> =
+            std::collections::BTreeMap::new();
         while let Some(row) = rows.next()? {
             // An id from a newer build stays in the database and out of the file.
-            if let Ok(habit) = Habit::parse(&row.get::<_, String>(1)?) {
-                by_day.entry(row.get(0)?).or_default().push(habit);
+            let Ok(habit) = Habit::parse(&row.get::<_, String>(1)?) else {
+                continue;
+            };
+            let (date, checked): (String, bool) = (row.get(0)?, row.get(2)?);
+            changes.entry(date.clone()).or_default().insert(
+                habit.id().to_owned(),
+                json!({ "checked": checked, "at": row.get::<_, i64>(3)? }),
+            );
+            if checked {
+                by_day.entry(date).or_default().push(habit);
             }
         }
+        put(HABIT_CHANGES_KEY.to_owned(), json!(changes));
         for (date, checked) in by_day {
             let ids: Vec<&str> = Habit::ALL
                 .iter()
@@ -123,12 +136,15 @@ impl Store {
 
         put(CHANGE_CLOCK_KEY.to_owned(), json!(self.change_clock()?.last_ms()));
 
-        Ok(json!({
+        let mut file = json!({
             "kind": KIND,
             "formatRevision": FORMAT_REVISION,
             "exportedAtMs": made_at_ms,
             "kv": kv,
-        })
-        .to_string())
+        });
+        if self.is_made_up()? {
+            file[MADE_UP_KEY] = json!(true);
+        }
+        Ok(file.to_string())
     }
 }

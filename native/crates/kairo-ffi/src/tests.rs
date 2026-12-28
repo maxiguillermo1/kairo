@@ -958,3 +958,20 @@ fn clear_all_that_failed_does_not_clear_what_is_written_after_it() {
         "a day written after a failed clear was cleared"
     );
 }
+
+#[test]
+fn made_up_days_are_not_read_in_among_real_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let made_up = Kairo::open(at("made-up.db"), at("a")).unwrap();
+    made_up.fill_prototype("2011-02-01".into()).unwrap();
+    std::fs::write(at("made-up.json"), made_up.export_data().unwrap()).unwrap();
+    let mine = Kairo::open(at("kairo.db"), at("b")).unwrap();
+    mine.set_mood("2026-06-17".into(), MoodGrade::F).unwrap();
+    assert!(mine.import_export(at("made-up.json")).is_err());
+    assert_eq!(mine.journal(None, 10).unwrap().len(), 1);
+    // A person's own file still reads in.
+    std::fs::write(at("mine.json"), mine.export_data().unwrap()).unwrap();
+    let other = Kairo::open(at("other.db"), at("c")).unwrap();
+    assert_eq!(other.import_export(at("mine.json")).unwrap().days_added, 1);
+}

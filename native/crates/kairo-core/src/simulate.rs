@@ -495,7 +495,12 @@ pub fn simulate(seed: u64, first: Day, last: Day) -> Simulated {
             let starts = (base * 0.38 + ease * 0.10).clamp(0.02, 0.6);
             keeping[slot] = draws.chance(if keeping[slot] { stays } else { starts });
             if keeping[slot] {
-                check_offs.push(ImportedCheckOff { day, habit: *habit });
+                check_offs.push(ImportedCheckOff {
+                    day,
+                    habit: *habit,
+                    checked: true,
+                    at_ms: at,
+                });
             }
         }
     }

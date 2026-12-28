@@ -995,6 +995,7 @@ impl Kairo {
         let today = Day::parse(&today)?;
         let first = Day::parse(PROTOTYPE_BEGAN)?;
         let mut store = self.store()?;
+        store.mark_made_up()?;
         // Already there through today or the day before: nothing to add, and no need to look.
         let recent = today.previous().unwrap_or(today);
         if store.entry(today)?.is_some() || store.entry(recent)?.is_some() {
@@ -1010,6 +1011,7 @@ impl Kairo {
     pub fn fill_demo_year(&self, year: i32, through_day: String) -> Result<u32, KairoError> {
         let through = Day::parse(&through_day)?;
         let mut store = self.store()?;
+        store.mark_made_up()?;
         let mut filled = 0;
         // A fixed sequence (a linear congruential step), so every run paints the same year.
         let mut state: u32 = 0x4b41_4952 ^ (year as u32).wrapping_mul(2_654_435_761);

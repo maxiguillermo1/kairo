@@ -205,15 +205,21 @@ fn check_offs_are_read_once_each_and_only_for_habits_and_days_that_exist() {
         vec![
             ImportedCheckOff {
                 day: day("2026-03-01"),
-                habit: Habit::Workout
+                habit: Habit::Workout,
+                checked: true,
+                at_ms: export.as_of_ms,
             },
             ImportedCheckOff {
                 day: day("2026-03-01"),
-                habit: Habit::Meditate
+                habit: Habit::Meditate,
+                checked: true,
+                at_ms: export.as_of_ms,
             },
             ImportedCheckOff {
                 day: day("2026-03-02"),
-                habit: Habit::ReadBook
+                habit: Habit::ReadBook,
+                checked: true,
+                at_ms: export.as_of_ms,
             },
         ]
     );
@@ -1431,11 +1437,11 @@ fn an_export_keeps_what_was_made_here_and_leaves_out_what_was_deleted() {
         vec![(first, Mood::A, "a note with \"quotes\" and 🌿")]
     );
     assert_eq!(
-        file.check_offs,
-        vec![ImportedCheckOff {
-            day: first,
-            habit: Habit::Workout
-        }]
+        file.check_offs
+            .iter()
+            .map(|c| (c.day, c.habit, c.checked))
+            .collect::<Vec<_>>(),
+        vec![(first, Habit::Workout, true), (first, Habit::Meditate, false)]
     );
     assert!(
         file.tracking

@@ -679,6 +679,24 @@ impl Store {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// Marks this store as holding made-up days. Its export says so, and no Kairo reads that file in
+    /// among a person's own days.
+    pub fn mark_made_up(&mut self) -> Result<(), CoreError> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO kairo_meta (key, value) VALUES ('made_up', '1')",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn is_made_up(&self) -> Result<bool, CoreError> {
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM kairo_meta WHERE key = 'made_up'", [], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
     /// Removes every day, habit check-off, habit choice, reminder and goal: what Clear All Data promises.
     /// The phone's own id and the change clock stay, so what is made next still orders after
     /// everything made before.

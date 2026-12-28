@@ -24,7 +24,7 @@ mod simulate;
 mod steps;
 mod store;
 
-pub use clock::{ChangeClock, LATEST_TIME_MS};
+pub use clock::{ChangeClock, LATEST_SEEN_MS, LATEST_TIME_MS};
 pub use day::{Day, MonthLayout, Span, year_layout};
 pub use error::CoreError;
 pub use evening::{EVENINGS_AHEAD, evenings};

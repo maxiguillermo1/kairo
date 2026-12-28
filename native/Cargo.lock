@@ -444,6 +444,7 @@ name = "kairo-ffi"
 version = "0.1.0"
 dependencies = [
  "kairo-core",
+ "rusqlite",
  "tempfile",
  "thiserror",
  "uniffi",
