@@ -69,7 +69,8 @@ fn spread(moods: &[Mood]) -> u32 {
 impl Store {
     /// What can fairly be said about `year`, in the order a person would read it.
     pub fn insights(&self, year: i32, today: Day) -> Result<Vec<Insight>, CoreError> {
-        let days = self.year(year)?;
+        let mut days = self.year(year)?;
+        days.retain(|(day, _)| *day <= today);
         let mut found = Vec::new();
 
         // The same stretch of the year before.

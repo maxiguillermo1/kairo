@@ -157,8 +157,15 @@ fn the_demo_year_takes_odd_arguments_without_a_crash() {
     assert_eq!(kairo.fill_demo_year(2024, "2024-02-29".into()).unwrap(), 60);
     // Again: nothing left to fill.
     assert_eq!(kairo.fill_demo_year(2024, "2024-02-29".into()).unwrap(), 0);
-    assert_eq!(kairo.year_map(i32::MIN).unwrap().months.len(), 0);
-    assert_eq!(kairo.year_map(2024).unwrap().days.len(), 60);
+    assert_eq!(
+        kairo
+            .year_map(i32::MIN, "2026-12-31".into())
+            .unwrap()
+            .months
+            .len(),
+        0
+    );
+    assert_eq!(kairo.year_map(2024, "2026-12-31".into()).unwrap().days.len(), 60);
     assert_eq!(kairo.journal(None, 0).unwrap().len(), 0);
     assert_eq!(kairo.journal(None, u32::MAX).unwrap().len(), 63);
 }

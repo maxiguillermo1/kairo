@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         core.steps()?;
         let steps = ms(t);
         let t = Instant::now();
-        core.year_map(2026)?;
+        core.year_map(2026, "2026-12-31".into())?;
         let year = ms(t);
         let t = Instant::now();
         core.year_insights(2026, "2026-12-22".into())?;

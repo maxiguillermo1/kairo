@@ -199,13 +199,13 @@ final class Timeline {
 
     func loadYear(_ year: Int) async {
         // The map first: Today and the year draw it. The sentences open only from Your Year.
-        if let map = await ask({ try $0.yearMap(year: Int32(year)) }) {
+        let day = today
+        if let map = await ask({ try $0.yearMap(year: Int32(year), today: day) }) {
             update(\.yearMaps[year], to: map)
             if year == DayKey.year(of: today) {
                 feedWidgets()
             }
         }
-        let day = today
         if let insights = await ask({ try $0.yearInsights(year: Int32(year), today: day) }) {
             update(\.insights[year], to: insights)
         }
@@ -460,12 +460,13 @@ final class Timeline {
     /// The week's average and how each span compares with the one before.
     private func loadAverages() async {
         let day = calendarDay
-        if let average = await ask({ try $0.weekAverage(day: day) }) {
+        let today = today
+        if let average = await ask({ try $0.weekAverage(day: day, today: today) }) {
             update(\.weekAverage, to: average)
         }
         var changes: [Span: Int32] = [:]
         for span in [Span.year, .month, .week] {
-            if let change = await ask({ try $0.averageChange(day: day, span: span) }), let change {
+            if let change = await ask({ try $0.averageChange(day: day, span: span, today: today) }), let change {
                 changes[span] = change
             }
         }

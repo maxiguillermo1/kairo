@@ -5,19 +5,19 @@
 use crate::{CoreError, Day, Mood, Span, Store};
 
 impl Store {
-    /// The moods of the year, month or week `day` is in.
-    pub fn span_moods(&self, day: Day, span: Span) -> Result<Vec<Mood>, CoreError> {
+    /// The moods of the year, month or week `day` is in, through `today`. A day still to come can be
+    /// in the store, from a file or a clock set back. It is kept, and says nothing yet.
+    pub fn span_moods(&self, day: Day, span: Span, today: Day) -> Result<Vec<Mood>, CoreError> {
         Ok(match span {
-            Span::Year => self.year(day.year())?.into_iter().map(|(_, mood)| mood).collect(),
-            Span::Month => self
+            Span::Year | Span::Month => self
                 .year(day.year())?
                 .into_iter()
-                .filter(|(each, _)| each.month() == day.month())
+                .filter(|(each, _)| *each <= today && (span == Span::Year || each.month() == day.month()))
                 .map(|(_, mood)| mood)
                 .collect(),
             Span::Week => {
                 let mut moods = Vec::new();
-                for each in day.week() {
+                for each in day.week().into_iter().filter(|each| *each <= today) {
                     if let Some(entry) = self.entry(each)? {
                         moods.push(entry.mood);
                     }
@@ -29,12 +29,12 @@ impl Store {
 
     /// The average of the span `day` is in, less the average of the span before it, when both
     /// have a mood.
-    pub fn average_change(&self, day: Day, span: Span) -> Result<Option<i32>, CoreError> {
+    pub fn average_change(&self, day: Day, span: Span, today: Day) -> Result<Option<i32>, CoreError> {
         let Some(before) = day.step(span, -1) else {
             return Ok(None);
         };
-        let now = Mood::average(self.span_moods(day, span)?);
-        let then = Mood::average(self.span_moods(before, span)?);
+        let now = Mood::average(self.span_moods(day, span, today)?);
+        let then = Mood::average(self.span_moods(before, span, today)?);
         Ok(match (now, then) {
             (Some((now, _)), Some((then, _))) => {
                 Some(i32::try_from(now).unwrap_or(i32::MAX) - i32::try_from(then).unwrap_or(i32::MAX))
@@ -72,17 +72,23 @@ mod tests {
         ]);
         // 2026 holds 100, 90, 80: 90. 2025 holds 70 and 60: 65.
         assert_eq!(
-            store.average_change(day("2026-01-06"), Span::Year).unwrap(),
+            store
+                .average_change(day("2026-01-06"), Span::Year, day("2026-12-31"))
+                .unwrap(),
             Some(25)
         );
         // January against December, across the year.
         assert_eq!(
-            store.average_change(day("2026-01-06"), Span::Month).unwrap(),
+            store
+                .average_change(day("2026-01-06"), Span::Month, day("2026-12-31"))
+                .unwrap(),
             Some(30)
         );
         // The week of Sunday the 4th against the week of Sunday December 28th, which holds the 31st.
         assert_eq!(
-            store.average_change(day("2026-01-06"), Span::Week).unwrap(),
+            store
+                .average_change(day("2026-01-06"), Span::Week, day("2026-12-31"))
+                .unwrap(),
             Some(30)
         );
     }
@@ -92,12 +98,17 @@ mod tests {
         use Mood::*;
         let store = store(&[("2026-03-10", B)]);
         for span in [Span::Year, Span::Month, Span::Week] {
-            assert_eq!(store.average_change(day("2026-03-10"), span).unwrap(), None);
+            assert_eq!(
+                store
+                    .average_change(day("2026-03-10"), span, day("2026-12-31"))
+                    .unwrap(),
+                None
+            );
         }
         assert_eq!(
             Store::open_in_memory()
                 .unwrap()
-                .average_change(day("2026-03-10"), Span::Year)
+                .average_change(day("2026-03-10"), Span::Year, day("2026-12-31"))
                 .unwrap(),
             None
         );
@@ -108,12 +119,32 @@ mod tests {
         use Mood::*;
         let store = store(&[("2026-02-10", A), ("2026-03-10", C), ("2026-04-10", C)]);
         assert_eq!(
-            store.average_change(day("2026-03-01"), Span::Month).unwrap(),
+            store
+                .average_change(day("2026-03-01"), Span::Month, day("2026-12-31"))
+                .unwrap(),
             Some(-20)
         );
         assert_eq!(
-            store.average_change(day("2026-04-30"), Span::Month).unwrap(),
+            store
+                .average_change(day("2026-04-30"), Span::Month, day("2026-12-31"))
+                .unwrap(),
             Some(0)
         );
+    }
+
+    #[test]
+    fn days_still_to_come_are_not_compared() {
+        let store = store(&[
+            ("2026-01-05", Mood::B),
+            ("2026-02-05", Mood::B),
+            ("2026-02-20", Mood::F),
+        ]);
+        let change = |today: &str| {
+            store
+                .average_change(day("2026-02-05"), Span::Month, day(today))
+                .unwrap()
+        };
+        assert_eq!(change("2026-02-10"), Some(0));
+        assert_eq!(change("2026-02-20"), Some(-15));
     }
 }

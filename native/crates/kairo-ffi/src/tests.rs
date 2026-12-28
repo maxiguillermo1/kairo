@@ -36,7 +36,7 @@ fn the_year_map_says_how_full_each_day_is() {
     let day = "2026-12-24".to_owned();
     kairo.set_mood(day.clone(), MoodGrade::A).unwrap();
     let held = |kairo: &Kairo| {
-        let map = kairo.year_map(2026).unwrap();
+        let map = kairo.year_map(2026, "2026-12-31".into()).unwrap();
         map.days[0].moments
     };
     assert_eq!(held(&kairo), 0);
@@ -147,7 +147,7 @@ fn the_year_map_carries_the_calendar_and_the_colors() {
     kairo.set_mood("2026-02-28".into(), MoodGrade::APlus).unwrap();
     kairo.set_mood("2026-01-01".into(), MoodGrade::C).unwrap();
     kairo.set_mood("2025-12-31".into(), MoodGrade::F).unwrap();
-    let map = kairo.year_map(2026).unwrap();
+    let map = kairo.year_map(2026, "2026-12-31".into()).unwrap();
     assert_eq!(map.months.len(), 12);
     assert_eq!(
         map.months[0],
@@ -182,7 +182,7 @@ fn the_year_map_carries_the_calendar_and_the_colors() {
             },
         ]
     );
-    assert!(kairo.year_map(0).unwrap().months.is_empty());
+    assert!(kairo.year_map(0, "2026-12-31".into()).unwrap().months.is_empty());
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn the_demo_year_fills_only_empty_days_up_to_the_day_given_and_is_the_same_each_
     assert_eq!(kairo.entry("2026-03-02".into()).unwrap(), None);
     assert_eq!(kairo.fill_demo_year(2026, "2026-03-01".into()).unwrap(), 0);
     let first: Vec<MoodGrade> = kairo
-        .year_map(2026)
+        .year_map(2026, "2026-12-31".into())
         .unwrap()
         .days
         .into_iter()
@@ -222,7 +222,7 @@ fn the_demo_year_fills_only_empty_days_up_to_the_day_given_and_is_the_same_each_
     other.set_mood("2026-01-02".into(), MoodGrade::F).unwrap();
     other.fill_demo_year(2026, "2026-03-01".into()).unwrap();
     let second: Vec<MoodGrade> = other
-        .year_map(2026)
+        .year_map(2026, "2026-12-31".into())
         .unwrap()
         .days
         .into_iter()
@@ -247,7 +247,7 @@ fn calls_from_many_threads_take_turns() {
                     kairo
                         .set_note(format!("2026-03-{d:02}"), format!("day {d}"))
                         .unwrap();
-                    kairo.year_map(2026).unwrap();
+                    kairo.year_map(2026, "2026-12-31".into()).unwrap();
                 }
             })
         })
@@ -577,7 +577,7 @@ fn a_year_map_carries_each_month_s_average_and_the_year_s() {
     kairo.set_mood("2026-12-02".into(), MoodGrade::B).unwrap();
     kairo.set_mood("2026-12-03".into(), MoodGrade::B).unwrap();
     kairo.set_mood("2026-11-30".into(), MoodGrade::F).unwrap();
-    let map = kairo.year_map(2026).unwrap();
+    let map = kairo.year_map(2026, "2026-12-31".into()).unwrap();
     let december = map.months.iter().find(|month| month.month == 12).unwrap();
     assert_eq!(
         december.average,
@@ -606,7 +606,7 @@ fn a_year_map_carries_each_month_s_average_and_the_year_s() {
             grade: MoodGrade::B
         })
     );
-    assert_eq!(kairo.year_map(2025).unwrap().average, None);
+    assert_eq!(kairo.year_map(2025, "2026-12-31".into()).unwrap().average, None);
 }
 
 #[test]
@@ -674,20 +674,29 @@ fn a_week_average_is_of_that_week_only() {
     kairo.set_mood("2026-12-12".into(), MoodGrade::C).unwrap();
     kairo.set_mood("2026-12-13".into(), MoodGrade::F).unwrap();
     assert_eq!(
-        kairo.week_average("2026-12-09".into()).unwrap(),
+        kairo
+            .week_average("2026-12-09".into(), "2026-12-31".into())
+            .unwrap(),
         Some(Average {
             percent: 85,
             grade: MoodGrade::A
         })
     );
     assert_eq!(
-        kairo.week_average("2026-12-13".into()).unwrap(),
+        kairo
+            .week_average("2026-12-13".into(), "2026-12-31".into())
+            .unwrap(),
         Some(Average {
             percent: 50,
             grade: MoodGrade::F
         })
     );
-    assert_eq!(kairo.week_average("2026-11-29".into()).unwrap(), None);
+    assert_eq!(
+        kairo
+            .week_average("2026-11-29".into(), "2026-12-31".into())
+            .unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -749,7 +758,7 @@ fn the_prototype_is_years_of_one_made_up_life_and_is_filled_once() {
 
     // Every year from 2010 is there to look back through, with something to say about it.
     for year in 2010..=2026 {
-        let map = kairo.year_map(year).unwrap();
+        let map = kairo.year_map(year, "2026-12-31".into()).unwrap();
         assert!(map.days.len() > 200, "{year} holds {} days", map.days.len());
         assert!(map.average.is_some());
     }
@@ -960,20 +969,25 @@ fn clear_all_that_failed_does_not_clear_what_is_written_after_it() {
 }
 
 #[test]
-fn made_up_days_are_not_read_in_among_real_ones() {
+fn a_goal_on_no_day_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
-    let made_up = Kairo::open(at("made-up.db"), at("a")).unwrap();
-    made_up.fill_prototype("2011-02-01".into()).unwrap();
-    std::fs::write(at("made-up.json"), made_up.export_data().unwrap()).unwrap();
-    let mine = Kairo::open(at("kairo.db"), at("b")).unwrap();
-    mine.set_mood("2026-06-17".into(), MoodGrade::F).unwrap();
-    assert!(mine.import_export(at("made-up.json")).is_err());
-    assert_eq!(mine.journal(None, 10).unwrap().len(), 1);
-    // A person's own file still reads in.
-    std::fs::write(at("mine.json"), mine.export_data().unwrap()).unwrap();
-    let other = Kairo::open(at("other.db"), at("c")).unwrap();
-    assert_eq!(other.import_export(at("mine.json")).unwrap().days_added, 1);
+    let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
+    let (real, none) = ("2026-02-28".to_owned(), "2026-02-29".to_owned());
+    assert!(kairo.add_goal(none.clone(), "Run".into(), 0).is_err());
+    assert!(
+        kairo.day_goals(real.clone()).unwrap().is_empty(),
+        "the goal was made all the same"
+    );
+    let id = kairo.add_goal(real.clone(), "Run".into(), 0).unwrap()[0]
+        .id
+        .clone();
+    assert!(kairo.remove_goal(id, none).is_err());
+    assert_eq!(
+        kairo.day_goals(real).unwrap().len(),
+        1,
+        "the goal went all the same"
+    );
 }
 
 /// The days go first and the photos after, and either all of it happened or the person is told what
@@ -1034,23 +1048,44 @@ fn clear_all_never_takes_the_photos_of_days_that_stay() {
 }
 
 #[test]
-fn a_goal_on_no_day_changes_nothing() {
+fn made_up_days_are_not_read_in_among_real_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let made_up = Kairo::open(at("made-up.db"), at("a")).unwrap();
+    made_up.fill_prototype("2011-02-01".into()).unwrap();
+    std::fs::write(at("made-up.json"), made_up.export_data().unwrap()).unwrap();
+    let mine = Kairo::open(at("kairo.db"), at("b")).unwrap();
+    mine.set_mood("2026-06-17".into(), MoodGrade::F).unwrap();
+    assert!(mine.import_export(at("made-up.json")).is_err());
+    assert_eq!(mine.journal(None, 10).unwrap().len(), 1);
+    // A person's own file still reads in.
+    std::fs::write(at("mine.json"), mine.export_data().unwrap()).unwrap();
+    let other = Kairo::open(at("other.db"), at("c")).unwrap();
+    assert_eq!(other.import_export(at("mine.json")).unwrap().days_added, 1);
+}
+
+/// A day still to come can be in the store, from a file or a clock set back. It stays, and says
+/// nothing about how the year has been.
+#[test]
+fn days_still_to_come_are_kept_and_not_counted() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
     let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
-    let (real, none) = ("2026-02-28".to_owned(), "2026-02-29".to_owned());
-    assert!(kairo.add_goal(none.clone(), "Run".into(), 0).is_err());
-    assert!(
-        kairo.day_goals(real.clone()).unwrap().is_empty(),
-        "the goal was made all the same"
-    );
-    let id = kairo.add_goal(real.clone(), "Run".into(), 0).unwrap()[0]
-        .id
-        .clone();
-    assert!(kairo.remove_goal(id, none).is_err());
-    assert_eq!(
-        kairo.day_goals(real).unwrap().len(),
-        1,
-        "the goal went all the same"
-    );
+    for (month, mood) in [(1, MoodGrade::C), (2, MoodGrade::D), (12, MoodGrade::APlus)] {
+        for day in 1..=10 {
+            kairo.set_mood(format!("2026-{month:02}-{day:02}"), mood).unwrap();
+        }
+    }
+    let today = "2026-02-10".to_owned();
+    let map = kairo.year_map(2026, today.clone()).unwrap();
+    assert_eq!(map.days.len(), 30);
+    assert_eq!(map.average.unwrap().percent, 65);
+    assert!(map.months[11].average.is_none());
+    assert!(kairo.year_insights(2026, today.clone()).unwrap().is_empty());
+    let change = |today: &str| {
+        kairo
+            .average_change("2026-12-05".into(), Span::Year, today.into())
+            .unwrap()
+    };
+    assert_eq!(change("2026-02-10"), None);
 }

@@ -700,15 +700,13 @@ impl Kairo {
     }
 
     /// The average of the week `day` is in, Sunday first, when it has a mood.
-    pub fn week_average(&self, day: String) -> Result<Option<Average>, KairoError> {
-        let store = self.store()?;
-        let mut moods = Vec::new();
-        for each in Day::parse(&day)?.week() {
-            if let Some(entry) = store.entry(each)? {
-                moods.push(entry.mood);
-            }
-        }
-        Ok(Average::of(moods))
+    pub fn week_average(&self, day: String, today: String) -> Result<Option<Average>, KairoError> {
+        let (day, today) = (Day::parse(&day)?, Day::parse(&today)?);
+        Ok(Average::of(self.store()?.span_moods(
+            day,
+            CoreSpan::Week,
+            today,
+        )?))
     }
 
     /// What can fairly be said about `year`, `today` being the phone's local day.
@@ -723,8 +721,9 @@ impl Kairo {
 
     /// The average of the year, month or week `day` is in, less the one before it's, in
     /// percentage points, when both have a mood.
-    pub fn average_change(&self, day: String, span: Span) -> Result<Option<i32>, KairoError> {
-        Ok(self.store()?.average_change(Day::parse(&day)?, span.into())?)
+    pub fn average_change(&self, day: String, span: Span, today: String) -> Result<Option<i32>, KairoError> {
+        let (day, today) = (Day::parse(&day)?, Day::parse(&today)?);
+        Ok(self.store()?.average_change(day, span.into(), today)?)
     }
 
     /// Makes a goal of showing up on `days` days (30 when 0), and returns the day's goals.
@@ -794,9 +793,12 @@ impl Kairo {
     }
 
     /// The year map for `year`.
-    pub fn year_map(&self, year: i32) -> Result<YearMap, KairoError> {
+    pub fn year_map(&self, year: i32, today: String) -> Result<YearMap, KairoError> {
+        let today = Day::parse(&today)?;
         let store = self.store()?;
         let days = store.year(year)?;
+        // A day still to come keeps its color and is in no average.
+        let so_far: Vec<(Day, Mood)> = days.iter().copied().filter(|(day, _)| *day <= today).collect();
         let mut held = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
             (Some(first), Some(last)) => store.held(first, last)?,
             _ => Default::default(),
@@ -814,8 +816,8 @@ impl Kairo {
             }
         }
         let pattern = match (Day::from_ymd(year, 1, 1), Day::from_ymd(year, 12, 31)) {
-            (Some(first), Some(last)) if !days.is_empty() => {
-                kairo_core::strongest_pattern(&days, &store.checked_between(first, last)?).map(|p| {
+            (Some(first), Some(last)) if !so_far.is_empty() => {
+                kairo_core::strongest_pattern(&so_far, &store.checked_between(first, last)?).map(|p| {
                     HabitPattern {
                         habit: p.habit.into(),
                         label: p.habit.label().to_owned(),
@@ -829,7 +831,7 @@ impl Kairo {
         Ok(YearMap {
             year,
             pattern,
-            average: Average::of(days.iter().map(|(_, mood)| *mood)),
+            average: Average::of(so_far.iter().map(|(_, mood)| *mood)),
             months: kairo_core::year_layout(year)
                 .into_iter()
                 .map(|m| MonthShape {
@@ -837,7 +839,8 @@ impl Kairo {
                     days: m.days,
                     first_weekday: m.first_weekday,
                     average: Average::of(
-                        days.iter()
+                        so_far
+                            .iter()
                             .filter(|(day, _)| day.month() == m.month)
                             .map(|(_, mood)| *mood),
                     ),
