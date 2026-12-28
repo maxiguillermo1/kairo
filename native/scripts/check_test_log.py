@@ -246,7 +246,9 @@ def main(args):
         if problems:
             raise SystemExit("FAILED: the UI test run is not complete:\n  " + "\n  ".join(problems))
         ran = len(given.only_test) if given.only_test else len(declared(given.sources, skipped))
-        print(f"PASS: every UI test this run was for ran ({ran})")
+        # A skip is not a pass, so it is not counted as one: 41 "ran" was 40 passed and one skipped.
+        left_out = len(set(re.findall(r"Test Case '-\[\w+\.(\w+ test\w*)\]' skipped", text)))
+        print(f"PASS: every UI test this run was for ran ({ran - left_out} passed, {left_out} skipped by design)")
     else:
         problems, ran = cargo_problems(text, given.at_least)
         if problems:

@@ -180,9 +180,10 @@ SMOKE=(
 )
 TESTS="${KAIRO_TESTS:-all}"
 case "$TESTS" in
-  all) PICK=(-skip-testing:KairoUITests/FluidityTests); RAN=(--skip-suite FluidityTests) ;;
-  screens) PICK=(-skip-testing:KairoUITests/FluidityTests -skip-testing:KairoUITests/AccessibilityTests)
-           RAN=(--skip-suite FluidityTests --skip-suite AccessibilityTests) ;;
+  all) PICK=(-skip-testing:KairoUITests/FluidityTests -skip-testing:KairoUITests/FoldTests)
+       RAN=(--skip-suite FluidityTests --skip-suite FoldTests) ;;
+  screens) PICK=(-skip-testing:KairoUITests/FluidityTests -skip-testing:KairoUITests/AccessibilityTests -skip-testing:KairoUITests/FoldTests)
+           RAN=(--skip-suite FluidityTests --skip-suite AccessibilityTests --skip-suite FoldTests) ;;
   audit) PICK=(-only-testing:KairoUITests/AccessibilityTests); RAN=(--only-suite AccessibilityTests) ;;
   smoke) PICK=(); RAN=()
          for name in "${SMOKE[@]}"; do PICK+=("-only-testing:KairoUITests/$name"); RAN+=(--only-test "$name"); done ;;
@@ -200,15 +201,19 @@ if [ -n "$PAD" ]; then
   xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
     -destination "id=$PAD" -derivedDataPath build/ios \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-    -only-testing:KairoUITests/CalendarTouchTests test > "$LOG" 2>&1 || true
+    -only-testing:KairoUITests/CalendarTouchTests -only-testing:KairoUITests/FoldTests test > "$LOG" 2>&1 || true
   grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -40 || true
   xcrun simctl shutdown "$PAD" 2>/dev/null || true
+  if ! grep -q "TEST SUCCEEDED" "$LOG"; then
+    sed -n -E '/^SHOT-BEGIN (fold|fail)-/,/^SHOT-END/p' "$LOG" || true
+  fi
   grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests in the wide layout, see native/$LOG"
   # The same check the iPhone run gets: each calendar test by name, once started and passed. A
   # count of "passed" lines let one test passing three times stand for three tests.
-  python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests --only-suite CalendarTouchTests \
+  python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests --only-suite CalendarTouchTests --only-suite FoldTests \
     || fail "UI tests in the wide layout, see native/$LOG"
-  pass "the calendar scrolls and turns in the wide layout"
+  sed -n -E '/^SHOT-BEGIN fold-/,/^SHOT-END/p' "$LOG" || true
+  pass "the calendar scrolls and turns in the wide layout, in both looks, and a fold keeps the place and the words"
 elif [ -n "${CI:-}" ]; then
   # On GitHub the wide layout is part of what this run says it verified.
   fail "this runner has no iPad Simulator, so the wide layout was not driven"

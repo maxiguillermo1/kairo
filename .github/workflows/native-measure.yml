@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       shots:
-        description: Which screenshots, all, pages (the Pages look alone) or duo (the closed iPhone Duo); the last two without the speed run
+        description: Which screenshots, all, pages (the Pages look alone) duo (the closed iPhone Duo) or fold (the fold tests filmed, and the build testers get); the last three without the speed run
         default: all
 
 concurrency:
@@ -30,7 +30,11 @@ jobs:
       - name: Build the app for the Simulator
         run: bash native/scripts/build.sh --no-sim
       - name: Screenshots into the log
+        if: inputs.shots != 'fold'
         run: KAIRO_SHOTS=${{ inputs.shots || 'all' }} bash native/scripts/screenshots.sh
+      - name: The fold filmed, and the build testers get
+        if: inputs.shots == 'fold'
+        run: bash native/scripts/record-fold.sh
       - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -41,7 +45,7 @@ jobs:
           retention-days: 14
 
   speed:
-    if: inputs.shots != 'pages' && inputs.shots != 'duo'
+    if: inputs.shots != 'pages' && inputs.shots != 'duo' && inputs.shots != 'fold'
     runs-on: macos-26
     timeout-minutes: 90
     steps:

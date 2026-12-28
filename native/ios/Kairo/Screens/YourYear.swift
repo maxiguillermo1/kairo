@@ -4,11 +4,11 @@ import SwiftUI
 /// the sentences wait behind it, so the year itself stays the whole screen.
 struct YourYearButton: View {
     @Environment(\.pages) private var pages
-    @State private var open = false
+    @Environment(Bookmark.self) private var bookmark
     let map: YearMap
 
     var body: some View {
-        Button { open = true } label: {
+        Button { bookmark.reading = map } label: {
             if pages {
                 HStack(spacing: 4) {
                     Text("your year")
@@ -38,14 +38,8 @@ struct YourYearButton: View {
         .accessibilityHint("A few things your days say about \(String(map.year))")
         #if DEBUG
         // A screenshot of Your year: a Debug build launched with `-KairoOpen yourYear`.
-        .task { if UserDefaults.standard.string(forKey: "KairoOpen") == "yourYear" { open = true } }
+        .task { if UserDefaults.standard.string(forKey: "KairoOpen") == "yourYear" { bookmark.reading = map } }
         #endif
-        .sheet(isPresented: $open) {
-            YourYear(map: map)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .modifier(PaperSheet(on: pages))
-        }
     }
 }
 

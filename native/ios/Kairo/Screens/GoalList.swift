@@ -49,7 +49,7 @@ struct GoalList: View {
                 }
                 .accessibilityAction(named: "Remove Goal") { timeline.removeGoal(goal.id, on: day) }
             }
-            AddField(prompt: "New Goal, 30 Days", name: "Add a goal", identifier: "new-goal") { title in
+            AddField(prompt: "New Goal, 30 Days", name: "Add a goal", identifier: "new-goal", day: day, field: .goal) { title in
                 await timeline.addGoal(title, on: day)
             }
             // On this one row: a section's modifiers land on every row in it.

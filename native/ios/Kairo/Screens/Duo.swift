@@ -73,25 +73,116 @@ extension EnvironmentValues {
 }
 
 #if DEBUG
-/// The Duo's window at its own size inside a larger Simulator, for screenshots: no tool of Apple's
-/// folds the Duo Simulator from a script. `-KairoStage open`, `upright` or `closed`. The app is held
-/// by a view controller of that size with that size class, and the insets are added the way the
-/// system adds its own, so they reach every bar and list. It is not the phone: it draws neither clock
-/// nor crease, and a sheet covers the whole Simulator.
-private struct DuoStage<Content: View>: UIViewControllerRepresentable {
-    let content: Content
-    let insets: UIEdgeInsets
-    let width: UIUserInterfaceSizeClass
+/// The Duo's window at its own size inside a larger Simulator, for screenshots and for the fold's
+/// tests: no tool of Apple's folds the Duo Simulator from a script or a test. `-KairoStage` names a
+/// pose or several, `closed,open,upright,closed`, and with several a button at the top of the screen
+/// goes to the next. The app is held by one view controller of that size and size class throughout, as the
+/// phone holds it, and the insets are added the way the system adds its own, so they reach every bar
+/// and list. It is not the phone: it draws neither clock nor crease, a change of pose is a cut, and a
+/// sheet covers the whole Simulator.
+struct DuoStage<Content: View>: View {
+    enum Pose: String {
+        case closed, open, upright
 
-    func makeUIViewController(context: Context) -> UIHostingController<Content> {
-        let host = UIHostingController(rootView: content)
-        host.traitOverrides.horizontalSizeClass = width
-        host.additionalSafeAreaInsets = insets
-        return host
+        var size: CGSize {
+            switch self {
+            case .closed: return CGSize(width: 466, height: 678)
+            case .open: return CGSize(width: 951, height: 669)
+            case .upright: return CGSize(width: 669, height: 951)
+            }
+        }
+
+        var insets: UIEdgeInsets {
+            self == .upright ? UIEdgeInsets(top: 82, left: 0, bottom: 34, right: 0) : UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)
+        }
+
+        var width: UIUserInterfaceSizeClass { self == .closed ? .compact : .regular }
     }
 
-    func updateUIViewController(_ host: UIHostingController<Content>, context: Context) {
-        host.rootView = content
+    let poses: [Pose]
+    let content: Content
+    @State private var at = 0
+
+    var body: some View {
+        let pose = poses[at % poses.count]
+        Held(content: content, pose: pose)
+            .frame(width: pose.size.width, height: pose.size.height)
+            .clipShape(RoundedRectangle(cornerRadius: 44, style: .continuous))
+        // At the foot of the screen when it folds, where the keyboard covers it as it does the phone.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: poses.count > 1 ? .bottom : .center)
+        .onChange(of: at, initial: true) { _, _ in
+            if poses.count > 1 { StageButton.shared.show("Pose \(pose.rawValue)") { at += 1 } }
+        }
+        // Under the keyboard the stage stays where it is, and the app inside makes room, as on a phone.
+        .ignoresSafeArea(.keyboard)
+        .background { Color.gray.ignoresSafeArea() }
+    }
+
+    private struct Held: UIViewControllerRepresentable {
+        let content: Content
+        let pose: Pose
+
+        func makeUIViewController(context: Context) -> UIHostingController<Content> {
+            let host = UIHostingController(rootView: content)
+            take(host)
+            return host
+        }
+
+        func updateUIViewController(_ host: UIHostingController<Content>, context: Context) {
+            host.rootView = content
+            take(host)
+        }
+
+        private func take(_ host: UIHostingController<Content>) {
+            host.traitOverrides.horizontalSizeClass = pose.width
+            host.additionalSafeAreaInsets = pose.insets
+        }
+    }
+}
+
+/// The button that folds the stage, in a window of its own: over any sheet, and never the window that
+/// has the keyboard, so pressing it takes nothing from what is being typed.
+@MainActor
+private final class StageButton {
+    static let shared = StageButton()
+
+    private final class Above: UIWindow {
+        override var canBecomeKey: Bool { false }
+    }
+
+    private var window: Above?
+    private let button = UIButton(type: .system)
+    private var act: () -> Void = {}
+
+    func show(_ name: String, act: @escaping () -> Void) {
+        self.act = act
+        button.setTitle(name, for: .normal)
+        guard window == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let above = Above(windowScene: scene)
+        above.frame = CGRect(x: 24, y: 40, width: 200, height: 44)
+        above.windowLevel = .alert + 2
+        let holder = UIViewController()
+        above.rootViewController = holder
+        button.frame = CGRect(x: 0, y: 0, width: 200, height: 44)
+        button.accessibilityIdentifier = "stage-next"
+        button.addAction(UIAction { [weak self] _ in self?.act() }, for: .touchUpInside)
+        holder.view.addSubview(button)
+        above.isHidden = false
+        window = above
+    }
+}
+
+/// Notes in a file that a screen's content, not its title or a spinner, has been drawn, so a
+/// screenshot is taken of that and never of a wait (`screenshots.sh`).
+enum Shown {
+    @MainActor private static var noted: Set<String> = []
+
+    @MainActor
+    static func note(_ what: String) {
+        guard noted.insert(what).inserted, let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let file = folder.appendingPathComponent("shown.txt")
+        let had = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        try? (had + what + "\n").write(to: file, atomically: true, encoding: .utf8)
     }
 }
 #endif
@@ -101,24 +192,21 @@ extension View {
     @ViewBuilder
     func onDuoStage() -> some View {
         #if DEBUG
-        switch UserDefaults.standard.string(forKey: "KairoStage") {
-        case "open": staged(951, 669, UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84), .regular)
-        case "upright": staged(669, 951, UIEdgeInsets(top: 82, left: 0, bottom: 34, right: 0), .regular)
-        case "closed": staged(466, 678, UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84), .compact)
-        default: self
-        }
+        let poses = (UserDefaults.standard.string(forKey: "KairoStage") ?? "").split(separator: ",")
+            .compactMap { DuoStage<Self>.Pose(rawValue: String($0)) }
+        if poses.isEmpty { self } else { DuoStage(poses: poses, content: self) }
         #else
         self
         #endif
     }
 
-    #if DEBUG
-    private func staged(_ width: CGFloat, _ height: CGFloat, _ insets: UIEdgeInsets, _ size: UIUserInterfaceSizeClass) -> some View {
-        DuoStage(content: self, insets: insets, width: size)
-            .frame(width: width, height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 44, style: .continuous))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { Color.gray.ignoresSafeArea() }
+    /// In a Debug build, notes that this has been drawn (`Shown`).
+    @ViewBuilder
+    func notesShown(_ what: String) -> some View {
+        #if DEBUG
+        onAppear { Shown.note(what) }
+        #else
+        self
+        #endif
     }
-    #endif
 }

@@ -14,6 +14,7 @@ struct JournalView: View {
                         Section {
                             ForEach(month.entries, id: \.day) { entry in
                                 JournalRow(entry: entry)
+                                    .notesShown("journal")
                                     .task {
                                         if entry.day == timeline.journal.last?.day {
                                             await timeline.loadMoreJournal()

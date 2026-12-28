@@ -159,7 +159,7 @@ final class AccessibilityTests: XCTestCase {
                     if let allowed {
                         // Not described: each look at an element reads the whole screen again, and the
                         // year has hundreds (its audit took 19 minutes, run 51536486257).
-                        print("AUDIT allowed (\(allowed)) | \(screen) | \(kind)\(issue.element == nil ? " | \(issue.detailedDescription.prefix(120))" : "")")
+                        print("AUDIT allowed (\(allowed)) | \(screen) | \(kind)\(issue.element == nil ? " | \(issue.detailedDescription.prefix(120))" : (issue.auditType == .textClipped ? " | \(Self.describe(issue))" : ""))")
                     } else {
                         let line = "\(kind) | \(issue.compactDescription) | \(Self.describe(issue))"
                         print("AUDIT FOUND | \(screen) | \(line)")
@@ -226,7 +226,7 @@ final class AccessibilityTests: XCTestCase {
 
     /// Screens where every text is the system's own (a bar, the segments, a picker's wheel) or is in
     /// the picture that is shared, which has one size whatever the text size is.
-    private static let nothingToMeasure: Set<String> = ["Share Year", "Reminder time"]
+    private static let nothingToMeasure: Set<String> = ["Share Year"]
 
     /// The whole screen as one tree, read once. Three tries, as the audit has, for a stalled CI Mac.
     private static func read(_ app: XCUIApplication) -> (any XCUIElementSnapshot)? {

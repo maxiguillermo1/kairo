@@ -10,10 +10,19 @@ final class CalendarTouchTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func open(_ arguments: [String]) -> XCUIApplication {
+    /// Which of the two looks is driven. A Debug build opens in the classic one unless told, so a run
+    /// that did not say drove the classic one alone, whatever it was taken to show.
+    private enum Look: String {
+        case classic, pages
+    }
+
+    private func open(_ look: Look, _ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoTab", "year", "-KairoStore", "touch-\(UUID().uuidString).db"] + arguments
+        app.launchArguments = ["-pagesLook", look == .pages ? "YES" : "NO", "-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoTab", "year", "-KairoStore", "touch-\(UUID().uuidString).db"] + arguments
         app.launch()
+        // The look on the screen is the one this test is of: only the new one has its own title.
+        XCTAssertTrue(app.buttons["Previous \(arguments.contains("month") ? "month" : arguments.contains("week") ? "week" : "year")"].firstMatch.waitForExistence(timeout: 40), "the calendar never opened")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "pages-title").firstMatch.exists, look == .pages, "this is not the \(look.rawValue) look")
         return app
     }
 
@@ -77,9 +86,12 @@ final class CalendarTouchTests: XCTestCase {
         print("SHOT-BEGIN \(name)\n\(jpeg.base64EncodedString(options: .lineLength76Characters))\nSHOT-END")
     }
 
-    func testTheYearScrollsAndStillDoesAfterAPressAndDrag() {
+    func testTheYearScrollsAndStillDoesAfterAPressAndDrag() { theYearScrolls(.classic) }
+    func testPagesTheYearScrollsAndStillDoesAfterAPressAndDrag() { theYearScrolls(.pages) }
+
+    private func theYearScrolls(_ look: Look) {
         // Letters make the days large, so the year is longer than any screen.
-        let app = open(["-KairoLetters", "YES"])
+        let app = open(look, ["-KairoLetters", "YES"])
         let year = shown(app, "year")
         // June is near the middle in every layout, so it can move either way.
         let june = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "June \(year)")).firstMatch
@@ -99,20 +111,26 @@ final class CalendarTouchTests: XCTestCase {
         XCTAssertGreaterThan(place(), still + 60, "the year stayed frozen after a press-and-drag")
     }
 
-    func testASwipeTurnsTheYear() {
-        let app = open([])
+    func testASwipeTurnsTheYear() { aSwipeTurnsTheYear(.classic) }
+    func testPagesASwipeTurnsTheYear() { aSwipeTurnsTheYear(.pages) }
+
+    private func aSwipeTurnsTheYear(_ look: Look) {
+        let app = open(look, [])
         let year = shown(app, "year")
         swipe(app, "year", from: (0.1, 0.5), to: (0.42, 0.5), "a swipe to the right did not show the year before") { $0 == String((Int(year) ?? 0) - 1) }
         swipe(app, "year", from: (0.42, 0.5), to: (0.1, 0.5), "a swipe to the left did not come back") { $0 == year }
         drag(app, from: (0.42, 0.5), to: (0.1, 0.5))
         XCTAssertEqual(shown(app, "year"), year, "a swipe went to a year still to come")
-        XCTAssertFalse(app.buttons["More for this day"].exists && app.navigationBars.buttons["Done"].exists, "a swipe opened a day")
+        XCTAssertFalse(app.buttons["More for this day"].exists && app.buttons["Done"].exists, "a swipe opened a day")
     }
 
     /// A finger that goes across slowly, in about a second and a half, turns the calendar as a quick
     /// one does.
-    func testASlowSwipeTurnsTheMonth() {
-        let app = open(["-KairoSpan", "month"])
+    func testASlowSwipeTurnsTheMonth() { aSlowSwipeTurnsTheMonth(.classic) }
+    func testPagesASlowSwipeTurnsTheMonth() { aSlowSwipeTurnsTheMonth(.pages) }
+
+    private func aSlowSwipeTurnsTheMonth(_ look: Look) {
+        let app = open(look, ["-KairoSpan", "month"])
         let now = shown(app, "month")
         func slowly(from: CGFloat, to: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.4))
@@ -120,17 +138,20 @@ final class CalendarTouchTests: XCTestCase {
         }
         slowly(from: 0.1, to: 0.45)
         XCTAssertTrue(answered(app, "month") { $0 != now && !$0.isEmpty }, "a slow swipe to the right did not show the month before")
-        XCTAssertFalse(app.navigationBars.buttons["Done"].exists, "a slow swipe opened a day")
+        XCTAssertFalse(app.buttons["Done"].exists, "a slow swipe opened a day")
         slowly(from: 0.45, to: 0.1)
         XCTAssertTrue(answered(app, "month") { $0 == now }, "a slow swipe to the left did not come back")
     }
 
-    func testASwipeTurnsTheMonthAndTheWeek() {
+    func testASwipeTurnsTheMonthAndTheWeek() { aSwipeTurnsTheMonthAndTheWeek(.classic) }
+    func testPagesASwipeTurnsTheMonthAndTheWeek() { aSwipeTurnsTheMonthAndTheWeek(.pages) }
+
+    private func aSwipeTurnsTheMonthAndTheWeek(_ look: Look) {
         for span in ["month", "week"] {
-            let app = open(["-KairoSpan", span])
+            let app = open(look, ["-KairoSpan", span])
             let now = shown(app, span)
             swipe(app, span, from: (0.1, 0.4), to: (0.42, 0.4), "a swipe to the right did not show the \(span) before") { $0 != now && !$0.isEmpty }
-            XCTAssertFalse(app.navigationBars.buttons["Done"].exists, "a swipe across a \(span) opened a day")
+            XCTAssertFalse(app.buttons["Done"].exists, "a swipe across a \(span) opened a day")
             swipe(app, span, from: (0.42, 0.4), to: (0.1, 0.4), "a swipe to the left did not come back to this \(span)") { $0 == now }
             app.terminate()
         }

@@ -116,18 +116,25 @@ struct AddField: View {
     let prompt: String
     let name: String
     let identifier: String
+    let day: String
+    let field: Bookmark.Field
     let add: (String) async -> Bool
-    @State private var draft = ""
-    /// The core is keeping the words, so a second Return cannot add them twice.
-    @State private var keeping = false
+    @Environment(Bookmark.self) private var bookmark
+    @State private var me = UUID()
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.pages) private var pages
     @FocusState private var focused: Bool
 
+    /// The words as typed, held above the layout, so a fold does not lose them.
+    private var draft: String {
+        get { bookmark.draft(day).words[field] ?? "" }
+        nonmutating set { bookmark.draft(day).words[field] = newValue }
+    }
+
     var body: some View {
         HStack(spacing: Space.m) {
             AddMark()
-            TextField(name, text: $draft, prompt: Text(prompt.quiet(pages)).foregroundStyle(pages ? AnyShapeStyle(Color.quiet) : AnyShapeStyle(.tint)), axis: textSize.isAccessibilitySize ? .vertical : .horizontal)
+            TextField(name, text: Binding(get: { draft }, set: { draft = $0 }), prompt: Text(prompt.quiet(pages)).foregroundStyle(pages ? AnyShapeStyle(Color.quiet) : AnyShapeStyle(.tint)), axis: textSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(1...4)
                 .submitLabel(.done)
                 .focused($focused)
@@ -141,22 +148,25 @@ struct AddField: View {
                     keep()
                 }
                 .onSubmit(keep)
+                .onChange(of: focused) { _, on in bookmark.keyboard(on, day: day, field: field, by: me) }
+                .task(id: bookmark.resuming) { await bookmark.resume(day, field) { focused = true } }
         }
         // The whole row is the field: its words alone are 20 points tall.
         .wholeRow { focused = true }
     }
 
     private func keep() {
-        guard !keeping else { return }
+        let held = bookmark.draft(day)
+        guard !held.adding.contains(field) else { return }
         let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else {
             draft = ""
             return
         }
-        keeping = true
+        held.adding.insert(field)
         Task {
-            if await add(words) { draft = "" }
-            keeping = false
+            if await add(words) { held.words[field] = "" }
+            held.adding.remove(field)
         }
     }
 }

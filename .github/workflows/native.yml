@@ -38,7 +38,8 @@ jobs:
   # accessibility audit run each night and on demand (native-nightly.yml); screenshots and the
   # speed measurements weekly (native-measure.yml).
   ios:
-    if: github.ref == 'refs/heads/main'
+    # By hand on a branch too, so a branch can be verified in full before it is merged.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 60
     name: ios (smoke)

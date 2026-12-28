@@ -21,13 +21,23 @@ struct DayEditor<More: View>: View {
     var close: (() -> Void)? = nil
     @ViewBuilder var more: () -> More
 
-    @State private var note = ""
-    @State private var noteLoadedFor: String?
+    @Environment(Bookmark.self) private var bookmark
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @State private var me = UUID()
     @State private var gradeTaps = 0
     @State private var confirmingRemoval = false
     @FocusState private var noteFocused: Bool
 
     private var entry: DayEntry? { timeline.entries[day] }
+
+    /// The note as typed. It is held above the layout (`Bookmark`), so a fold keeps it.
+    private var note: String {
+        get { bookmark.draft(day).note }
+        nonmutating set { bookmark.draft(day).note = newValue }
+    }
+
+    /// The editor the person sees, when the same day is open under a sheet as well.
+    private var inFront: Bool { onSheet || widthClass == .regular || timeline.pickedDay == nil }
 
     var body: some View {
         Group {
@@ -40,12 +50,20 @@ struct DayEditor<More: View>: View {
         .sensoryFeedback(.selection, trigger: gradeTaps)
         .task(id: day) {
             await timeline.load(day: day)
-            note = timeline.entries[day]?.note ?? ""
-            noteLoadedFor = day
+            let draft = bookmark.draft(day)
+            let kept = timeline.entries[day]?.note ?? ""
+            // Words typed and not yet saved stay: after a fold this read can be older than they are.
+            if draft.stored == nil || draft.note == draft.stored { draft.note = kept }
+            draft.stored = kept
+            #if DEBUG
+            Shown.note("day")
+            #endif
         }
+        .onAppear { bookmark.opened(day) }
         .onChange(of: entry?.note) { _, stored in
+            bookmark.draft(day).stored = stored ?? ""
             // Take what the core kept (trimmed, cut) unless the person is typing.
-            if !noteFocused { note = stored ?? "" }
+            if !noteFocused, bookmark.writingDay != day { note = stored ?? "" }
         }
         .onChange(of: entry == nil) { _, gone in
             // The day's mood was removed, here or by Clear All Data: its note went with it.
@@ -54,7 +72,10 @@ struct DayEditor<More: View>: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { saveNote() }
         }
-        .onDisappear { saveNote() }
+        .onDisappear {
+            saveNote()
+            bookmark.closed(day, forget: day != timeline.today)
+        }
         .confirmationDialog("Remove this day's mood and note?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 note = ""
@@ -105,7 +126,9 @@ struct DayEditor<More: View>: View {
         List {
             Group {
                 // Under a sheet's grabber there is no clock to keep clear of, only the grabber.
-                pagesHeader.padding(.top, onSheet ? Space.m : 0)
+                pagesHeader
+                    .padding(.top, onSheet ? Space.m : 0)
+                    .background(ScrollKeeper(spot: "day \(day)\(onSheet && day == timeline.today ? " sheet" : "")"))
                 VStack(alignment: .leading, spacing: Space.s) {
                     HStack {
                         Text("how was it?")
@@ -271,7 +294,7 @@ struct DayEditor<More: View>: View {
     private var noteField: some View {
         TextField(
             "Note",
-            text: $note,
+            text: Binding(get: { note }, set: { note = $0 }),
             prompt: Text((entry == nil ? "Pick a mood, then add a note" : "Add a note").quiet(pages)).foregroundStyle(Color.quiet),
             axis: .vertical
         )
@@ -303,7 +326,13 @@ struct DayEditor<More: View>: View {
             note = String(text[..<end])
         }
         .onChange(of: noteFocused) { _, focused in
+            bookmark.keyboard(focused, day: day, field: .note, by: me)
             if !focused { saveNote() }
+        }
+        .task(id: bookmark.resuming) {
+            // Off for a day with no mood, and until this layout has read the day.
+            guard inFront, entry != nil else { return }
+            await bookmark.resume(day, .note) { noteFocused = true }
         }
         .wholeRow { if entry != nil { noteFocused = true } }
         // Saved a moment after the typing stops, so closing the app mid-note loses nothing.
@@ -319,7 +348,7 @@ struct DayEditor<More: View>: View {
     }
 
     private func saveNote() {
-        guard noteLoadedFor == day, let entry, entry.note != note else { return }
+        guard bookmark.draft(day).stored != nil, let entry, entry.note != note else { return }
         timeline.setNote(note, on: day)
     }
 }

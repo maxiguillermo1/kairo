@@ -15,6 +15,7 @@ struct RootView: View {
     @State private var tab = RootView.firstTab
     @State private var leftPane = RootView.firstTab == .journal ? LeftPane.journal : LeftPane.year
     @State private var settingsShown = false
+    @State private var bookmark = Bookmark()
     @State private var welcoming = WelcomeView.due
     @Environment(EveningReminder.self) private var evening
     @Environment(\.accessibilityReduceMotion) private var lessMotion
@@ -55,6 +56,7 @@ struct RootView: View {
                     withAnimation(Motion.unless(lessMotion, Motion.settle)) { welcoming = false }
                 }
                 .transition(.opacity)
+                .notesShown("welcome")
             } else if widthClass == .regular {
                 wide
             } else {
@@ -64,7 +66,16 @@ struct RootView: View {
         .showsProblems()
         .onChange(of: widthClass) { _, now in fold(to: now) }
         .onAppear { LaunchLog.firstScreen() }
-        .sheet(isPresented: $settingsShown) { SettingsView() }
+        .sheet(isPresented: $settingsShown) { SettingsView().notesShown("settings") }
+        // Opened from the calendar, and shown here so a fold does not close them.
+        .sheet(item: $bookmark.sharing) { ShareYearSheet(map: $0, today: timeline.today).notesShown("share") }
+        .sheet(item: $bookmark.reading) { map in
+            YourYear(map: map)
+                .notesShown("yourYear")
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .modifier(PaperSheet(on: pages))
+        }
         // The evening question opens the day it asked about, which by the next morning is yesterday.
         .onChange(of: evening.tapped, initial: true) { _, day in
             guard let day else { return }
@@ -73,6 +84,7 @@ struct RootView: View {
             tab = .today
             timeline.pickedDay = day == DayKey.key(for: Date()) ? nil : day
         }
+        .environment(bookmark)
         #if DEBUG
         // A screenshot of Settings: a Debug build launched with `-KairoOpen settings`.
         .task {
@@ -224,14 +236,23 @@ struct RootView: View {
     /// Closed just before, so the calendar opens like a cover (Pages).
     @State private var wasNarrow = false
 
-    /// Folding and unfolding keep the person's place: the journal stays the journal, and closing
-    /// comes back to the day that was open, or to today.
+    /// Folding and unfolding keep the person's place. Opened, the calendar shows for Today and for
+    /// Year alike, so which of the two it was is not asked of the calendar: `tab` still knows. It
+    /// changes only for what was done while open: another page turned to, a day picked, or today
+    /// being written on, which is on Today.
     private func fold(to width: UserInterfaceSizeClass?) {
+        bookmark.fold(opening: width == .regular)
         guard pages else { return }
         if width == .regular {
             leftPane = tab == .journal ? .journal : .year
-        } else {
-            tab = leftPane == .journal ? .journal : (timeline.pickedDay == nil ? .today : .year)
+        } else if leftPane == .journal {
+            tab = .journal
+        } else if timeline.pickedDay != nil {
+            tab = .year
+        } else if bookmark.writingDay == timeline.today {
+            tab = .today
+        } else if tab == .journal {
+            tab = .year
         }
     }
 

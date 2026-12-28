@@ -82,6 +82,8 @@ struct PageHeader<Title: View, Buttons: View>: View {
 struct RoundButton: View {
     let symbol: String
     let label: String
+    /// What VoiceOver says after the name: for an arrow, what is showing.
+    var value = ""
     let act: () -> Void
 
     var body: some View {
@@ -96,6 +98,7 @@ struct RoundButton: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(label)
+        .accessibilityValue(value)
     }
 }
 
@@ -228,6 +231,7 @@ struct PagesMonth: View {
                 }
             }
             .padding(.top, Space.xl)
+            .notesShown("this-month")
         }
     }
 
@@ -446,6 +450,7 @@ struct PagesJournal<Title: View>: View {
             Group {
                 PageHeader(eyebrow: count == 0 ? "nothing written yet" : "\(Pages.days(count)) written in \(String(year))", title: title) { EmptyView() }
                     .padding(.bottom, Space.l)
+                    .background(ScrollKeeper(spot: "journal"))
                 if entries.isEmpty {
                     Text("pick a mood on today and it shows up here").foregroundStyle(Color.quiet)
                 }
@@ -459,7 +464,7 @@ struct PagesJournal<Title: View>: View {
                                 .padding(.bottom, 6)
                                 .accessibilityAddTraits(.isHeader)
                         }
-                        PagesDayRow(day: entry.day, entry: entry)
+                        PagesDayRow(day: entry.day, entry: entry).notesShown("journal")
                     }
                     .task {
                         if entry.day == timeline.journal.last?.day { await timeline.loadMoreJournal() }
@@ -486,7 +491,7 @@ struct PagesWeek<Header: View>: View {
         List {
             Group {
                 header().padding(.bottom, Space.l)
-                ForEach(timeline.week, id: \.day) { PagesDayRow(day: $0.day, entry: $0.entry) }
+                ForEach(timeline.week, id: \.day) { PagesDayRow(day: $0.day, entry: $0.entry).notesShown("week") }
             }
             .pagesRow()
         }

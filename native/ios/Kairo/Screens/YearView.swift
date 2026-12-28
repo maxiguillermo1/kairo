@@ -12,6 +12,7 @@ struct YearView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     /// Pages: each day a dot of ink, bigger the better it was, with no color.
     @AppStorage("pagesInk") private var ink = false
+    @Environment(Bookmark.self) private var bookmark
     /// The open Duo has no tabs, so there the title's menu also leads to the journal.
     var pane: Binding<RootView.LeftPane>? = nil
 
@@ -34,7 +35,7 @@ struct YearView: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(PlaceMenu(pane: pane) {
             if timeline.span == .year, let map = timeline.yearMaps[timeline.shownYear] {
-                Button("Share Year", systemImage: "square.and.arrow.up") { sharing = map }
+                Button("Share Year", systemImage: "square.and.arrow.up") { bookmark.sharing = map }
             }
         })
         .toolbar {
@@ -70,14 +71,11 @@ struct YearView: View {
         #if DEBUG
         // A screenshot of Share Year: a Debug build launched with `-KairoOpen share`.
         .task(id: timeline.yearMaps[timeline.shownYear]?.year) {
-            if UserDefaults.standard.string(forKey: "KairoOpen") == "share", sharing == nil {
-                sharing = timeline.yearMaps[timeline.shownYear]
+            if UserDefaults.standard.string(forKey: "KairoOpen") == "share", bookmark.sharing == nil {
+                bookmark.sharing = timeline.yearMaps[timeline.shownYear]
             }
         }
         #endif
-        .sheet(item: $sharing) { map in
-            ShareYearSheet(map: map, today: timeline.today)
-        }
         // A switch of span or a step is a quick cross-fade, not a slide: the place is the same.
         .animation(lessMotion ? nil : .easeInOut(duration: 0.2), value: timeline.span)
     }
@@ -85,6 +83,7 @@ struct YearView: View {
     /// Pages' own header: how many days are written, the title as the menu, and the arrows.
     private var pagesHeader: some View {
         let map = timeline.yearMaps[timeline.shownYear]
+        // The place is kept by what shows, so another month never opens where this one was scrolled.
         return PageHeader(eyebrow: written(map)) {
             Menu {
                 PlacePicker(pane: pane)
@@ -94,18 +93,20 @@ struct YearView: View {
             } label: {
                 BigTitle(text: pagesTitle, opens: true)
             }
+            .accessibilityIdentifier("pages-title")
             .accessibilityLabel(title)
             .accessibilityHint("Shows the year, the month or the week")
         } buttons: {
             if beside, let map { YearFoot(map: map, beside: true).padding(.trailing, Space.s) }
-            RoundButton(symbol: "chevron.left", label: "Previous \(spanWord)") { step(-1) }
+            RoundButton(symbol: "chevron.left", label: "Previous \(spanWord)", value: title) { step(-1) }
             if !timeline.calendarAtToday {
-                RoundButton(symbol: "chevron.right", label: "Next \(spanWord)") { step(1) }
+                RoundButton(symbol: "chevron.right", label: "Next \(spanWord)", value: title) { step(1) }
             }
             if timeline.span == .year, let map {
-                RoundButton(symbol: "square.and.arrow.up", label: "Share Year") { sharing = map }
+                RoundButton(symbol: "square.and.arrow.up", label: "Share Year") { bookmark.sharing = map }
             }
         }
+        .background(ScrollKeeper(spot: "\(spanWord) \(title)"))
     }
 
     /// "december", without the year the line above it says when it is another one.
@@ -148,8 +149,6 @@ struct YearView: View {
         }
     }
 
-    /// The year whose picture Share Year is showing.
-    @State private var sharing: YearMap?
     /// Press and drag across the year: the day under the finger, and where the finger is. Looking
     /// only: letting go changes and opens nothing.
     @State private var scrubbed: String?
@@ -216,6 +215,7 @@ struct YearView: View {
                             }
                         }
                         .coordinateSpace(.named(YearView.grid))
+                        .notesShown("year")
                         .background(TouchReader(reads: .press(look)))
                         .onDisappear { scrubbed = nil }
                         .overlay {
@@ -377,6 +377,7 @@ struct YearView: View {
                 ) { key in
                     timeline.pickedDay = key
                 }
+                .notesShown("month")
                 .frame(maxWidth: height.map { min(520, max(260, ($0 - 150) / 6 * 7)) } ?? 520)
                 .padding(.horizontal, margin)
                 .padding(.top, Space.xs)
@@ -799,6 +800,7 @@ struct ThisMonth: View {
                 if key != timeline.today { timeline.pickedDay = key }
             }
             .frame(maxWidth: 260)
+            .notesShown("this-month")
         }
     }
 }
@@ -838,6 +840,7 @@ struct WeekList: View {
             .disabled(toCome)
             // Not yet a day to open, and still read at 4.5 to 1.
             .opacity(toCome ? 0.62 : 1)
+            .notesShown("week")
             .accessibilityLabel(spoken(day))
             .accessibilityAddTraits(day.day == timeline.pickedDay ? [.isSelected] : [])
         }

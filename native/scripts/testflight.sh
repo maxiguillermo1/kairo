@@ -75,7 +75,9 @@ NUMBER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist" 2
 [ "$NUMBER" = "$BUILD" ] || stop "the archived app's build number is '$NUMBER', not $BUILD."
 # Prototype Mode is compiled out of this build. Its switch's words in the binary would mean it is not.
 if grep -rqa "Prototype Mode" "$APP"; then stop "the archived app has Prototype Mode in it, which testers must not get."; fi
-echo "Revision $INSIDE, build $NUMBER, no Prototype Mode."
+# Nor the look being worked on: its switch is compiled out with the other.
+if grep -rqa "New Look" "$APP"; then stop "the archived app has the New Look switch in it, which testers must not get."; fi
+echo "Revision $INSIDE, build $NUMBER, no Prototype Mode and no New Look."
 
 say "The privacy manifest in the archived app covers what its binary calls"
 python3 scripts/check_privacy_manifest.py "$APP" || stop "the privacy manifest needs work before this can ship."

@@ -23,6 +23,48 @@ for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=
 ' "$1" "${2:-}"
 }
 
+# Where the Debug app notes what it has drawn (Shown, in Duo.swift).
+shown() { echo "$(xcrun simctl get_app_container "$1" "$BUNDLE" data)/Documents/shown.txt"; }
+
+# expected <tab>: what must have been drawn before this launch is worth a picture, from the tab, the
+# launch's own words (EXTRA) and whether two pages show (WIDE).
+expected() {
+  local span=year
+  case "${EXTRA:-}" in *"KairoSpan month"*) span=month ;; *"KairoSpan week"*) span=week ;; esac
+  case "${EXTRA:-}" in
+    *KairoWelcome*) echo welcome; return ;;
+    *"KairoOpen settings"*) echo settings; return ;;
+    *"KairoOpen share"*) echo share; return ;;
+    *"KairoOpen yourYear"*) echo yourYear; return ;;
+    *"KairoOpen day"*) echo day "$span"; return ;;
+  esac
+  case "$1" in journal) span=journal ;; esac
+  if [ -n "${WIDE:-}" ]; then echo day "$span"
+  elif [ "$1" = today ]; then echo day
+  else echo "$span"; fi
+}
+
+# wait_shown <udid> <picture> <what>...: until each was drawn, and two seconds more for what moves to
+# come to rest. A fixed wait once photographed a spinner as Month (run 52093249044). A picture whose
+# content never came is still taken, named as such, and fails the run at its end.
+NOT_SHOWN=0
+wait_shown() {
+  local file what
+  file=$(shown "$1")
+  for what in "${@:3}"; do
+    for _ in $(seq 60); do
+      grep -qx "$what" "$file" 2>/dev/null && break
+      sleep 1
+    done
+    if ! grep -qx "$what" "$file" 2>/dev/null; then
+      echo "NOT SHOWN: $2 was still without its $what after 60 seconds"
+      NOT_SHOWN=$((NOT_SHOWN + 1))
+    fi
+  done
+  sleep 2
+}
+trap 'code=$?; if [ "$code" = 0 ] && [ "$NOT_SHOWN" != 0 ]; then echo "FAILED: $NOT_SHOWN pictures are of a wait"; exit 1; fi; exit $code' EXIT
+
 # shoot <udid> <label> <light|dark> <text size> <tab>...: one screenshot per tab, the app launched
 # fresh on its demo year. The text size is one of simctl's content sizes: "large" is the phone's
 # default, "accessibility-extra-extra-extra-large" the largest a person can choose.
@@ -36,9 +78,10 @@ shoot() {
   case "${EXTRA:-}" in *KairoPalette*) colors="" ;; esac
   for tab in "$@"; do
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null || true
+    rm -f "$(shown "$udid")"
     # shellcheck disable=SC2086
     xcrun simctl launch "$udid" "$BUNDLE" -KairoDemo "${DEMO:-YES}" -KairoTab "$tab" $colors ${EXTRA:-} > /dev/null
-    sleep 7
+    wait_shown "$udid" "$label-$tab" $(expected "$tab")
     xcrun simctl io "$udid" screenshot ${DISPLAY_ARG:-} "$OUT/$label-$tab.png" > /dev/null
     sips -Z 1000 -s format jpeg -s formatOptions 45 "$OUT/$label-$tab.png" --out "$OUT/$label-$tab.jpg" > /dev/null
     echo "SHOT-BEGIN $label-$tab"
@@ -73,6 +116,7 @@ if [ "${KAIRO_SHOTS:-all}" = duo ]; then
   EXTRA="$P -KairoSpan month" shoot "$DUO" realduo-month light large year
   EXTRA="$P -KairoOpen day" shoot "$DUO" realduo-day light large year
   EXTRA="$P" shoot "$DUO" realduo-dark dark large today year
+  EXTRA="$P" shoot "$DUO" realduo-xxl light accessibility-extra-extra-extra-large today year journal
   shoot "$DUO" realduo-before light large today year
   finish "$DUO"
   exit 0
@@ -98,16 +142,20 @@ if [ "${KAIRO_SHOTS:-all}" = pages ]; then
   PAD=$(device "iPad" || true)
   if [ -n "$PAD" ]; then
     start "$PAD"
-    EXTRA="$P -KairoFullDay YES -KairoSpan month" shoot "$PAD" pages-pad light large today
-    EXTRA="$P -KairoFullDay YES" shoot "$PAD" pages-pad-dark dark large today
+    WIDE=1 EXTRA="$P -KairoFullDay YES -KairoSpan month" shoot "$PAD" pages-pad light large today
+    WIDE=1 EXTRA="$P -KairoFullDay YES" shoot "$PAD" pages-pad-dark dark large today
     # The opened Duo at its own size, and turned upright.
     for pose in open upright closed; do
-      EXTRA="$P -KairoFullDay YES -KairoStage $pose" shoot "$PAD" "duo-$pose" light large year
-      EXTRA="$P -KairoFullDay YES -KairoStage $pose -KairoSpan month" shoot "$PAD" "duo-$pose-month" light large year
+      two=1
+      [ "$pose" != closed ] || two=""
+      WIDE=$two EXTRA="$P -KairoFullDay YES -KairoStage $pose" shoot "$PAD" "duo-$pose" light large year
+      WIDE=$two EXTRA="$P -KairoFullDay YES -KairoStage $pose -KairoSpan month" shoot "$PAD" "duo-$pose-month" light large year
+      # The largest text on each of the Duo's shapes.
+      WIDE=$two EXTRA="$P -KairoFullDay YES -KairoStage $pose" shoot "$PAD" "duo-$pose-xxl" light accessibility-extra-extra-extra-large year
     done
-    EXTRA="$P -KairoFullDay YES -KairoStage open" shoot "$PAD" duo-open-dark dark large year
+    WIDE=1 EXTRA="$P -KairoFullDay YES -KairoStage open" shoot "$PAD" duo-open-dark dark large year
     EXTRA="$P -KairoFullDay YES -KairoStage closed" shoot "$PAD" duo-closed light large today journal
-    EXTRA="$P -KairoFullDay YES -KairoStage open" shoot "$PAD" duo-open light large journal
+    WIDE=1 EXTRA="$P -KairoFullDay YES -KairoStage open" shoot "$PAD" duo-open light large journal
     finish "$PAD"
   fi
   exit 0
@@ -215,12 +263,12 @@ fi
 PAD=$(device "iPad" || true)
 if [ -n "$PAD" ]; then
   start "$PAD"
-  shoot "$PAD" pad light large today year journal
-  shoot "$PAD" pad-dark dark large today
-  EXTRA="-KairoSpan week" shoot "$PAD" pad-week dark large today
+  WIDE=1 shoot "$PAD" pad light large today year journal
+  WIDE=1 shoot "$PAD" pad-dark dark large today
+  WIDE=1 EXTRA="-KairoSpan week" shoot "$PAD" pad-week dark large today
   # Kairo 2 Look in the two halves the opened Duo gets.
-  EXTRA="-kairoTwo YES -KairoDemoMoments YES -KairoFullDay YES" shoot "$PAD" pad-two light large today
-  EXTRA="-kairoTwo YES -KairoDemoMoments YES" shoot "$PAD" pad-two-dark dark large today
+  WIDE=1 EXTRA="-kairoTwo YES -KairoDemoMoments YES -KairoFullDay YES" shoot "$PAD" pad-two light large today
+  WIDE=1 EXTRA="-kairoTwo YES -KairoDemoMoments YES" shoot "$PAD" pad-two-dark dark large today
   finish "$PAD"
 else
   echo "No iPad Simulator here: the wide layout was not photographed."

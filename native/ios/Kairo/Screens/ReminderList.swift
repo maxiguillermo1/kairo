@@ -56,7 +56,7 @@ struct ReminderList: View {
             }
 
             // Reminders' own "New Reminder" row: the mark and the words in the app's tint.
-            AddField(prompt: "New Reminder", name: "Add a reminder", identifier: "new-reminder") { title in
+            AddField(prompt: "New Reminder", name: "Add a reminder", identifier: "new-reminder", day: day, field: .reminder) { title in
                 await timeline.addReminder(title, on: day)
             }
             // On this one row, not the section: a section's modifiers land on every row in it.
@@ -117,6 +117,12 @@ private struct ReminderTimeSheet: View {
             // It scrolls, so at large text the sentence and Remove Time can still be reached.
             ScrollView {
             VStack(spacing: 16) {
+                // Its words in full. As the bar's title a long one was cut short, and the check for
+                // cut text passed it over as the bar's own.
+                Text(reminder.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 DatePicker("Time of day", selection: $time, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
                     .labelsHidden()
@@ -139,7 +145,7 @@ private struct ReminderTimeSheet: View {
             .padding()
             }
             .background { SheetPaper() }
-            .navigationTitle(reminder.title)
+            .navigationTitle("Time")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
