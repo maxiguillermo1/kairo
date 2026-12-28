@@ -38,6 +38,15 @@ final class EveningTests: XCTestCase {
         wait(for: [on], timeout: 20)
     }
 
+    /// Too close to midnight, tonight's evening passes or the day turns while a test is on it.
+    private func letMidnightPass() {
+        func minuteNow() -> Int {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: Date())
+            return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        }
+        while minuteNow() > 1430 { sleep(20) }
+    }
+
     private func key(daysFromNow days: Int) -> String {
         let calendar = Calendar(identifier: .gregorian)
         let parts = calendar.dateComponents([.year, .month, .day], from: calendar.date(byAdding: .day, value: days, to: Date()) ?? Date())
@@ -68,8 +77,9 @@ final class EveningTests: XCTestCase {
     /// iOS holds fourteen evenings from today. Today's leaves when the day gets a mood, and all of
     /// them when the reminder is turned off.
     func testTheEveningsFollowTodaysMood() {
+        letMidnightPass()
         let store = "evenings-\(UUID().uuidString).db"
-        // One minute to midnight, so tonight is still to come whenever this runs.
+        // One minute to midnight, so tonight is still to come.
         let app = kairo(store, ["-KairoProbe", "YES", "-eveningReminderMinutes-\(store)", "1439"])
         app.launch()
         let mood = app.segmentedControls["mood"].buttons["B"]
@@ -104,6 +114,7 @@ final class EveningTests: XCTestCase {
     /// the reminder is never told what day it is. The switch once said off while up to fourteen
     /// questions were still to come.
     func testTurnedOffInPrototypeModeNoEveningIsLeft() {
+        letMidnightPass()
         let store = "off-\(UUID().uuidString).db"
         let mine = kairo(store, ["-KairoProbe", "YES", "-eveningReminderMinutes-\(store)", "1439"])
         mine.launch()

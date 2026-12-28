@@ -70,7 +70,7 @@ final class Timeline {
     private let feedsWidgets: Bool
 
     init(core: Kairo?, problem: String? = nil, feedsWidgets: Bool = true) {
-        let now = DayKey.key(for: Date())
+        let now = DayKey.key(for: Clock.now)
         self.core = core
         self.feedsWidgets = feedsWidgets
         self.today = now
@@ -146,7 +146,7 @@ final class Timeline {
         repeat {
             seen = storeReplaced
             await readEverything()
-        } while today != DayKey.key(for: Date()) || storeReplaced != seen
+        } while today != DayKey.key(for: Clock.now) || storeReplaced != seen
         refreshing = false
         await keepCopy()
     }
@@ -159,7 +159,7 @@ final class Timeline {
         LaunchLog.refreshStarted()
         LaunchLog.phase("read")
         let was = today
-        today = DayKey.key(for: Date())
+        today = DayKey.key(for: Clock.now)
         // A calendar left on today follows it into the new day. One left elsewhere stays.
         if calendarDay == was {
             calendarDay = today

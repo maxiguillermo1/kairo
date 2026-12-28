@@ -8,9 +8,9 @@ final class DayTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(store: String) -> XCUIApplication {
+    private func launch(store: String, _ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoStore", store]
+        app.launchArguments = ["-KairoStore", store] + arguments
         app.launch()
         return app
     }
@@ -155,7 +155,8 @@ final class DayTests: XCTestCase {
     /// Prototype Mode (Settings): Kairo shows a made-up person's years from a store of its own, and
     /// the person's own days are as they were when it is turned off again.
     func testPrototypeModeShowsYearsAndLeavesMyDaysAlone() {
-        let app = launch(store: "mine-\(UUID().uuidString).db")
+        // In October, so the made-up year has over a hundred days whenever this runs.
+        let app = launch(store: "mine-\(UUID().uuidString).db", ["-KairoToday", "2026-10-15"])
         let good = mood(app, "B")
         expect(good, within: 30, "Today never showed its mood buttons")
         good.tap()
@@ -190,7 +191,7 @@ final class DayTests: XCTestCase {
     /// was written into it.
     func testPrototypeModeLeavesTheWidgetsWithMyOwnMonth() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KairoStore", "widgets-\(UUID().uuidString).db", "-KairoProbe", "YES"]
+        app.launchArguments = ["-KairoStore", "widgets-\(UUID().uuidString).db", "-KairoProbe", "YES", "-KairoToday", "2026-10-15"]
         app.launch()
         let good = mood(app, "B")
         expect(good, within: 30, "Today never showed its mood buttons")

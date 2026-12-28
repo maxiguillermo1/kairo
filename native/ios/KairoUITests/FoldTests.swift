@@ -174,7 +174,9 @@ final class FoldTests: XCTestCase {
     /// touched. After a relaunch there is one note, on the day it was written for.
     func testAPastDaysWordsStayOnThatDay() {
         let store = "fold-\(UUID().uuidString).db"
-        var app = open("closed,open,closed", ["-KairoTab", "year", "-KairoOpen", "day"], store: store)
+        // The twentieth, so the third is behind it whenever this runs.
+        let day = ["-KairoToday", "2026-06-20"]
+        var app = open("closed,open,closed", day + ["-KairoTab", "year", "-KairoOpen", "day"], store: store)
         let good = app.buttons["B, Good"].firstMatch
         XCTAssertTrue(good.waitForExistence(timeout: 30), "the past day never opened")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
@@ -197,11 +199,56 @@ final class FoldTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         app.terminate()
 
-        app = open("closed", ["-KairoTab", "journal"], store: store)
+        app = open("closed", day + ["-KairoTab", "journal"], store: store)
         let written = app.buttons.matching(NSPredicate(format: "label CONTAINS 'the third day'"))
         XCTAssertTrue(written.firstMatch.waitForExistence(timeout: 20), "after a relaunch the note is gone")
         XCTAssertEqual(written.count, 1)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS ', mood '")).count, 1, "another day was changed too")
+    }
+
+    /// June 17, a day that already holds a shift, the gym and a call home, is written on with part of the
+    /// words selected while the phone opens, turns and closes: the day, the tab, the words, what is
+    /// selected and the keyboard stay, and typing goes on where it was. Nothing is there twice after a
+    /// relaunch, and today is as it was.
+    func testAFullDayIsWrittenOnThroughEveryPose() {
+        let store = "fold-\(UUID().uuidString).db"
+        let june = ["-KairoToday", "2026-06-20", "-KairoFixture", "june"]
+        var app = open("closed,open,upright,open,closed", june + ["-KairoTab", "year", "-KairoOpen", "2026-06-17"], store: store)
+        let note = app.descendants(matching: .any).matching(identifier: "day-note").firstMatch
+        XCTAssertTrue(wait(30) { note.exists && note.isEnabled }, "June 17 never opened")
+        note.tap()
+        XCTAssertTrue(wait(10) { self.keyboard(on: note) })
+        note.typeText("Evening wlak")
+        // The last four letters are wrong, and selected as the phone opens.
+        for _ in 0..<4 { app.typeKey(.leftArrow, modifierFlags: .shift) }
+        fold(app, to: "open")
+        picture("june-open")
+        XCTAssertTrue(wait(8) { note.exists && self.keyboard(on: note) }, "opened, the keyboard went")
+        XCTAssertTrue(app.buttons["Back to today"].exists, "opened, it is another day")
+        app.typeText("walk")
+        XCTAssertEqual(note.value as? String, "Evening walk", "opened, what was selected was not")
+        for pose in ["upright", "open", "closed"] {
+            fold(app, to: pose)
+            picture("june-\(pose)-again")
+            XCTAssertTrue(wait(8) { note.exists && self.keyboard(on: note) }, "\(pose), the keyboard went")
+            XCTAssertEqual(note.value as? String, "Evening walk", "\(pose), the words changed")
+        }
+        // The keyboard put away: the words are kept, and the day is still open.
+        app.buttons["Done"].firstMatch.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(note.value as? String, "Evening walk")
+        app.terminate()
+
+        app = open("closed", june + ["-KairoTab", "journal"], store: store)
+        let written = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Evening walk'"))
+        XCTAssertTrue(written.firstMatch.waitForExistence(timeout: 20), "after a relaunch the note is gone")
+        XCTAssertEqual(written.count, 1)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Dinner with friends.'")).firstMatch.exists, "today's note changed")
+        written.firstMatch.tap()
+        for title in ["Shift", "Gym", "Call home"] {
+            XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 10), "\(title) is gone")
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", title)).count, 1)
+        }
     }
 
     /// A reminder half typed stays half typed, and is added once.

@@ -82,7 +82,7 @@ struct RootView: View {
             evening.tapped = nil
             settingsShown = false
             tab = .today
-            timeline.pickedDay = day == DayKey.key(for: Date()) ? nil : day
+            timeline.pickedDay = day == DayKey.key(for: Clock.now) ? nil : day
         }
         .onChange(of: timeline.clears) { _, _ in bookmark.forgetWords() }
         .environment(bookmark)
@@ -94,6 +94,8 @@ struct RootView: View {
             // A day opened over the year or the journal: this month's third, always past or today
             // from the third on.
             case "day": timeline.pickedDay = String(timeline.today.prefix(8)) + "03"
+            // `-KairoOpen 2026-06-17`: that day.
+            case let key? where DayKey.date(for: key) != nil: timeline.pickedDay = key
             default: break
             }
         }

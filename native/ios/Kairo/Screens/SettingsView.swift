@@ -183,7 +183,7 @@ struct SettingsView: View {
                 isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } }),
                 document: exportFile,
                 contentType: .json,
-                defaultFilename: "Kairo \(Prototype.on ? "made-up days " : "")\(DayKey.key(for: Date()))"
+                defaultFilename: "Kairo \(Prototype.on ? "made-up days " : "")\(DayKey.key(for: Clock.now))"
             ) { saved in
                 if case .failure(let error) = saved {
                     outcome = Outcome(read: false, words: error.localizedDescription)

@@ -51,12 +51,11 @@ final class CalendarTouchTests: XCTestCase {
         if answered(app, span, holds) { return }
         // A swipe takes two to four seconds to make here, finding the app included. On a stalled Mac
         // one took eleven (run 52032042632): XCTest was still handing the touch over long after a
-        // finger would have gone, so that was no swipe, and says nothing about the calendar. Only
-        // then is it made again, and the run counts it. A swipe made on time is not.
+        // finger would have gone, so that was no swipe, and says nothing about the calendar. Nothing
+        // was shown either way, which is not a pass: the test fails and says it is the Mac.
         if took > 7 {
-            print("TOUCH again | \(span) | the Mac took \(Int(took)) seconds to make swipe 1, so it was no swipe; made again")
-            drag(app, from: from, to: to)
-            if answered(app, span, holds) { return }
+            print("TOUCH again | \(span) | the Mac took \(Int(took)) seconds to make swipe 1, so it was no swipe")
+            return XCTFail("NOT JUDGED: the Mac took \(Int(took)) seconds to make the first swipe, so this says nothing about the calendar")
         }
         let first = shown(app, span)
         printPicture(of: "\(span) swipe unanswered")

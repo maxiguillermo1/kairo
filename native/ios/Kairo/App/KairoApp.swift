@@ -112,11 +112,11 @@ struct KairoApp: App {
             #endif
             let core = try Kairo.open(path: path, photosFolder: folder.appendingPathComponent(photos).path)
             // The made-up life, written once and topped up with the days since.
-            if prototype { _ = try core.fillPrototype(today: DayKey.key(for: Date())) }
+            if prototype { _ = try core.fillPrototype(today: DayKey.key(for: Clock.now)) }
             // `-KairoDemoOpenOnly YES` opens the demo file as it is, so a launch measured after the
             // first is Kairo opening, not the demo being written (`measure-launch.sh`).
             if demo, !UserDefaults.standard.bool(forKey: "KairoDemoOpenOnly") {
-                let today = DayKey.key(for: Date())
+                let today = DayKey.key(for: Clock.now)
                 let year = DayKey.year(of: today)
                 _ = try core.fillDemoYear(year: Int32(year), throughDay: today)
                 // `-KairoDemoYears 3`: three whole years before this one too, for looking back.
@@ -129,7 +129,7 @@ struct KairoApp: App {
             // `-KairoDemoMoments YES`: the demo year's days hold things besides moods, so their
             // shapes can be looked at.
             if demo, UserDefaults.standard.bool(forKey: "KairoDemoMoments") {
-                let today = DayKey.key(for: Date())
+                let today = DayKey.key(for: Clock.now)
                 try core.fillDemoMoments(year: Int32(DayKey.year(of: today)), throughDay: today)
             }
             #endif
@@ -137,7 +137,7 @@ struct KairoApp: App {
             // `-KairoFullDay YES`: today with something in every section, for screenshots and the
             // accessibility audit: two habits done, two reminders (one done, one with a time), a goal.
             if demo, UserDefaults.standard.bool(forKey: "KairoFullDay") {
-                let today = DayKey.key(for: Date())
+                let today = DayKey.key(for: Clock.now)
                 _ = try core.setHabitChecked(day: today, habit: .workout, checked: true)
                 _ = try core.setHabitChecked(day: today, habit: .drinkWater, checked: true)
                 if try core.dayView(day: today).reminders.isEmpty {
@@ -150,10 +150,43 @@ struct KairoApp: App {
                 }
             }
             #endif
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "KairoFixture") == "june" { try juneWeek(in: core) }
+            #endif
             LaunchLog.phase("opened")
             return Timeline(core: core, problem: core.rescuedFrom().map(Timeline.rescued), feedsWidgets: !prototype)
         } catch {
             return Timeline(core: nil, problem: Timeline.message(of: error))
         }
     }
+
+    #if DEBUG
+    /// `-KairoFixture june`: the week of June 14 to 20, 2026, holding 1, 2, 0, 3, 1, 2 and 4 things, the
+    /// same on every machine. Wednesday the 17th holds a shift, the gym and a call home.
+    private static func juneWeek(in core: Kairo) throws {
+        let habits: [HabitKind] = [.workout, .drinkWater, .readBook]
+        let days: [(day: String, mood: MoodGrade, note: String, habits: Int)] = [
+            ("2026-06-14", .b, "Slow Sunday.", 0),
+            ("2026-06-15", .a, "First day back.", 1),
+            ("2026-06-16", .c, "", 0),
+            ("2026-06-17", .aPlus, "", 0),
+            ("2026-06-18", .b, "Rain all day.", 0),
+            ("2026-06-19", .d, "Slept badly.", 1),
+            ("2026-06-20", .a, "Dinner with friends.", 3),
+        ]
+        for each in days where try core.dayView(day: each.day).entry == nil {
+            _ = try core.setMood(day: each.day, mood: each.mood)
+            if !each.note.isEmpty { _ = try core.setNote(day: each.day, note: each.note) }
+            for habit in habits.prefix(each.habits) {
+                _ = try core.setHabitChecked(day: each.day, habit: habit, checked: true)
+            }
+            guard each.day == "2026-06-17" else { continue }
+            for title in ["Shift", "Gym", "Call home"] {
+                if let made = try core.addReminder(day: each.day, title: title).last {
+                    try core.setReminderDone(id: made.id, done: true)
+                }
+            }
+        }
+    }
+    #endif
 }

@@ -1,5 +1,19 @@
 import Foundation
 
+/// The time now. A Debug build launched with `-KairoToday 2026-06-20` stands on that day, at the time of
+/// day it is, so a test of what a year holds does not depend on when it runs.
+enum Clock {
+    static var now: Date {
+        #if DEBUG
+        if let key = UserDefaults.standard.string(forKey: "KairoToday"), let day = DayKey.date(for: key) {
+            let time = Calendar.current.dateComponents([.hour, .minute, .second], from: Date())
+            return Calendar.current.date(bySettingHour: time.hour ?? 12, minute: time.minute ?? 0, second: time.second ?? 0, of: day) ?? day
+        }
+        #endif
+        return Date()
+    }
+}
+
 /// A calendar day as the Rust core names it: `YYYY-MM-DD` on the person's own calendar.
 /// Keys are always Gregorian, whatever calendar the phone shows.
 enum DayKey {
