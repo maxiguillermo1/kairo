@@ -74,38 +74,55 @@ impl Store {
         let Ok(made) = Store::usable_copy(&copy) else {
             return Err(damage);
         };
-        // In this order a kill at any point leaves the damaged file or the whole copy at `path`,
-        // never nothing: the next open then rescues again or finds a sound file.
+        match Store::put_copy_in_place(path, !log_kept, damage) {
+            Ok(()) => Ok((Store::open(path)?, Opened::FromCopy(made))),
+            Err(err) => {
+                // What was begun would sit in the last room a full phone has.
+                Store::forget_coming(path)?;
+                Err(err)
+            }
+        }
+    }
+
+    /// Puts the copy where the damaged file is, which is set aside. In this order a kill at any point
+    /// leaves the damaged file or the whole copy at `path`, never nothing: the next open then rescues
+    /// again or finds a sound file. `damage` is the error when the copy is no Kairo.
+    fn put_copy_in_place(path: &Path, keep_log: bool, damage: CoreError) -> Result<(), CoreError> {
         let coming = beside(path, "-coming");
         Store::forget_coming(path)?;
-        if let Err(err) = fs::copy(&copy, &coming) {
-            Store::forget_coming(path)?;
-            return Err(files(err));
-        }
+        fs::copy(beside(path, "-copy"), &coming).map_err(files)?;
         // Opened and read as a Kairo before it takes anything's place. A copy that is none is refused
         // with the damaged file still where it was.
-        if Store::open(&coming)
-            .and_then(Store::read_whole_and_close)
-            .is_err()
-        {
-            Store::forget_coming(path)?;
-            return Err(damage);
+        match Store::open(&coming).and_then(Store::read_whole_and_close) {
+            Ok(()) => {}
+            Err(CoreError::NoSpace) => return Err(CoreError::NoSpace),
+            Err(_) => return Err(damage),
         }
         fs::File::open(&coming)
             .and_then(|file| file.sync_all())
             .map_err(files)?;
         if path.exists() {
-            fs::copy(path, beside(path, "-damaged")).map_err(files)?;
+            Store::set_aside(path, "", "-damaged")?;
         }
-        let log = beside(path, "-wal");
-        if !log_kept && log.exists() {
-            fs::copy(&log, beside(path, "-damaged-wal")).map_err(files)?;
+        if keep_log && beside(path, "-wal").exists() {
+            Store::set_aside(path, "-wal", "-damaged-wal")?;
         }
         // The damaged file's log must not be replayed into the copy.
         remove(&beside(path, "-wal"))?;
         remove(&beside(path, "-shm"))?;
-        fs::rename(&coming, path).map_err(files)?;
-        Ok((Store::open(path)?, Opened::FromCopy(made)))
+        fs::rename(&coming, path).map_err(files)
+    }
+
+    /// Keeps a copy of the file at `path` + `from` as `path` + `to`: whole, or not at all, with what was
+    /// there before still there.
+    fn set_aside(path: &Path, from: &str, to: &str) -> Result<(), CoreError> {
+        let aside = beside(path, "-coming-aside");
+        fs::copy(beside(path, from), &aside)
+            .and_then(|_| fs::rename(&aside, beside(path, to)))
+            .map_err(|err| {
+                let _ = fs::remove_file(&aside);
+                files(err)
+            })
     }
 
     /// Keeps the log of a file that no longer starts as a database does, before SQLite opens it: what
@@ -121,7 +138,7 @@ impl Store {
         if start == b"SQLite format 3\0" || !fs::metadata(&log).is_ok_and(|about| about.len() > 0) {
             return Ok(false);
         }
-        fs::copy(&log, beside(path, "-damaged-wal")).map_err(files)?;
+        Store::set_aside(path, "-wal", "-damaged-wal")?;
         Ok(true)
     }
 
@@ -165,7 +182,13 @@ impl Store {
 
     /// Removes what a rescue cut short left behind.
     fn forget_coming(path: &Path) -> Result<(), CoreError> {
-        for end in ["-coming", "-coming-wal", "-coming-shm", "-coming-journal"] {
+        for end in [
+            "-coming",
+            "-coming-wal",
+            "-coming-shm",
+            "-coming-journal",
+            "-coming-aside",
+        ] {
             remove(&beside(path, end))?;
         }
         Ok(())
@@ -422,6 +445,78 @@ mod tests {
         }
     }
 
+    /// Damage in the middle of the file with changes still in the log. They came after the copy and
+    /// may be nowhere else, so they stay in what is set aside: folded into the damaged file as SQLite
+    /// closed it, or in its log.
+    #[test]
+    fn what_came_after_the_copy_stays_beside_a_damaged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, killed) = (dir.path().join("a.db"), dir.path().join("kairo.db"));
+        kept(&path);
+        let mut store = Store::open(&path).unwrap();
+        store.set_mood(day(0), Mood::A, 90_000).unwrap();
+        store.set_note(day(0), "after the copy", 90_001).unwrap();
+        // As a kill leaves them, under a name SQLite knows nothing of in this process.
+        for end in ["", "-wal", "-copy"] {
+            fs::copy(beside(&path, end), beside(&killed, end)).unwrap();
+        }
+        damage(&killed, 20_000);
+        let (_, opened) = Store::open_or_rescue(&killed).unwrap();
+        assert!(matches!(opened, Opened::FromCopy(_)));
+        let found = ["-damaged", "-damaged-wal"].iter().any(|end| {
+            fs::read(beside(&killed, end))
+                .is_ok_and(|bytes| bytes.windows(14).any(|at| at == b"after the copy"))
+        });
+        assert!(found, "the newest note is on the phone nowhere");
+    }
+
+    /// Small damage anywhere in the copy: what comes back is a store SQLite finds whole, or nothing does.
+    #[test]
+    fn a_copy_damaged_a_little_anywhere_never_takes_the_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let sound = dir.path().join("kairo.db");
+        kept(&sound);
+        let copy = fs::read(beside(&sound, "-copy")).unwrap();
+        let (mut refused, mut whole) = (0, 0);
+        for (n, at) in (100..copy.len() - 60).step_by(1_000).enumerate() {
+            let path = dir.path().join(format!("{n}.db"));
+            fs::write(&path, vec![0x5a; 9_000]).unwrap();
+            let mut bytes = copy.clone();
+            bytes[at..at + 60].fill(0x5a);
+            fs::write(beside(&path, "-copy"), bytes).unwrap();
+            match Store::open_or_rescue(&path) {
+                Ok((store, _)) => {
+                    store
+                        .sound()
+                        .unwrap_or_else(|err| panic!("damage at {at}: {err}"));
+                    whole += 1;
+                }
+                Err(_) => refused += 1,
+            }
+        }
+        assert!(refused > 5 && whole > 0, "{refused} refused, {whole} whole");
+    }
+
+    /// The first copy after a launch compares every column, the last of each table too.
+    #[test]
+    fn a_choice_changed_before_a_kill_is_in_the_next_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        let choose = |goal| {
+            let mut store = Store::open(&path).unwrap();
+            store
+                .set_steps_goal(crate::StepsGoal { shown: true, goal })
+                .unwrap();
+            store
+        };
+        choose(8_000).keep_copy().unwrap();
+        drop(choose(9_000));
+        assert!(
+            Store::open(&path).unwrap().keep_copy().unwrap(),
+            "the copy holds the old goal"
+        );
+    }
+
     #[test]
     fn a_missing_file_comes_back_from_its_copy() {
         let dir = tempfile::tempdir().unwrap();
@@ -503,6 +598,7 @@ mod tests {
             // As an earlier rescue and a kill mid-copy would have left them.
             fs::copy(beside(&path, "-copy"), beside(&path, "-damaged")).unwrap();
             fs::copy(beside(&path, "-copy"), beside(&path, "-copy-coming")).unwrap();
+            fs::copy(beside(&path, "-copy"), beside(&path, "-coming")).unwrap();
             {
                 let mut store = Store::open(&path).unwrap();
                 if clear_everything {
@@ -511,7 +607,7 @@ mod tests {
                     store.delete_day(day(0), 9_000).unwrap();
                 }
             }
-            for end in ["-copy", "-damaged", "-copy-coming"] {
+            for end in ["-copy", "-damaged", "-copy-coming", "-coming"] {
                 assert!(!beside(&path, end).exists(), "{end} still holds what was removed");
             }
             damage(&path, 0);

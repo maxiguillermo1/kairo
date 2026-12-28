@@ -18,6 +18,8 @@ pub struct PhotoStore {
     folder: PathBuf,
     /// day → the stamps of its files, oldest first.
     shown: BTreeMap<Day, Vec<u64>>,
+    /// day → the latest stamp on a list of photos to remove. A new photo is named after it.
+    owed: BTreeMap<Day, u64>,
 }
 
 /// `(day, stamp)` for a day photo's file name, or none for any other file.
@@ -67,7 +69,17 @@ impl PhotoStore {
         Ok(PhotoStore {
             folder: folder.to_owned(),
             shown,
+            owed: BTreeMap::new(),
         })
+    }
+
+    /// These photos are on a list to remove, which may be read again at a later open. No photo added
+    /// from here on takes one of their names, whatever the phone's clock says.
+    pub fn never_reuse(&mut self, names: &[String]) {
+        for (day, stamp) in names.iter().filter_map(|name| parse_name(name)) {
+            let latest = self.owed.entry(day).or_default();
+            *latest = stamp.max(*latest);
+        }
     }
 
     /// The day's photo files, oldest first.
@@ -92,7 +104,11 @@ impl PhotoStore {
 
     /// Copies the file at `source` in as one more photo for the day, after the ones it has.
     pub fn add_photo(&mut self, day: Day, source: &Path, wall_ms: i64) -> Result<PathBuf, CoreError> {
-        let last = self.shown.get(&day).and_then(|stamps| stamps.last().copied());
+        let last = self
+            .shown
+            .get(&day)
+            .and_then(|stamps| stamps.last().copied())
+            .max(self.owed.get(&day).copied());
         // Later than the day's newest file even when the clock went back, so the order holds.
         let stamp = u64::try_from(wall_ms)
             .unwrap_or(0)
@@ -411,5 +427,59 @@ mod tests {
             ]
         );
         assert!(f.open().days().is_empty());
+    }
+
+    /// One that will not go is said and still shown. One that something else already took is gone.
+    #[test]
+    fn a_photo_that_will_not_go_is_not_called_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let picked = dir.path().join("picked.jpg");
+        fs::write(&picked, b"JPEG").unwrap();
+        let day = Day::parse("2026-03-01").unwrap();
+        let folder = dir.path().join("photos");
+        let mut photos = PhotoStore::open(&folder).unwrap();
+        let stuck = photos.add_photo(day, &picked, 1).unwrap();
+        // A folder with something in it cannot be removed as a file.
+        fs::remove_file(&stuck).unwrap();
+        fs::create_dir_all(stuck.join("held")).unwrap();
+        assert!(photos.remove_photo(day).is_err());
+        assert_eq!(photos.photos(day), vec![stuck.clone()]);
+        fs::remove_dir_all(&stuck).unwrap();
+        assert!(photos.remove_photo(day).unwrap());
+        assert!(photos.photos(day).is_empty());
+    }
+
+    /// Clear All Data's list: what goes, goes, past one that will not, and only photos ever do.
+    #[test]
+    fn a_list_of_photos_goes_past_one_that_will_not_and_takes_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let picked = dir.path().join("picked.jpg");
+        fs::write(&picked, b"JPEG").unwrap();
+        let folder = dir.path().join("photos");
+        let mut photos = PhotoStore::open(&folder).unwrap();
+        for (at, day) in ["2026-03-01", "2026-03-02"].into_iter().enumerate() {
+            photos
+                .add_photo(Day::parse(day).unwrap(), &picked, at as i64 + 1)
+                .unwrap();
+        }
+        let (stuck, half) = ("2026-03-03.9.jpg.part", "2026-03-04.9.jpg.part");
+        fs::create_dir_all(folder.join(stuck).join("held")).unwrap();
+        fs::write(folder.join(half), b"JP").unwrap();
+        fs::write(folder.join("notes.txt"), b"mine").unwrap();
+        let mut names = vec![
+            "2026-01-01.1.jpg.part".to_owned(),
+            stuck.to_owned(),
+            "notes.txt".to_owned(),
+        ];
+        names.extend(photos.names().unwrap().into_iter().filter(|name| name != stuck));
+        assert!(
+            photos.remove_named(&names).is_err(),
+            "one stayed and nobody was told"
+        );
+        assert!(photos.days().is_empty());
+        assert!(!folder.join(half).exists());
+        assert!(folder.join("notes.txt").exists());
+        fs::remove_dir_all(folder.join(stuck)).unwrap();
+        photos.remove_named(&names).unwrap();
     }
 }

@@ -565,14 +565,21 @@ impl Kairo {
             .collect())
     }
 
-    /// Removes the photos a Clear All Data still owes.
-    fn remove_owed_photos(&self) -> Result<(), KairoError> {
+    /// Removes the photos a Clear All Data still owes, and says whether they are gone. One added since
+    /// is never among them (`never_reuse`), so a list that could not be put away may be read again.
+    fn remove_owed_photos(&self) -> Result<bool, KairoError> {
         let owed = self.store()?.photos_owed()?;
         if owed.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
-        self.photos()?.remove_named(&owed)?;
-        Ok(self.store()?.photos_settled()?)
+        let mut photos = self.photos()?;
+        photos.never_reuse(&owed);
+        let gone = photos.remove_named(&owed).is_ok();
+        drop(photos);
+        if gone {
+            let _ = self.store()?.photos_settled();
+        }
+        Ok(gone)
     }
 
     fn store(&self) -> Result<MutexGuard<'_, Store>, KairoError> {
@@ -609,7 +616,7 @@ impl Kairo {
         };
         // The days of a Clear All Data went and a photo of it did not. Tried again at each open, and
         // no reason to keep a person from their days.
-        let _ = kairo.remove_owed_photos();
+        kairo.remove_owed_photos()?;
         Ok(Arc::new(kairo))
     }
 
@@ -939,19 +946,21 @@ impl Kairo {
     }
 
     /// Removes everything the person has put in: days, habits, reminders and day photos. The days go
-    /// first, all or none, so days that would not go still have their photos. What cannot be removed
-    /// now goes at the next open.
-    pub fn clear_all(&self) -> Result<(), KairoError> {
-        let photos = self.photos()?.names()?;
-        self.store()?
-            .clear_all_owing(&photos)
-            .map_err(|err| KairoError::Storage {
-                message: format!("Kairo could not clear your data. {err}"),
-            })?;
-        self.remove_owed_photos().map_err(|_| KairoError::Storage {
-            message: "Your days are cleared. A photo could not be removed, and Kairo tries again when it next opens."
-                .to_owned(),
-        })
+    /// first, all or none, so days that would not go still have their photos, and an error means they
+    /// did not. False when they went and a photo did not: it is tried again at each open.
+    pub fn clear_all(&self) -> Result<bool, KairoError> {
+        let cleared = self
+            .photos()
+            .and_then(|mut photos| {
+                let names = photos.names()?;
+                photos.never_reuse(&names);
+                Ok(names)
+            })
+            .and_then(|names| Ok(self.store()?.clear_all_owing(&names)?));
+        cleared.map_err(|err| KairoError::Storage {
+            message: format!("Kairo could not clear your data. {err}"),
+        })?;
+        Ok(self.remove_owed_photos().unwrap_or(false))
     }
 
     /// Gives the demo year's days things besides their moods, a fixed few each, so what a day

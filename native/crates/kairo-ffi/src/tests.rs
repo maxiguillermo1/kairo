@@ -1020,10 +1020,13 @@ fn clear_all_never_takes_the_photos_of_days_that_stay() {
             "a copy" => std::fs::create_dir_all(dir.path().join("kairo.db-damaged/held")).unwrap(),
             _ => std::fs::create_dir_all(stuck.join("held")).unwrap(),
         }
-        assert!(
-            kairo.clear_all().is_err(),
-            "{stopped} stopped it and nobody was told"
-        );
+        let said = kairo.clear_all();
+        if stopped == "a photo" {
+            assert!(!said.unwrap(), "a photo stayed and nobody was told");
+        } else {
+            let said = said.unwrap_err().to_string();
+            assert!(said.starts_with("Kairo could not clear your data."), "{said}");
+        }
         let (entry, photos) = (
             kairo.entry(day.clone()).unwrap(),
             kairo.day_photos(day.clone()).unwrap(),
@@ -1093,6 +1096,35 @@ fn days_still_to_come_are_kept_and_not_counted() {
             .unwrap()
     };
     assert_eq!(change("2026-02-10"), None);
+}
+
+/// A photo that would not go stays on the list to remove, with the ones that went. With the day's
+/// stamps ahead of the clock, a new photo once took the name of one that went, and the next open
+/// removed it (found by an independent review, 2026-12-28).
+#[test]
+fn a_photo_added_after_a_clear_never_takes_a_name_still_to_be_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let (day, ahead) = ("2026-03-01".to_owned(), 4_000_000_000_000_u64);
+    std::fs::write(at("old.jpg"), b"OLD").unwrap();
+    std::fs::write(at("new.jpg"), b"NEW").unwrap();
+    let stuck = dir.path().join("photos").join(format!("{day}.{ahead}.jpg"));
+    std::fs::create_dir_all(stuck.join("held")).unwrap();
+    let open = || Kairo::open(at("kairo.db"), at("photos")).unwrap();
+    let kairo = open();
+    kairo.add_day_photo(day.clone(), at("old.jpg")).unwrap();
+    assert!(!kairo.clear_all().unwrap());
+    drop(kairo);
+    // In the next run too, where only the list says which names were used.
+    let new = open()
+        .add_day_photo(day.clone(), at("new.jpg"))
+        .unwrap()
+        .pop()
+        .unwrap();
+    std::fs::remove_dir_all(&stuck).unwrap();
+    std::fs::write(&stuck, b"OLD").unwrap();
+    assert_eq!(open().day_photos(day).unwrap(), vec![new.clone()]);
+    assert_eq!(std::fs::read(new).unwrap(), b"NEW");
 }
 
 /// Kairo once marked a clear under way in a file beside the store. One that outlived its clear took

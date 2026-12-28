@@ -39,7 +39,8 @@ fn the_app_whose_files_fail() {
         std::process::exit(0);
     };
     match kairo.clear_all() {
-        Ok(()) => println!("cleared"),
+        Ok(true) => println!("cleared"),
+        Ok(false) => println!("a photo stayed"),
         Err(err) => println!("refused {err}"),
     }
     let kept = kairo
@@ -121,10 +122,23 @@ fn run(faults: &[(&str, String)]) -> (Vec<bool>, Result<(), String>) {
         .collect();
 
     let is = |word: &str| said.lines().any(|line| line.starts_with(word));
+    let left = std::fs::read_dir(folder.join("photos"))
+        .unwrap()
+        .filter(|name| {
+            name.as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|end| end == "jpg")
+        })
+        .count();
     let wrong = |what: &str| Err(format!("{faults:?}: {what}\n  it said: {:?}", said.trim()));
     let flush_failed = calls
         .iter()
         .any(|call| call.starts_with('f') && call.ends_with("sync"));
+    if is("a photo stayed") && left == 0 {
+        return (reached, wrong("it said a photo stayed, and none did"));
+    }
     (reached, held(folder, flush_failed, is, wrong))
 }
 
@@ -148,8 +162,11 @@ fn held(
         if is("cleared") && (has("before") || photos > 0) {
             return wrong("it said cleared, and something from before is there");
         }
-        if is("refused Your days are cleared") && has("before") {
+        if is("a photo stayed") && has("before") {
             return wrong("it said the days were cleared, and one is there");
+        }
+        if is("refused") && !is("refused Kairo could not clear") {
+            return wrong("it was refused in words that do not say what happened");
         }
         if is("refused Kairo could not clear") {
             if has("before") != (photos > 0) {

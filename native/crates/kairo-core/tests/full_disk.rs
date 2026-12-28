@@ -199,19 +199,41 @@ fn a_rescue_that_does_not_fit_leaves_both_files_and_takes_no_room() {
     damaged[..4096].fill(0xAB);
     fs::write(&path, &damaged).unwrap();
     let copy = fs::read(folder.join("kairo.db-copy")).unwrap();
-    let everything = fill(&folder);
+    // Set aside by an earlier rescue: a new one that does not fit must not put half a file over it.
+    let earlier = folder.join("kairo.db-damaged");
+    fs::write(&earlier, b"an earlier one").unwrap();
+    // From no room at all to nearly enough, so that every step of the rescue is the one that stops.
     let before = names(&folder);
-    let refused = Store::open_or_rescue(&path).err().unwrap();
-    assert!(
-        matches!(refused, CoreError::NoSpace),
-        "a full disk was called {refused:?}"
-    );
-    assert_eq!(names(&folder), before, "half a rescue was left");
-    assert_eq!(fs::read(&path).unwrap(), damaged);
-    assert_eq!(fs::read(folder.join("kairo.db-copy")).unwrap(), copy);
-    fs::remove_file(everything).unwrap();
-    let (store, opened) = Store::open_or_rescue(&path).unwrap();
-    assert!(matches!(opened, Opened::FromCopy(_)));
+    let mut stopped = 0;
+    for room in (0..).step_by(8 << 10) {
+        let everything = fill(&folder);
+        let taken = fs::metadata(&everything).unwrap().len();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&everything)
+            .unwrap()
+            .set_len(taken.saturating_sub(room))
+            .unwrap();
+        let refused = Store::open_or_rescue(&path).err();
+        fs::remove_file(everything).unwrap();
+        let Some(refused) = refused else { break };
+        stopped += 1;
+        assert!(
+            matches!(refused, CoreError::NoSpace),
+            "{room} bytes free was called {refused:?}"
+        );
+        assert_eq!(
+            names(&folder),
+            before,
+            "{room} bytes free: half a rescue was left"
+        );
+        assert_eq!(fs::read(&path).unwrap(), damaged);
+        assert_eq!(fs::read(folder.join("kairo.db-copy")).unwrap(), copy);
+        assert_eq!(fs::read(&earlier).unwrap(), b"an earlier one");
+    }
+    assert!(stopped > 10, "only {stopped} sizes of room were too small");
+    assert_eq!(fs::read(&earlier).unwrap(), damaged);
+    let (store, _) = Store::open_or_rescue(&path).unwrap();
     holds(&store, 300);
 }
 

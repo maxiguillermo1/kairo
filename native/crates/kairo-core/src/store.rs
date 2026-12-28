@@ -791,7 +791,7 @@ impl Store {
             .collect())
     }
 
-    /// Every photo owed is gone.
+    /// Every photo owed is gone, or its list may be read once more: removing them twice does nothing.
     pub fn photos_settled(&mut self) -> Result<(), CoreError> {
         self.conn
             .execute("DELETE FROM kairo_meta WHERE key = ?1", params![PHOTOS_OWED_KEY])?;

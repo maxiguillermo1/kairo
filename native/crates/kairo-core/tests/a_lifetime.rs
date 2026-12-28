@@ -108,6 +108,8 @@ struct Life {
     now: i64,
     last: Vec<String>,
     happened: BTreeMap<&'static str, u32>,
+    /// Every day so far: a reminder can be on one the model knows nothing of.
+    lived: Vec<Day>,
 }
 
 impl Life {
@@ -135,6 +137,7 @@ impl Life {
             now: 1_600_000_000_000,
             last: Vec::new(),
             happened: BTreeMap::new(),
+            lived: Vec::new(),
         }
     }
 
@@ -176,6 +179,7 @@ impl Life {
     fn a_day(&mut self, all: &[Day], today: usize) {
         self.now += DAY_MS;
         let day = all[today];
+        self.lived.push(day);
         if !self.chance.one_in(7) {
             self.mood(day);
             if self.chance.one_in(2) {
@@ -198,7 +202,9 @@ impl Life {
             self.goal(day);
         }
         if self.chance.one_in(20) {
-            self.photo(day);
+            for _ in 0..=self.chance.below(3) {
+                self.photo(day);
+            }
         }
         if self.chance.one_in(60) {
             let gone = self.some_day(all, today);
@@ -365,12 +371,13 @@ impl Life {
     }
 
     fn photo(&mut self, day: Day) {
+        let which = self.chance.below(3);
         if self.chance.one_in(5)
-            && let Some(at) = self.photos.photos(day).first().cloned()
+            && let Some(at) = self.photos.photos(day).get(which).cloned()
         {
             assert!(self.photos.remove_one(day, &at).unwrap());
             let left = self.model.photos.get_mut(&day).unwrap();
-            left.remove(0);
+            left.remove(which);
             if left.is_empty() {
                 self.model.photos.remove(&day);
             }
@@ -509,6 +516,11 @@ impl Life {
         };
         let file = ReactNativeExport::parse(&text).unwrap();
         assert_eq!(file.left_out.unreadable, 0);
+        // A day the file still has goes first, so the file always has one that must not come back.
+        let which = self.chance.below(held.days.len().max(1));
+        if let Some(day) = held.days.keys().nth(which).copied() {
+            self.remove(day);
+        }
         if cleared {
             self.clear_everything();
         }
@@ -575,7 +587,7 @@ impl Life {
             .filter(|habit| !habit.tracked)
             .map(|habit| habit.habit)
             .collect();
-        for day in self.model.reminders.keys().chain(self.model.days.keys()) {
+        for day in &self.lived {
             let list: Vec<Reminder> = store
                 .reminders_for(*day)
                 .unwrap()

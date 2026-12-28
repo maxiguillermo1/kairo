@@ -286,11 +286,12 @@ final class Timeline {
     }
 
     /// Clear All Data: everything the person put in goes, here and in the core, and the screens start
-    /// over. False when some of it stayed, which `problem` then says; the screens show what is left.
+    /// over. False when some of it stayed, which `problem` then says: all of it, or a photo.
     func clearAll() async -> Bool {
         // Counted before it starts: a photo still being read belongs to what is being cleared.
         clears += 1
-        let cleared = await ask({ try $0.clearAll() }) != nil
+        let photosWent = await ask({ try $0.clearAll() })
+        let cleared = photosWent != nil
         // Only what went is forgotten. One that failed leaves the day on the screen, and what is being
         // written on it, as they were.
         if cleared {
@@ -300,7 +301,10 @@ final class Timeline {
         }
         storeReplaced += 1
         await refresh()
-        return cleared
+        if photosWent == false {
+            problem = "Your days are cleared. A photo could not be removed, and Kairo tries again each time it opens."
+        }
+        return photosWent == true
     }
 
     /// How many times Clear All Data was asked for: a photo picked before one is not added after it.
