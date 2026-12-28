@@ -167,18 +167,41 @@ impl PhotoStore {
         Ok(())
     }
 
-    /// Removes every day's photo. Other files in the folder stay.
-    pub fn clear(&mut self) -> Result<(), CoreError> {
+    /// The names of every day's photo files in the folder now, half-written ones among them.
+    pub fn names(&self) -> Result<Vec<String>, CoreError> {
+        let mut names = Vec::new();
         for entry in fs::read_dir(&self.folder).map_err(storage)? {
-            let entry = entry.map_err(storage)?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if is_part(name) || parse_name(name).is_some() {
-                fs::remove_file(entry.path()).map_err(storage)?;
+            if let Some(name) = entry.map_err(storage)?.file_name().to_str()
+                && (is_part(name) || parse_name(name).is_some())
+            {
+                names.push(name.to_owned());
             }
         }
-        self.shown.clear();
-        Ok(())
+        Ok(names)
+    }
+
+    /// Removes these photos, going on past one that will not go. Any other file in the folder, and any
+    /// name that is not a photo's, stays.
+    pub fn remove_named(&mut self, names: &[String]) -> Result<(), CoreError> {
+        let mut failed = None;
+        for name in names {
+            let gone = match parse_name(name) {
+                Some((day, stamp)) => self.forget(day, stamp),
+                None if is_part(name) => match fs::remove_file(self.folder.join(name)) {
+                    Err(err) if err.kind() != io::ErrorKind::NotFound => Err(storage(err)),
+                    _ => Ok(()),
+                },
+                None => Ok(()),
+            };
+            failed = failed.or(gone.err());
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Removes every day's photo. Other files in the folder stay.
+    pub fn clear(&mut self) -> Result<(), CoreError> {
+        let names = self.names()?;
+        self.remove_named(&names)
     }
 }
 

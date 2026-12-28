@@ -975,3 +975,82 @@ fn made_up_days_are_not_read_in_among_real_ones() {
     let other = Kairo::open(at("other.db"), at("c")).unwrap();
     assert_eq!(other.import_export(at("mine.json")).unwrap().days_added, 1);
 }
+
+/// The days go first and the photos after, and either all of it happened or the person is told what
+/// did. Days that would not go once left the person with their days and none of their photos.
+#[test]
+fn clear_all_never_takes_the_photos_of_days_that_stay() {
+    let day = "2026-06-17".to_owned();
+    for stopped in ["the days", "a copy", "a photo"] {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        std::fs::write(at("picked.jpg"), b"JPEG").unwrap();
+        let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
+        kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
+        kairo.add_day_photo(day.clone(), at("picked.jpg")).unwrap();
+        let stuck = dir.path().join("photos").join("2026-06-17.99.jpg");
+        match stopped {
+            "the days" => {
+                let other = rusqlite::Connection::open(at("kairo.db")).unwrap();
+                other
+                    .execute_batch(
+                        "CREATE TRIGGER no BEFORE DELETE ON mood_entries BEGIN SELECT RAISE(ABORT, 'no'); END",
+                    )
+                    .unwrap();
+            }
+            "a copy" => std::fs::create_dir_all(dir.path().join("kairo.db-damaged/held")).unwrap(),
+            _ => std::fs::create_dir_all(stuck.join("held")).unwrap(),
+        }
+        assert!(
+            kairo.clear_all().is_err(),
+            "{stopped} stopped it and nobody was told"
+        );
+        let (entry, photos) = (
+            kairo.entry(day.clone()).unwrap(),
+            kairo.day_photos(day.clone()).unwrap(),
+        );
+        if stopped == "a photo" {
+            // The days are gone, which is done, and what is left of the photos goes at the next open,
+            // without touching what was written in between.
+            assert!(entry.is_none());
+            kairo.set_mood(day.clone(), MoodGrade::A).unwrap();
+            drop(kairo);
+            std::fs::remove_dir_all(&stuck).unwrap();
+            std::fs::write(&stuck, b"JPEG").unwrap();
+            let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
+            assert!(
+                kairo.entry(day.clone()).unwrap().is_some(),
+                "a day written since was cleared"
+            );
+            assert!(
+                kairo.day_photos(day.clone()).unwrap().is_empty(),
+                "the photo is still there"
+            );
+        } else {
+            assert!(entry.is_some());
+            assert_eq!(photos.len(), 1, "{stopped} stayed and their photos went");
+        }
+    }
+}
+
+#[test]
+fn a_goal_on_no_day_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
+    let (real, none) = ("2026-02-28".to_owned(), "2026-02-29".to_owned());
+    assert!(kairo.add_goal(none.clone(), "Run".into(), 0).is_err());
+    assert!(
+        kairo.day_goals(real.clone()).unwrap().is_empty(),
+        "the goal was made all the same"
+    );
+    let id = kairo.add_goal(real.clone(), "Run".into(), 0).unwrap()[0]
+        .id
+        .clone();
+    assert!(kairo.remove_goal(id, none).is_err());
+    assert_eq!(
+        kairo.day_goals(real).unwrap().len(),
+        1,
+        "the goal went all the same"
+    );
+}

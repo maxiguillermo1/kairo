@@ -469,7 +469,8 @@ pub struct Kairo {
     /// This phone's own id, kept in the file since its first open.
     device: String,
     rescued_from: Option<i64>,
-    /// There while Clear All Data runs.
+    /// There while Clear All Data runs: empty until the days are gone, then the names of the photos
+    /// still to go.
     clearing: PathBuf,
 }
 
@@ -567,6 +568,20 @@ impl Kairo {
             .collect())
     }
 
+    /// Writes the mark whole under its name, or leaves the one that was there.
+    fn mark_clearing(&self, names: &str) -> std::io::Result<()> {
+        let coming = self.clearing.with_extension("db-clearing-coming");
+        std::fs::write(&coming, names)?;
+        std::fs::File::open(&coming)?.sync_all()?;
+        std::fs::rename(&coming, &self.clearing)
+    }
+
+    fn unmark(&self) -> Result<(), KairoError> {
+        std::fs::remove_file(&self.clearing).map_err(|err| KairoError::Storage {
+            message: format!("the mark of Clear All Data stayed: {err}"),
+        })
+    }
+
     fn store(&self) -> Result<MutexGuard<'_, Store>, KairoError> {
         self.store.lock().map_err(|_| KairoError::Storage {
             message: "an earlier change failed partway; open Kairo again".to_owned(),
@@ -599,8 +614,21 @@ impl Kairo {
             },
         };
         // Clear All Data was cut short: the person asked for all of it to go, so the rest goes now.
-        if kairo.clearing.exists() {
-            kairo.clear_all()?;
+        match std::fs::read_to_string(&kairo.clearing) {
+            Ok(names) if names.is_empty() => kairo.clear_all()?,
+            // The days had gone and these photos had not. What was written since stays.
+            Ok(names) => {
+                let names: Vec<String> = names.lines().map(str::to_owned).collect();
+                if kairo.photos()?.remove_named(&names).is_ok() {
+                    kairo.unmark()?;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(KairoError::Storage {
+                    message: format!("the mark of Clear All Data could not be read: {err}"),
+                });
+            }
         }
         Ok(Arc::new(kairo))
     }
@@ -701,6 +729,8 @@ impl Kairo {
 
     /// Makes a goal of showing up on `days` days (30 when 0), and returns the day's goals.
     pub fn add_goal(&self, day: String, title: String, days: u32) -> Result<Vec<DayGoal>, KairoError> {
+        // The day is read before anything changes, so a bad one changes nothing.
+        Day::parse(&day)?;
         let length =
             std::num::NonZeroU32::new(if days == 0 { GOAL_DAYS } else { days }).map(GoalLength::Days);
         self.store()?.create_goal(
@@ -722,6 +752,7 @@ impl Kairo {
 
     /// Removes the goal and its days, and returns the day's goals.
     pub fn remove_goal(&self, id: String, day: String) -> Result<Vec<DayGoal>, KairoError> {
+        Day::parse(&day)?;
         self.store()?.delete_goal(&id, wall_ms())?;
         self.day_goals(day)
     }
@@ -933,25 +964,35 @@ impl Kairo {
         })
     }
 
-    /// Removes everything the person has put in: days, habits, reminders and day photos. A mark is
+    /// Removes everything the person has put in: days, habits, reminders and day photos. The days go
+    /// first, all or none, and the photos after, so days that would not go still have theirs. A mark is
     /// set down first and taken up last, so one that was cut short is finished by the next open.
     pub fn clear_all(&self) -> Result<(), KairoError> {
-        let marked = |err: std::io::Error| KairoError::Storage {
+        self.mark_clearing("").map_err(|err| KairoError::Storage {
             message: format!("nothing was cleared: {err}"),
-        };
-        std::fs::File::create(&self.clearing)
-            .and_then(|mark| mark.sync_all())
-            .map_err(marked)?;
+        })?;
         let cleared = self
             .photos()
-            .and_then(|mut photos| Ok(photos.clear()?))
-            .and_then(|()| Ok(self.store()?.clear_all()?));
-        // Taken up when it failed too: the person is told, and what they write next must not be
-        // cleared by the next open. Only a kill leaves it.
-        let unmarked = std::fs::remove_file(&self.clearing).map_err(|err| KairoError::Storage {
-            message: format!("the mark of Clear All Data stayed: {err}"),
-        });
-        cleared.and(unmarked)
+            .and_then(|photos| Ok(photos.names()?))
+            .and_then(|names| {
+                self.store()?.clear_all()?;
+                Ok(names)
+            });
+        let names = match cleared {
+            Ok(names) => names,
+            // Nothing went. The mark is taken up, since what is written next must not be cleared by the
+            // next open. Only a kill leaves it.
+            Err(err) => return self.unmark().and(Err(err)),
+        };
+        // From here the next open owes only these photos.
+        let listed = names.is_empty() || self.mark_clearing(&names.join("\n")).is_ok();
+        let gone = self
+            .photos()
+            .and_then(|mut photos| Ok(photos.remove_named(&names)?));
+        if gone.is_ok() || !listed {
+            self.unmark()?;
+        }
+        gone
     }
 
     /// Gives the demo year's days things besides their moods, a fixed few each, so what a day
