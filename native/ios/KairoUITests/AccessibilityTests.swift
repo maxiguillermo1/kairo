@@ -204,10 +204,18 @@ final class AccessibilityTests: XCTestCase {
         let texts = all.filter { $0.elementType == .staticText }
         // A read that came back without the screen's text would measure nothing and pass.
         XCTAssertFalse(texts.isEmpty, "\(screen): no text was read at the largest size, so none was measured")
+        var clear = texts.filter { text in
+            !text.label.isEmpty && !text.frame.isEmpty && whole.frame.contains(text.frame) && !skip.contains { $0.intersects(text.frame) }
+        }
+        if clear.isEmpty, !Self.nothingToMeasure.contains(screen) {
+            // At this size a short sheet can have one text part way under its bar and the next past the
+            // foot of the screen. How tall a text is does not depend on where it is, so then every text
+            // is measured that is not itself in a bar or a wheel.
+            clear = Self.ownTexts(in: whole)
+        }
         var measured = 0
-        for text in texts {
+        for text in clear {
             let frame = text.frame
-            guard !text.label.isEmpty, !frame.isEmpty, whole.frame.contains(frame), !skip.contains(where: { $0.intersects(frame) }) else { continue }
             measured += 1
             if frame.height < 30 {
                 print("AUDIT FOUND | \(screen) | small | '\(text.label.prefix(60))' is \(Int(frame.height)) points tall at the largest text")
@@ -227,6 +235,14 @@ final class AccessibilityTests: XCTestCase {
     /// Screens where every text is the system's own (a bar, the segments, a picker's wheel) or is in
     /// the picture that is shared, which has one size whatever the text size is.
     private static let nothingToMeasure: Set<String> = ["Share Year"]
+
+    /// The app's own texts under `root`: not those inside something the system draws and sizes.
+    private static func ownTexts(in root: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
+        let systems: Set<XCUIElement.ElementType> = [.navigationBar, .tabBar, .segmentedControl, .picker, .pickerWheel, .datePicker, .statusBar, .keyboard]
+        if systems.contains(root.elementType) { return [] }
+        let mine = root.elementType == .staticText && !root.label.isEmpty && !root.frame.isEmpty ? [root] : []
+        return mine + root.children.flatMap { ownTexts(in: $0) }
+    }
 
     /// The whole screen as one tree, read once. Three tries, as the audit has, for a stalled CI Mac.
     private static func read(_ app: XCUIApplication) -> (any XCUIElementSnapshot)? {
