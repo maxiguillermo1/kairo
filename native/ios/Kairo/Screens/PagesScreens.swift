@@ -74,6 +74,8 @@ struct PageHeader<Title: View, Buttons: View>: View {
             HStack(spacing: Space.s) { buttons() }
                 .padding(.bottom, 6)
         }
+        // At the largest sizes it is a column, only as wide as its words, and a wide page centered it.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, room.head)
     }
 }
