@@ -125,8 +125,10 @@ pub struct Store {
     pub(crate) conn: Connection,
     /// None in memory.
     pub(crate) path: Option<PathBuf>,
-    /// SQLite's count of rows this connection had changed when the copy beside the store was made.
-    pub(crate) copied_at: u64,
+    /// SQLite's count of rows this connection had changed when the copy beside the store was last
+    /// known to hold everything. None until that is looked at: what an earlier run changed before
+    /// it was killed is not in this connection's count.
+    pub(crate) copied_at: Option<u64>,
 }
 
 impl Store {
@@ -269,7 +271,7 @@ impl Store {
         Ok(Store {
             conn,
             path: None,
-            copied_at: 0,
+            copied_at: None,
         })
     }
 
@@ -516,6 +518,7 @@ impl Store {
              ON CONFLICT(date) DO UPDATE SET removed_at_ms = excluded.removed_at_ms",
             params![day.key(), at],
         )?;
+        Store::forget_copies(self.path.as_deref())?;
         tx.commit()?;
         self.forget_old_pages()?;
         Ok(true)
@@ -681,6 +684,7 @@ impl Store {
             "DELETE FROM mood_entries; DELETE FROM removed_days; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;
              DELETE FROM goals; DELETE FROM goal_progress;",
         )?;
+        Store::forget_copies(self.path.as_deref())?;
         tx.commit()?;
         self.forget_old_pages()
     }
@@ -691,7 +695,7 @@ impl Store {
     fn forget_old_pages(&self) -> Result<(), CoreError> {
         self.conn
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        self.forget_copies()
+        Ok(())
     }
 
     /// This phone's own id, which goes into the ids of things made here. The first call keeps

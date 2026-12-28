@@ -909,3 +909,52 @@ fn the_days_of_a_year_that_have_come_are_counted_through_today() {
     );
     assert_eq!((so_far(2026, "2026-01-01"), so_far(2027, "2026-12-31")), (1, 0));
 }
+
+/// Clear All Data takes the photos and then the days. A kill between the two left the days there
+/// with their photos gone, after the person had asked for all of it to go.
+#[test]
+fn clear_all_cut_short_is_finished_by_the_next_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    std::fs::write(at("picked.jpg"), b"JPEG").unwrap();
+    let day = "2026-03-01".to_owned();
+    {
+        let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+        kairo.set_mood(day.clone(), MoodGrade::A).unwrap();
+        kairo.add_day_photo(day.clone(), at("picked.jpg")).unwrap();
+        kairo.keep_copy().unwrap();
+    }
+    // As a kill right after the person said yes leaves it.
+    std::fs::write(at("kairo.db-clearing"), b"").unwrap();
+    let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+    assert!(
+        kairo.entry(day.clone()).unwrap().is_none(),
+        "the day is still there"
+    );
+    assert!(kairo.day_photos(day.clone()).unwrap().is_empty());
+    assert!(!dir.path().join("kairo.db-copy").exists());
+    // Once: what is written next is not cleared by a later open.
+    kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
+    drop(kairo);
+    let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+    assert!(kairo.entry(day).unwrap().is_some());
+}
+
+/// One that failed and said so is over: what the person writes next is theirs to keep.
+#[test]
+fn clear_all_that_failed_does_not_clear_what_is_written_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+    // A copy that will not go stops the clearing.
+    std::fs::create_dir_all(dir.path().join("kairo.db-damaged").join("held")).unwrap();
+    assert!(kairo.clear_all().is_err());
+    let day = "2026-03-01".to_owned();
+    kairo.set_mood(day.clone(), MoodGrade::A).unwrap();
+    drop(kairo);
+    let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+    assert!(
+        kairo.entry(day).unwrap().is_some(),
+        "a day written after a failed clear was cleared"
+    );
+}

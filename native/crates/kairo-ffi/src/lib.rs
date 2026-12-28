@@ -469,6 +469,13 @@ pub struct Kairo {
     /// This phone's own id, kept in the file since its first open.
     device: String,
     rescued_from: Option<i64>,
+    /// There while Clear All Data runs.
+    clearing: PathBuf,
+}
+
+/// `kairo.db` marks a Clear All Data under way at `kairo.db-clearing`.
+fn clearing_mark(path: &str) -> PathBuf {
+    PathBuf::from(format!("{path}-clearing"))
 }
 
 fn paths(files: Vec<PathBuf>) -> Vec<String> {
@@ -573,6 +580,7 @@ impl Kairo {
     /// The file's own folder must exist.
     #[uniffi::constructor]
     pub fn open(path: String, photos_folder: String) -> Result<Arc<Self>, KairoError> {
+        let clearing = clearing_mark(&path);
         let (mut store, opened) = Store::open_or_rescue(&PathBuf::from(path))?;
         // Random bits from the standard library's hasher seed. Only the first open's are kept.
         let candidate = format!(
@@ -580,15 +588,21 @@ impl Kairo {
             RandomState::new().build_hasher().finish() & 0xffff_ffff_ffff
         );
         let device = store.device_id(&candidate)?;
-        Ok(Arc::new(Self {
+        let kairo = Self {
             store: Mutex::new(store),
             photos: Mutex::new(PhotoStore::open(&PathBuf::from(photos_folder))?),
             device,
+            clearing,
             rescued_from: match opened {
                 Opened::AsKept => None,
                 Opened::FromCopy(made) => Some(ms_of(made)),
             },
-        }))
+        };
+        // Clear All Data was cut short: the person asked for all of it to go, so the rest goes now.
+        if kairo.clearing.exists() {
+            kairo.clear_all()?;
+        }
+        Ok(Arc::new(kairo))
     }
 
     /// When the store was found damaged as it opened and its copy took its place: the time that
@@ -919,11 +933,25 @@ impl Kairo {
         })
     }
 
-    /// Removes everything the person has put in: days, habits, reminders and day photos.
+    /// Removes everything the person has put in: days, habits, reminders and day photos. A mark is
+    /// set down first and taken up last, so one that was cut short is finished by the next open.
     pub fn clear_all(&self) -> Result<(), KairoError> {
-        self.photos()?.clear()?;
-        self.store()?.clear_all()?;
-        Ok(())
+        let marked = |err: std::io::Error| KairoError::Storage {
+            message: format!("nothing was cleared: {err}"),
+        };
+        std::fs::File::create(&self.clearing)
+            .and_then(|mark| mark.sync_all())
+            .map_err(marked)?;
+        let cleared = self
+            .photos()
+            .and_then(|mut photos| Ok(photos.clear()?))
+            .and_then(|()| Ok(self.store()?.clear_all()?));
+        // Taken up when it failed too: the person is told, and what they write next must not be
+        // cleared by the next open. Only a kill leaves it.
+        let unmarked = std::fs::remove_file(&self.clearing).map_err(|err| KairoError::Storage {
+            message: format!("the mark of Clear All Data stayed: {err}"),
+        });
+        cleared.and(unmarked)
     }
 
     /// Gives the demo year's days things besides their moods, a fixed few each, so what a day

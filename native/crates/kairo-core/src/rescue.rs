@@ -120,7 +120,14 @@ impl Store {
         let Some(path) = &self.path else { return Ok(false) };
         let copy = beside(path, "-copy");
         let changes = self.conn.total_changes();
-        if changes == self.copied_at && copy.exists() {
+        let fresh = match self.copied_at {
+            Some(at) => at == changes && copy.exists(),
+            // The first time since this store was opened, its count says nothing about what was
+            // changed before a kill, so the copy itself is read and compared.
+            None => self.same_as(&copy).unwrap_or(false),
+        };
+        if fresh {
+            self.copied_at = Some(changes);
             return Ok(false);
         }
         self.sound()?;
@@ -131,13 +138,52 @@ impl Store {
             .and_then(|file| file.sync_all())
             .map_err(files)?;
         fs::rename(&coming, copy).map_err(files)?;
-        self.copied_at = changes;
+        self.copied_at = Some(changes);
         Ok(true)
     }
 
-    /// Removes every other file that could still hold what the person just deleted.
-    pub(crate) fn forget_copies(&self) -> Result<(), CoreError> {
-        let Some(path) = &self.path else { return Ok(()) };
+    /// True when the copy is sound and holds what this store holds, row for row. A difference that is
+    /// not one costs a copy; a missed one would leave the copy old, so anything unread is a difference.
+    fn same_as(&self, copy: &Path) -> Result<bool, CoreError> {
+        Store::usable_copy(copy)?;
+        let copy = rusqlite::Connection::open_with_flags(copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let tables = |conn: &rusqlite::Connection| -> Result<Vec<(String, String)>, rusqlite::Error> {
+            conn.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        };
+        let mine = tables(&self.conn)?;
+        if mine != tables(&copy)? {
+            return Ok(false);
+        }
+        for (table, _) in mine {
+            // Every table is WITHOUT ROWID, so both are read in the order of their keys.
+            let all = format!("SELECT * FROM \"{table}\"");
+            let (mut here, mut there) = (self.conn.prepare(&all)?, copy.prepare(&all)?);
+            let columns = here.column_count();
+            let (mut here, mut there) = (here.query([])?, there.query([])?);
+            loop {
+                match (here.next()?, there.next()?) {
+                    (None, None) => break,
+                    (Some(a), Some(b)) => {
+                        for column in 0..columns {
+                            if a.get_ref(column)? != b.get_ref(column)? {
+                                return Ok(false);
+                            }
+                        }
+                    }
+                    _ => return Ok(false),
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Removes every other file that could still hold what the person is deleting.
+    /// Called before the deletion is committed: cut short between the two, a deleted day is never
+    /// left in a copy that could bring it back.
+    pub(crate) fn forget_copies(path: Option<&Path>) -> Result<(), CoreError> {
+        let Some(path) = path else { return Ok(()) };
         for end in ["-copy", "-copy-coming", "-coming", "-damaged"] {
             remove(&beside(path, end))?;
         }
@@ -373,6 +419,64 @@ mod tests {
         }
     }
 
+    /// Killed after an edit and before the next copy: the next launch counts no change of its own,
+    /// and must still see that the copy is from before the edit.
+    #[test]
+    fn a_change_made_before_a_kill_is_copied_at_the_next_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        let mut store = Store::open(&path).unwrap();
+        store.set_mood(day(0), Mood::B, 1).unwrap();
+        store.keep_copy().unwrap();
+        store.set_note(day(0), "after the copy", 2).unwrap();
+        // Killed: no close.
+        std::mem::forget(store);
+        let mut next = Store::open_or_rescue(&path).unwrap().0;
+        assert!(next.keep_copy().unwrap(), "the copy was taken for a fresh one");
+        assert!(!next.keep_copy().unwrap(), "and then made again for nothing");
+        drop(next);
+        damage(&path, 0);
+        let (store, _) = Store::open_or_rescue(&path).unwrap();
+        assert_eq!(store.entry(day(0)).unwrap().unwrap().note, "after the copy");
+    }
+
+    /// A copy that is itself damaged is no copy, whether or not anything changed since.
+    #[test]
+    fn a_damaged_copy_is_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        assert!(Store::open(&path).unwrap().keep_copy().unwrap());
+        damage(&beside(&path, "-copy"), 20_000);
+        assert!(Store::open(&path).unwrap().keep_copy().unwrap());
+        assert!(Store::usable_copy(&beside(&path, "-copy")).is_ok());
+    }
+
+    /// The copies go first and the day after them, so a kill between the two can leave a day still
+    /// to be deleted and never a deleted day in a copy. Here a copy that will not go stands for the
+    /// kill: the day must then still be there, and the person is told.
+    #[test]
+    fn nothing_is_deleted_while_a_copy_still_holds_it() {
+        for clear_everything in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            kept(&path);
+            fs::create_dir(beside(&path, "-damaged")).unwrap();
+            fs::write(beside(&path, "-damaged").join("held"), b"x").unwrap();
+            let mut store = Store::open(&path).unwrap();
+            let said = if clear_everything {
+                store.clear_all()
+            } else {
+                store.delete_day(day(0), 9_000).map(|_| ())
+            };
+            assert!(said.is_err());
+            assert!(
+                store.entry(day(0)).unwrap().is_some(),
+                "the day went and a copy of it stayed"
+            );
+        }
+    }
+
     /// A newer Kairo's file is whole. Going back to a copy would throw its days away.
     #[test]
     fn a_newer_kairos_file_is_not_damage() {
@@ -410,7 +514,7 @@ mod tests {
                     continue;
                 };
                 let sound = store.sound().is_ok();
-                store.copied_at = u64::MAX;
+                store.copied_at = None;
                 if store.keep_copy().is_ok() {
                     assert!(sound, "a store damaged at {at} was copied");
                 } else {
