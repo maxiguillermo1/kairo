@@ -57,15 +57,32 @@ struct Pile {
     func edge(_ below: Int, out: CGFloat = 1) -> Path {
         let over = front.offsetBy(dx: step * CGFloat(below - 1), dy: step * CGFloat(below - 1))
         let under = over.offsetBy(dx: step * out, dy: step * out)
-        return Pile.sheet(under, page: 1).subtracting(Pile.sheet(over.insetBy(dx: -gap, dy: -gap), page: 1))
+        let cover = over.insetBy(dx: -gap, dy: -gap)
+        let round = under.width * Pile.round
+        guard under.maxX > cover.maxX, under.maxX - cover.maxX < round else { return Path() }
+        // Drawn as the one narrow shape it is. Taking one page's path from the other's gives the same
+        // picture and is slow, and a month has some sixty of these.
+        let coverRound = cover.width * Pile.round
+        let start = Angle(radians: -acos((cover.maxX - (under.maxX - round)) / round))
+        let end = Angle(radians: .pi - asin((cover.maxY - (under.maxY - round)) / round))
+        var path = Path()
+        path.addArc(center: CGPoint(x: under.maxX - round, y: under.minY + round), radius: round, startAngle: start, endAngle: .zero, clockwise: false)
+        path.addArc(center: CGPoint(x: under.maxX - round, y: under.maxY - round), radius: round, startAngle: .zero, endAngle: .degrees(90), clockwise: false)
+        path.addArc(center: CGPoint(x: under.minX + round, y: under.maxY - round), radius: round, startAngle: .degrees(90), endAngle: end, clockwise: false)
+        path.addArc(center: CGPoint(x: cover.maxX - coverRound, y: cover.maxY - coverRound), radius: coverRound, startAngle: .degrees(90), endAngle: .zero, clockwise: true)
+        path.closeSubpath()
+        return path
     }
+
+    /// A page's corner, as a part of its side; a dot's is half.
+    private static let round: CGFloat = 0.21
 
     /// Fainter the deeper it lies.
     static func strength(_ below: Int) -> Double { [1, 0.62, 0.42, 0.28][min(below, most - 1)] }
 
     private static func sheet(_ rect: CGRect, page: CGFloat) -> Path {
         // A spring overshoots, so what it gives is held to what can be drawn.
-        let round = 0.5 - 0.29 * min(max(page, 0), 1)
+        let round = 0.5 - (0.5 - Pile.round) * min(max(page, 0), 1)
         return Path(roundedRect: rect, cornerRadius: rect.width * round, style: .circular)
     }
 }
