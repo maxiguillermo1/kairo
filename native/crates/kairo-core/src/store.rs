@@ -8,6 +8,7 @@ use crate::{ChangeClock, CoreError, Day, Habit, HabitDay, Mood};
 /// The schema this build writes. `PRAGMA user_version` holds the file's.
 const SCHEMA_VERSION: i64 = 7;
 const CLOCK_KEY: &str = "change_clock_ms";
+const PHOTOS_OWED_KEY: &str = "photos_owed";
 
 /// A reminder is one line. The React Native app's limit, so its reminders come in whole.
 pub const REMINDER_TITLE_MAX_CHARS: usize = 200;
@@ -748,14 +749,52 @@ impl Store {
     /// The phone's own id and the change clock stay, so what is made next still orders after
     /// everything made before.
     pub fn clear_all(&mut self) -> Result<(), CoreError> {
+        self.clear_all_owing(&[])
+    }
+
+    /// `clear_all`, and in the same transaction a note of the photos that go with it, which are files
+    /// and can only go afterwards. So the days are gone and the photos owed, or nothing happened:
+    /// no kill and no failed write leaves a clear that is still to come, which could take what was
+    /// written since.
+    pub fn clear_all_owing(&mut self, photos: &[String]) -> Result<(), CoreError> {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM mood_entries; DELETE FROM removed_days; DELETE FROM habit_checks; DELETE FROM habit_tracking; DELETE FROM reminders;
              DELETE FROM goals; DELETE FROM goal_progress;",
         )?;
+        if !photos.is_empty() {
+            tx.execute(
+                "INSERT INTO kairo_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![PHOTOS_OWED_KEY, photos.join("\n")],
+            )?;
+        }
         Store::forget_copies(self.path.as_deref())?;
         tx.commit()?;
         self.forget_old_pages();
+        Ok(())
+    }
+
+    /// The names of the photos a Clear All Data still has to remove.
+    pub fn photos_owed(&self) -> Result<Vec<String>, CoreError> {
+        let owed: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM kairo_meta WHERE key = ?1",
+                params![PHOTOS_OWED_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(owed
+            .iter()
+            .flat_map(|names| names.lines())
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Every photo owed is gone.
+    pub fn photos_settled(&mut self) -> Result<(), CoreError> {
+        self.conn
+            .execute("DELETE FROM kairo_meta WHERE key = ?1", params![PHOTOS_OWED_KEY])?;
         Ok(())
     }
 

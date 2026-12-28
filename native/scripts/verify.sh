@@ -28,6 +28,22 @@ step "Rust tests"
 cargo test --workspace 2>&1 | tee "$LOGS/cargo.log" || fail "cargo test"
 python3 scripts/check_test_log.py cargo "$LOGS/cargo.log" --at-least "$CORE_TESTS_AT_LEAST" || fail "the Rust test count"
 
+step "The store on a disk with no room left"
+code=0
+bash scripts/full-disk.sh || code=$?
+# 3 is "a small disk cannot be made here". On CI that is a failure, not a skip.
+if [ "$code" = 3 ] && [ -z "${CI:-}" ]; then echo "(not a pass: CI runs it)"; elif [ "$code" != 0 ]; then fail "the store on a full disk"; fi
+
+step "Clear All Data with every file operation failing in turn, one and two at a time"
+if command -v strace > /dev/null; then
+  (cd crates/kairo-ffi && cargo test --test failing_files -- --ignored --exact --nocapture whatever_file_operation_fails_clear_all_does_what_it_said) 2>&1 | tee "$LOGS/failing.log" || fail "a file operation that fails"
+  grep -q "^test result: ok. 1 passed" "$LOGS/failing.log" || fail "the failing-files test did not run"
+elif [ -n "${CI:-}" ]; then
+  fail "strace is needed on CI"
+else
+  echo "NOT CHECKED: strace is not here (not a pass: CI runs it)"
+fi
+
 step "The test-run check catches planted logs"
 python3 scripts/check_test_log.py --self-test
 

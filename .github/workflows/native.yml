@@ -29,6 +29,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - name: strace, which makes file operations fail for the failing-files test
+        run: sudo apt-get install -y --no-install-recommends strace
       # The same command a person runs: one list of checks, not two that drift apart.
       - name: Every check (native/scripts/verify.sh)
         run: bash scripts/verify.sh

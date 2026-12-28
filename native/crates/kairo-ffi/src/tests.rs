@@ -920,34 +920,38 @@ fn the_days_of_a_year_that_have_come_are_counted_through_today() {
     assert_eq!((so_far(2026, "2026-01-01"), so_far(2027, "2026-12-31")), (1, 0));
 }
 
-/// Clear All Data takes the photos and then the days. A kill between the two left the days there
-/// with their photos gone, after the person had asked for all of it to go.
+/// A kill after the days went and before their photos did: the next open removes the photos, once.
 #[test]
 fn clear_all_cut_short_is_finished_by_the_next_open() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
     std::fs::write(at("picked.jpg"), b"JPEG").unwrap();
     let day = "2026-03-01".to_owned();
+    let open = || Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
     {
-        let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+        let kairo = open();
         kairo.set_mood(day.clone(), MoodGrade::A).unwrap();
         kairo.add_day_photo(day.clone(), at("picked.jpg")).unwrap();
         kairo.keep_copy().unwrap();
+        let photos = kairo.photos().unwrap().names().unwrap();
+        kairo.store().unwrap().clear_all_owing(&photos).unwrap();
+        assert_eq!(kairo.day_photos(day.clone()).unwrap().len(), 1);
     }
-    // As a kill right after the person said yes leaves it.
-    std::fs::write(at("kairo.db-clearing"), b"").unwrap();
-    let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
+    let kairo = open();
     assert!(
         kairo.entry(day.clone()).unwrap().is_none(),
         "the day is still there"
     );
     assert!(kairo.day_photos(day.clone()).unwrap().is_empty());
     assert!(!dir.path().join("kairo.db-copy").exists());
-    // Once: what is written next is not cleared by a later open.
+    assert!(kairo.store().unwrap().photos_owed().unwrap().is_empty());
+    // Once: what is kept next is not cleared by a later open.
     kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
+    kairo.add_day_photo(day.clone(), at("picked.jpg")).unwrap();
     drop(kairo);
-    let kairo = Kairo::open(at("kairo.db"), at("day-photos")).unwrap();
-    assert!(kairo.entry(day).unwrap().is_some());
+    let kairo = open();
+    assert!(kairo.entry(day.clone()).unwrap().is_some());
+    assert_eq!(kairo.day_photos(day).unwrap().len(), 1);
 }
 
 /// One that failed and said so is over: what the person writes next is theirs to keep.
@@ -1091,36 +1095,18 @@ fn days_still_to_come_are_kept_and_not_counted() {
     assert_eq!(change("2026-02-10"), None);
 }
 
-/// A clear cut short by a kill, and an open that cannot finish it: it is still owed.
+/// Kairo once marked a clear under way in a file beside the store. One that outlived its clear took
+/// what was written since, so whatever it says it clears nothing.
 #[test]
-fn a_clear_cut_short_stays_owed_until_it_is_done() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
-    let open = || Kairo::open(at("kairo.db"), at("photos"));
-    let day = "2026-06-17".to_owned();
-    open().unwrap().set_mood(day.clone(), MoodGrade::B).unwrap();
-    std::fs::write(at("kairo.db-clearing"), "").unwrap();
-    std::fs::create_dir_all(at("kairo.db-damaged/held")).unwrap();
-    assert!(open().is_err());
-    std::fs::remove_dir_all(at("kairo.db-damaged")).unwrap();
-    assert!(
-        open().unwrap().entry(day).unwrap().is_none(),
-        "days asked to be cleared are back"
-    );
-    assert!(!dir.path().join("kairo.db-clearing").exists());
-}
-
-/// A mark that could not be taken up after the clear was settled must not clear what came after it.
-#[test]
-fn a_settled_mark_left_behind_clears_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
-    let day = "2026-06-17".to_owned();
-    let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
-    kairo.set_mood(day.clone(), MoodGrade::B).unwrap();
-    drop(kairo);
-    std::fs::write(at("kairo.db-clearing"), "\n").unwrap();
-    let kairo = Kairo::open(at("kairo.db"), at("photos")).unwrap();
-    assert!(kairo.entry(day).unwrap().is_some());
-    assert!(!dir.path().join("kairo.db-clearing").exists());
+fn a_mark_left_by_an_older_kairo_clears_nothing() {
+    for said in ["", "\n", "\n2026-06-17.99.jpg"] {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let day = "2026-06-17".to_owned();
+        let open = || Kairo::open(at("kairo.db"), at("photos")).unwrap();
+        open().set_mood(day.clone(), MoodGrade::B).unwrap();
+        std::fs::write(at("kairo.db-clearing"), said).unwrap();
+        assert!(open().entry(day).unwrap().is_some(), "{said:?} cleared a day");
+        assert!(!dir.path().join("kairo.db-clearing").exists());
+    }
 }

@@ -474,14 +474,6 @@ pub struct Kairo {
     /// This phone's own id, kept in the file since its first open.
     device: String,
     rescued_from: Option<i64>,
-    /// There while Clear All Data runs. Empty, everything is still to go. With lines in it the days are
-    /// settled, and each line that names a photo is one still to go.
-    clearing: PathBuf,
-}
-
-/// `kairo.db` marks a Clear All Data under way at `kairo.db-clearing`.
-fn clearing_mark(path: &str) -> PathBuf {
-    PathBuf::from(format!("{path}-clearing"))
 }
 
 fn paths(files: Vec<PathBuf>) -> Vec<String> {
@@ -573,55 +565,14 @@ impl Kairo {
             .collect())
     }
 
-    /// `asked` just now, or owed since a clear that was cut short.
-    fn clear(&self, asked: bool) -> Result<(), KairoError> {
-        self.mark_clearing("").map_err(|err| KairoError::Storage {
-            message: format!("nothing was cleared: {err}"),
-        })?;
-        let cleared = self
-            .photos()
-            .and_then(|photos| Ok(photos.names()?))
-            .and_then(|names| {
-                self.store()?.clear_all()?;
-                Ok(names)
-            });
-        let names = match cleared {
-            Ok(names) => names,
-            // Nothing went. A person who just asked is told, and may write more, so nothing may still be
-            // owed. One owed from before stays owed: they were never told it had not happened.
-            Err(err) => {
-                if asked {
-                    self.settle(&[]);
-                }
-                return Err(err);
-            }
-        };
-        // From here the next open owes these photos at most, never the days written since.
-        self.settle(&names);
-        let gone = self
-            .photos()
-            .and_then(|mut photos| Ok(photos.remove_named(&names)?));
-        if gone.is_ok() && !names.is_empty() {
-            self.settle(&[]);
+    /// Removes the photos a Clear All Data still owes.
+    fn remove_owed_photos(&self) -> Result<(), KairoError> {
+        let owed = self.store()?.photos_owed()?;
+        if owed.is_empty() {
+            return Ok(());
         }
-        gone
-    }
-
-    /// Leaves only `names` owed. With none the mark goes, and if it will not go it says that nothing is
-    /// owed, so the next open clears nothing.
-    fn settle(&self, names: &[String]) {
-        let written = self.mark_clearing(&format!("\n{}", names.join("\n"))).is_ok();
-        if names.is_empty() || !written {
-            let _ = std::fs::remove_file(&self.clearing);
-        }
-    }
-
-    /// Writes the mark whole under its name, or leaves the one that was there.
-    fn mark_clearing(&self, names: &str) -> std::io::Result<()> {
-        let coming = self.clearing.with_extension("db-clearing-coming");
-        std::fs::write(&coming, names)?;
-        std::fs::File::open(&coming)?.sync_all()?;
-        std::fs::rename(&coming, &self.clearing)
+        self.photos()?.remove_named(&owed)?;
+        Ok(self.store()?.photos_settled()?)
     }
 
     fn store(&self) -> Result<MutexGuard<'_, Store>, KairoError> {
@@ -637,7 +588,9 @@ impl Kairo {
     /// The file's own folder must exist.
     #[uniffi::constructor]
     pub fn open(path: String, photos_folder: String) -> Result<Arc<Self>, KairoError> {
-        let clearing = clearing_mark(&path);
+        // Until 2026-12-28 a Clear All Data under way was marked in a file, which could outlive it and
+        // clear what was written since. One left behind clears nothing now.
+        let _ = std::fs::remove_file(format!("{path}-clearing"));
         let (mut store, opened) = Store::open_or_rescue(&PathBuf::from(path))?;
         // Random bits from the standard library's hasher seed. Only the first open's are kept.
         let candidate = format!(
@@ -649,29 +602,14 @@ impl Kairo {
             store: Mutex::new(store),
             photos: Mutex::new(PhotoStore::open(&PathBuf::from(photos_folder))?),
             device,
-            clearing,
             rescued_from: match opened {
                 Opened::AsKept => None,
                 Opened::FromCopy(made) => Some(ms_of(made)),
             },
         };
-        // Clear All Data was cut short: the person asked for all of it to go, so the rest goes now.
-        match std::fs::read_to_string(&kairo.clearing) {
-            Ok(names) if names.is_empty() => kairo.clear(false)?,
-            // The days had gone and these photos had not. What was written since stays.
-            Ok(names) => {
-                let names: Vec<String> = names.lines().map(str::to_owned).collect();
-                if kairo.photos()?.remove_named(&names).is_ok() {
-                    kairo.settle(&[]);
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => {
-                return Err(KairoError::Storage {
-                    message: format!("the mark of Clear All Data could not be read: {err}"),
-                });
-            }
-        }
+        // The days of a Clear All Data went and a photo of it did not. Tried again at each open, and
+        // no reason to keep a person from their days.
+        let _ = kairo.remove_owed_photos();
         Ok(Arc::new(kairo))
     }
 
@@ -1001,10 +939,19 @@ impl Kairo {
     }
 
     /// Removes everything the person has put in: days, habits, reminders and day photos. The days go
-    /// first, all or none, and the photos after, so days that would not go still have theirs. A mark is
-    /// set down first and taken up last, so one that was cut short is finished by the next open.
+    /// first, all or none, so days that would not go still have their photos. What cannot be removed
+    /// now goes at the next open.
     pub fn clear_all(&self) -> Result<(), KairoError> {
-        self.clear(true)
+        let photos = self.photos()?.names()?;
+        self.store()?
+            .clear_all_owing(&photos)
+            .map_err(|err| KairoError::Storage {
+                message: format!("Kairo could not clear your data. {err}"),
+            })?;
+        self.remove_owed_photos().map_err(|_| KairoError::Storage {
+            message: "Your days are cleared. A photo could not be removed, and Kairo tries again when it next opens."
+                .to_owned(),
+        })
     }
 
     /// Gives the demo year's days things besides their moods, a fixed few each, so what a day
