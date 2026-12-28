@@ -15,7 +15,9 @@ final class FoldTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-pagesLook", "YES", "-KairoStage", poses, "-KairoStore", store ?? "fold-\(UUID().uuidString).db"] + arguments
         app.launch()
-        XCTAssertTrue(app.buttons["stage-next"].waitForExistence(timeout: 40), "the stage never opened")
+        // One pose has no button to the next, only the app on its stage.
+        let there = poses.contains(",") ? app.buttons["stage-next"] : app.descendants(matching: .any).matching(identifier: "pages-tabs").firstMatch
+        XCTAssertTrue(there.waitForExistence(timeout: 40), "the stage never opened")
         return app
     }
 
@@ -142,32 +144,32 @@ final class FoldTests: XCTestCase {
         XCTAssertTrue(wait(10) { note.isEnabled })
         note.tap()
         XCTAssertTrue(wait(10) { self.keyboard(on: note) }, "the note never took the keyboard")
-        note.typeText("by the rier")
-        // The cursor goes back between the i and the e, where a letter is missing.
-        note.typeText(String(repeating: XCUIKeyboardKey.leftArrow.rawValue, count: 2))
+        note.typeText("by the rr")
+        // The cursor goes back between the two r's, and "ive" is written there a letter a pose.
+        app.buttons["stage-back"].tap()
         fold(app, to: "open")
         picture("typing-open")
         XCTAssertTrue(wait(8) { note.exists && self.keyboard(on: note) }, "opened, the keyboard went")
-        XCTAssertEqual(note.value as? String, "by the rier", "opened, the words changed")
-        app.typeText("v")
-        XCTAssertEqual(note.value as? String, "by the river", "opened, the cursor was not where it was")
+        XCTAssertEqual(note.value as? String, "by the rr", "opened, the words changed")
+        app.typeText("i")
+        XCTAssertEqual(note.value as? String, "by the rir", "opened, the cursor was not where it was")
         fold(app, to: "upright")
         picture("typing-upright")
         XCTAssertTrue(wait(8) { note.exists && self.keyboard(on: note) }, "turned upright, the keyboard went")
-        app.typeText(XCUIKeyboardKey.rightArrow.rawValue + XCUIKeyboardKey.rightArrow.rawValue + " again")
-        XCTAssertEqual(note.value as? String, "by the river again")
+        app.typeText("v")
+        XCTAssertEqual(note.value as? String, "by the rivr", "turned upright, the cursor was not where it was")
         fold(app, to: "closed")
         picture("typing-closed")
         XCTAssertTrue(isShowing(app, tab: "Today"))
         XCTAssertTrue(wait(8) { note.exists && self.keyboard(on: note) }, "closed, the keyboard went")
-        app.typeText("!")
-        XCTAssertEqual(note.value as? String, "by the river again!")
+        app.typeText("e")
+        XCTAssertEqual(note.value as? String, "by the river", "closed, the cursor was not where it was")
         // Killed at once, inside the wait to save: what the last fold saved is there at least.
         app.terminate()
 
         app = open("closed", [], store: store)
         let kept = app.textFields["day-note"].exists ? app.textFields["day-note"] : app.textViews["day-note"]
-        XCTAssertTrue(wait(20) { (kept.value as? String)?.hasPrefix("by the river again") == true }, "after a relaunch the note is \(String(describing: kept.value))")
+        XCTAssertTrue(wait(20) { (kept.value as? String)?.hasPrefix("by the riv") == true }, "after a relaunch the note is \(String(describing: kept.value))")
     }
 
     /// A past day, opened from the calendar and typed on, is still that day opened, and today is not
@@ -220,7 +222,7 @@ final class FoldTests: XCTestCase {
         XCTAssertTrue(wait(10) { self.keyboard(on: note) })
         note.typeText("Evening wlak")
         // The last four letters are wrong, and selected as the phone opens.
-        for _ in 0..<4 { app.typeKey(.leftArrow, modifierFlags: .shift) }
+        for _ in 0..<4 { app.buttons["stage-select"].tap() }
         fold(app, to: "open")
         picture("june-open")
         XCTAssertTrue(wait(8) { note.exists && self.keyboard(on: note) }, "opened, the keyboard went")

@@ -94,7 +94,8 @@ extension EnvironmentValues {
 /// The Duo's window at its own size inside a larger Simulator, for screenshots and for the fold's
 /// tests: no tool of Apple's folds the Duo Simulator from a script or a test. `-KairoStage` names a
 /// pose or several, `closed,open,upright,closed`, and with several a button at the top of the screen
-/// goes to the next. The app is held by one view controller of that size and size class throughout, as the
+/// goes to the next. Beside it are two that move the cursor back a letter and select back a letter, as
+/// the arrow keys do: a UI test on iOS cannot press an arrow. The app is held by one view controller of that size and size class throughout, as the
 /// phone holds it, and the insets are added the way the system adds its own, so they reach every bar
 /// and list. It is not the phone: it draws neither clock nor crease, a change of pose is a cut, and a
 /// sheet covers the whole Simulator.
@@ -177,7 +178,7 @@ private final class StageButton {
         button.setTitle(name, for: .normal)
         guard window == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let above = Above(windowScene: scene)
-        above.frame = CGRect(x: 24, y: 40, width: 200, height: 44)
+        above.frame = CGRect(x: 24, y: 40, width: 300, height: 44)
         above.windowLevel = .alert + 2
         let holder = UIViewController()
         above.rootViewController = holder
@@ -187,6 +188,17 @@ private final class StageButton {
         holder.view.addSubview(button)
         above.isHidden = false
         window = above
+        add("stage-back", at: 208, to: holder.view) { Cursor.back(selecting: false) }
+        add("stage-select", at: 256, to: holder.view) { Cursor.back(selecting: true) }
+    }
+
+    private func add(_ name: String, at x: CGFloat, to view: UIView, act: @escaping () -> Void) {
+        let arrow = UIButton(type: .system)
+        arrow.setTitle(name == "stage-back" ? "←" : "⇧←", for: .normal)
+        arrow.frame = CGRect(x: x, y: 0, width: 44, height: 44)
+        arrow.accessibilityIdentifier = name
+        arrow.addAction(UIAction { _ in act() }, for: .touchUpInside)
+        view.addSubview(arrow)
     }
 }
 

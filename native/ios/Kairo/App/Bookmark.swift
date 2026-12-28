@@ -214,6 +214,16 @@ enum Cursor {
               let end = field.position(from: start, offset: range.length) else { return }
         field.selectedTextRange = field.textRange(from: start, to: end)
     }
+
+    #if DEBUG
+    /// One letter back, for the fold's tests (`DuoStage`).
+    static func back(selecting: Bool) {
+        guard let responder, var now = range(in: responder), now.location > 0 else { return }
+        now.location -= 1
+        now.length = selecting ? now.length + 1 : 0
+        set(now, in: responder)
+    }
+    #endif
 }
 
 extension UIResponder {
