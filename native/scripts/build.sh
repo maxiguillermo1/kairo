@@ -177,12 +177,7 @@ warm() {
 # the wide layout on an iPad) or `audit` (the accessibility audit alone). CI runs `smoke` on every
 # push (native.yml) and the two full halves each night (native-nightly.yml).
 SMOKE=(
-  CalendarTouchTests/testTheYearScrollsAndStillDoesAfterAPressAndDrag
-  CalendarTouchTests/testASwipeTurnsTheYear
   CalendarTouchTests/testASwipeTurnsTheMonthAndTheWeek
-  DayTests/testAMoodAndANoteAreKeptAndShownAgainAfterTheAppCloses
-  DayTests/testTheWholeYearIsOnTheScreenWhenYearOpens
-  DayTests/testClearAllDataRemovesTheDayAfterAsking
 )
 TESTS="${KAIRO_TESTS:-all}"
 case "$TESTS" in
@@ -235,7 +230,11 @@ LOG="$OUT/xcodebuild-uitests.log"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-  "${PICK[@]}" test > "$LOG" 2>&1 && CODE=0 || CODE=$?
+  "${PICK[@]}" -test-iterations 12 test > "$LOG" 2>&1 && CODE=0 || CODE=$?
+echo "== what the calendar heard"
+xcrun simctl spawn "$DEVICE" log show --last 50m --style compact --predicate 'eventMessage CONTAINS "HEARD"' | grep HEARD | sed -E 's/^([^ ]+ [^ ]+).*(HEARD.*)/\1 \2/' || true
+echo "== end of what it heard"
+grep -E "Test Case .*(started|passed|failed)|TOUCH|Synthesize event" "$LOG" || true
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -90 || true
 # Everything Apple's accessibility audit found, screen by screen (AccessibilityTests).
 grep -E "^AUDIT FOUND" "$LOG" | sort | uniq -c | cut -c1-260 | head -400 || true
