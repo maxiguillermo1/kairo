@@ -28,6 +28,7 @@ if [ "\${1:-}" = status ]; then
     loose:*untracked-files=all*) echo "?? ios/Kairo/Screens/Loose.swift" ;;
   esac
 fi
+[ "\$*" = "rev-parse --short HEAD" ] && echo abc1234
 exit 0
 GIT
 chmod +x "$BOX/home/.cargo/bin/git"
@@ -79,5 +80,30 @@ if [ "$code" != 0 ] && grep -q "Loose.swift" "$BOX/out" && ! grep -qE "^(xcodebu
 else
   echo "WRONG: a file that is not in git did not stop it (exit $code)"; wrong=$((wrong + 1))
 fi
+# The archive, on a copy of the script in a box of its own, so nothing here is removed. Everything
+# before it says yes. What xcodebuild says and how it exits must both be a yes. A good archive goes on
+# to be looked at, and the stand-in's holds no app, which stops it there.
+mkdir -p "$BOX/repo/native/scripts" "$BOX/repo/native/ios"
+cp "$SCRIPT" "$BOX/repo/native/scripts/testflight.sh"
+for tool in bash python3; do printf '#!/bin/sh\nexit 0\n' > "$BOX/home/.cargo/bin/$tool"; chmod +x "$BOX/home/.cargo/bin/$tool"; done
+cat > "$BOX/home/.cargo/bin/xcodebuild" <<'XCODE'
+#!/bin/sh
+printf '%b\n' "$SAYS"
+exit "$EXITS"
+XCODE
+archive() { # archive WANT(good|bad) EXIT WORDS
+  local code=0 got
+  PLANT=clean SAYS=$3 EXITS=$2 HOME="$BOX/home" "$(command -v bash)" "$BOX/repo/native/scripts/testflight.sh" > "$BOX/out" 2>&1 || code=$?
+  got=unknown
+  grep -q "STOPPED: the archive failed" "$BOX/out" && got=bad
+  grep -q "STOPPED: the archived app says" "$BOX/out" && got=good
+  if [ "$got" = "$1" ] && [ "$code" != 0 ]; then echo "PASS: an archive that exits $2 saying '$3' is $1"
+  else echo "WRONG: an archive that exits $2 saying '$3' was $got, not $1"; wrong=$((wrong + 1)); fi
+}
+archive good 0 "** ARCHIVE SUCCEEDED **"
+archive bad 65 "** ARCHIVE SUCCEEDED **"
+archive bad 0 "** ARCHIVE FAILED **\n** ARCHIVE SUCCEEDED **"
+archive bad 0 "nothing"
+archive bad 65 "** ARCHIVE FAILED **"
 [ "$wrong" = 0 ] || { echo "testflight-selftest: $wrong wrong"; exit 1; }
 echo "testflight-selftest: all passed"

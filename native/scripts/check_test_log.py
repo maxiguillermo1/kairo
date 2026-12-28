@@ -86,12 +86,13 @@ def xcode_problems(log_text, sources, skip_suites, may_skip, only_tests=()):
             found.append(f"{name} was started again and never finished")
         elif "skipped" in runs and name.split("/")[1] not in may_skip:
             found.append(f"{name} was skipped, and it is not one that may be")
-    for name in sorted(results):
+    for name in sorted(set(results) | set(starts)):
         if name not in want and name.split("/")[0] not in skip_suites:
             found.append(f"{name} ran but is not {'one of the tests asked for' if only_tests else 'declared in the sources'}")
-    # xcodebuild's own last word. A log without one is a run that was cut short.
-    if "** TEST FAILED **" in log_text:
-        found.append("xcodebuild's own verdict is that the run failed")
+    # xcodebuild's own word. One failure anywhere in the log is a failure, whatever is said after it, and
+    # a log with no verdict is a run that was cut short.
+    if re.search(r"\*\* (?:[A-Z]+ )*(?:FAILED|INTERRUPTED) \*\*", log_text):
+        found.append("xcodebuild's own verdict is that something failed")
     elif "** TEST SUCCEEDED **" not in log_text:
         found.append("the log has no verdict from xcodebuild: the run did not finish")
     return found
@@ -134,6 +135,9 @@ def self_test():
         "a test that passed, started again and never finished": (good + "\nTest Case '-[KairoUITests.DayTests testTwo]' started.", True),
         "a test under a new name": (good.replace("testTwo]' passed", "testTwoRenamed]' passed"), True),
         "xcodebuild said the run failed": (good.replace("** TEST SUCCEEDED **", "** TEST FAILED **"), True),
+        "a build that failed before a test run that passed": ("** BUILD FAILED **\n" + good, True),
+        "a run that was interrupted": (good + "\n** BUILD INTERRUPTED **", True),
+        "a test nobody declared started and never finished": (good + "\nTest Case '-[KairoUITests.DayTests testStray]' started.", True),
         "a log cut short": (good.replace("\n** TEST SUCCEEDED **", ""), True),
         "an empty log": ("", True),
     }

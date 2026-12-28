@@ -10,6 +10,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # By hand on a branch, so a commit can have all of its checks before it is merged.
+  workflow_dispatch:
 
 # Every commit on main keeps its own result: a newer push does not cancel an older one's run, which
 # showed as a red mark on a commit that had nothing wrong. A pull request's older runs are replaced.

@@ -201,7 +201,7 @@ if [ -n "$PAD" ]; then
   xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
     -destination "id=$PAD" -derivedDataPath build/ios \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-    -only-testing:KairoUITests/CalendarTouchTests -only-testing:KairoUITests/FoldTests test > "$LOG" 2>&1 || true
+    -only-testing:KairoUITests/CalendarTouchTests -only-testing:KairoUITests/FoldTests test > "$LOG" 2>&1 && CODE=0 || CODE=$?
   grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -40 || true
   xcrun simctl shutdown "$PAD" 2>/dev/null || true
   if ! grep -q "TEST SUCCEEDED" "$LOG"; then
@@ -210,6 +210,7 @@ if [ -n "$PAD" ]; then
   grep -q "TEST SUCCEEDED" "$LOG" || fail "UI tests in the wide layout, see native/$LOG"
   # The same check the iPhone run gets: each calendar test by name, once started and passed. A
   # count of "passed" lines let one test passing three times stand for three tests.
+  [ "$CODE" = 0 ] || fail "xcodebuild exited $CODE in the wide layout, see native/$LOG"
   python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests --only-suite CalendarTouchTests --only-suite FoldTests \
     || fail "UI tests in the wide layout, see native/$LOG"
   sed -n -E '/^SHOT-BEGIN fold-/,/^SHOT-END/p' "$LOG" || true
@@ -228,7 +229,7 @@ LOG="$OUT/xcodebuild-uitests.log"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-  "${PICK[@]}" test > "$LOG" 2>&1 || true
+  "${PICK[@]}" test > "$LOG" 2>&1 && CODE=0 || CODE=$?
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -90 || true
 # Everything Apple's accessibility audit found, screen by screen (AccessibilityTests).
 grep -E "^AUDIT FOUND" "$LOG" | sort | uniq -c | cut -c1-260 | head -400 || true
@@ -256,6 +257,7 @@ if ! grep -q "TEST SUCCEEDED" "$LOG"; then
        /^Test Case .* failed \(/ { printf "%s", block }' "$LOG" | grep -E "^Test Case|^ *t = |SCREEN: |error:" | cut -c1-240 | head -300
   fail "UI tests, see native/$LOG"
 fi
+[ "$CODE" = 0 ] || fail "xcodebuild exited $CODE, see native/$LOG"
 # "TEST SUCCEEDED" also comes from a run that ran nothing. Every declared test must have run; only
 # the filmed drag, which needs the screen recorder, may skip.
 python3 scripts/check_test_log.py xcode "$LOG" ios/KairoUITests \

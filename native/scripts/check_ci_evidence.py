@@ -100,6 +100,14 @@ def standing(runs, sha, name):
     # Newest last. GitHub numbers check runs as it makes them, which orders two with one timestamp.
     said.sort(key=lambda run: (run.get("completed_at") or "", run.get("id") or 0))
     unfinished = [run for run in mine if run.get("status") != "completed"]
+    # One of this commit's own that cannot be placed. It may be the newest and a failure, so nothing
+    # else is taken as the last word: a finished run with no finish time, one with no number, or one
+    # whose workflow is not known.
+    named = [run for run in runs if run.get("name") == name and run.get("head_sha") == sha]
+    if any(not run.get("workflow") for run in named):
+        return "has a run whose workflow is not known", None, unfinished
+    if any(not run.get("completed_at") or not run.get("id") for run in said):
+        return "has a finished run that does not say when or which it was", None, unfinished
     if not mine:
         return "has no result for this commit", None, unfinished
     if not said:
@@ -164,7 +172,15 @@ def self_test():
         "a pass that does not say which commit it is for": (without(full, FULL[1], "head_sha"), True),
         "a pass from another workflow under the same name": ([run(FULL[0], "success"), run(FULL[1], "success", workflow=".github/workflows/native-measure.yml")], True),
     }
+    lost = {"workflow": None}
     release = {
+        # A run that cannot be placed may be the newest one, and a failure.
+        "a pass with no finish time": (push + [run(FULL[0], "success"), run(FULL[1], "success", completed_at=None)], True),
+        "passed, then failed with no finish time": (push + full + [run(FULL[1], "failure", completed_at=None)], True),
+        "a pass with no number": (push + [run(FULL[0], "success"), run(FULL[1], "success", id=None)], True),
+        "passed, then running under a workflow not known": (push + full + [run(FULL[1], None, later, status="in_progress", **lost)], True),
+        "passed, then failed under a workflow not known": (push + full + [run(FULL[1], "failure", later, **lost)], True),
+        "another workflow's job of the same name failed": (push + full + [run("core", "failure", later, workflow=".github/workflows/native-measure.yml")], False),
         "everything passed": (push + full, False),
         "the Mac smoke job is queued": ([r for r in push if r["name"] != "ios (smoke)"] + [run("ios (smoke)", None, status="queued")] + full, True),
         "the Mac smoke job failed": ([r for r in push if r["name"] != "ios (smoke)"] + [run("ios (smoke)", "failure")] + full, True),

@@ -20,6 +20,15 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 say() { printf '\n== %s\n' "$1"; }
 stop() { printf '\nSTOPPED: %s\n' "$1"; exit 1; }
+# Runs xcodebuild into a log. It worked only when it exited 0 and said so, and said no failure: its words
+# alone once passed a run that had ended with an error after them.
+xcode() { # xcode LOG WORD arguments...
+  local log=$1 word=$2 code=0; shift 2
+  xcodebuild "$@" > "$log" 2>&1 || code=$?
+  grep -E "error:|$word (SUCCEEDED|FAILED)|Upload succeeded|Uploaded" "$log" | head -20 || true
+  [ "$code" = 0 ] || echo "xcodebuild exited $code."
+  [ "$code" = 0 ] && grep -q "$word SUCCEEDED" "$log" && ! grep -q "$word FAILED" "$log"
+}
 # The whole command line is judged before anything is built: nothing, `--dry-run` or `--upload`,
 # alone. `--upload --dry-run` once uploaded, because only the first word was read.
 UPLOAD=0
@@ -61,11 +70,9 @@ ARCHIVE="$OUT/Kairo.xcarchive"
 LOG="$OUT/archive.log"
 
 say "Archiving a Release build (several minutes)"
-xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Release \
+xcode "$LOG" ARCHIVE -project ios/Kairo.xcodeproj -scheme Kairo -configuration Release \
   -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
-  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" clean archive > "$LOG" 2>&1 || true
-grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" "$LOG" | head -20 || true
-grep -q "ARCHIVE SUCCEEDED" "$LOG" || stop "the archive failed. Full log: native/$LOG"
+  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" clean archive || stop "the archive failed. Full log: native/$LOG"
 APP="$ARCHIVE/Products/Applications/Kairo.app"
 
 say "The archived app is this commit, and has nothing made for Maxi's phone alone"
@@ -105,10 +112,8 @@ if [ "$UPLOAD" = 1 ]; then
 else
   say "Exporting build $BUILD (nothing is uploaded without --upload)"
 fi
-xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$OUT/ExportOptions.plist" \
-  -exportPath "$OUT/export" -allowProvisioningUpdates > "$OUT/export.log" 2>&1 || true
-grep -E "error:|EXPORT (SUCCEEDED|FAILED)|Upload succeeded|Uploaded" "$OUT/export.log" | head -20 || true
-grep -q "EXPORT SUCCEEDED" "$OUT/export.log" || stop "the export failed. Full log: native/$OUT/export.log"
+xcode "$OUT/export.log" EXPORT -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$OUT/ExportOptions.plist" \
+  -exportPath "$OUT/export" -allowProvisioningUpdates || stop "the export failed. Full log: native/$OUT/export.log"
 
 if [ "$UPLOAD" = 1 ]; then
   echo
