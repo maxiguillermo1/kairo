@@ -35,7 +35,7 @@ struct GoalList: View {
                 }
                 .disabled(goal.completed)
                 .accessibilityLabel(goal.title)
-                .accessibilityValue("\(goal.done ? "Done today" : "Not done today"), \(standing(goal))")
+                .accessibilityValue("\(goal.done ? "Done" : "Not done")\(day == timeline.today ? " today" : ""), \(standing(goal))")
                 .accessibilityAddTraits(goal.done ? [.isSelected] : [])
                 .swipeActions {
                     Button("Remove", systemImage: "trash", role: .destructive) {

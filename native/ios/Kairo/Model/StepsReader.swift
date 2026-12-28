@@ -17,7 +17,8 @@ enum StepsReader {
         try? await store.requestAuthorization(toShare: [], read: [steps])
     }
 
-    /// The steps counted on `day`, a `YYYY-MM-DD` key on the phone's own clock. Nil without Health.
+    /// The steps counted on `day`, a `YYYY-MM-DD` key on the phone's own clock. Nil when Health
+    /// could not be read, as while the phone is locked: that is not a day of no steps.
     static func count(on day: String) async -> UInt32? {
         guard available, let noon = DayKey.date(for: day) else { return nil }
         let calendar = DayKey.calendar
@@ -29,8 +30,13 @@ enum StepsReader {
             options: .cumulativeSum
         )
         // No samples, or no permission to read them: iOS answers both the same way.
-        guard let statistics = try? await query.result(for: store) else { return 0 }
-        let total = statistics.sumQuantity()?.doubleValue(for: .count()) ?? 0
-        return UInt32(clamping: Int(total.rounded()))
+        do {
+            let total = try await query.result(for: store)?.sumQuantity()?.doubleValue(for: .count()) ?? 0
+            return UInt32(clamping: Int(total.rounded()))
+        } catch let error as HKError where error.code == .errorNoData {
+            return 0
+        } catch {
+            return nil
+        }
     }
 }

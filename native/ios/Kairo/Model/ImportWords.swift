@@ -13,7 +13,7 @@ enum ImportWords {
         var lines: [String] = []
         if !added.isEmpty { lines.append("Added \(list(added)).") }
         if changed > 0 { lines.append("Updated \(count(changed, "thing", "things")) the file had a newer copy of.") }
-        if lines.isEmpty { lines.append("Everything in this file was already here.") }
+        if lines.isEmpty { lines.append(report.unreadable > 0 ? "Nothing new came in." : "Everything in this file was already here.") }
         if report.unreadable > 0 {
             lines.append("\(count(report.unreadable, "item", "items")) in the file could not be read and stayed there.")
         }
