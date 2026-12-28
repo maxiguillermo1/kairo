@@ -78,7 +78,10 @@ impl Store {
         // never nothing: the next open then rescues again or finds a sound file.
         let coming = beside(path, "-coming");
         Store::forget_coming(path)?;
-        fs::copy(&copy, &coming).map_err(files)?;
+        if let Err(err) = fs::copy(&copy, &coming) {
+            Store::forget_coming(path)?;
+            return Err(files(err));
+        }
         // Opened and read as a Kairo before it takes anything's place. A copy that is none is refused
         // with the damaged file still where it was.
         if Store::open(&coming)
@@ -223,11 +226,21 @@ impl Store {
         self.sound()?;
         let coming = beside(path, "-copy-coming");
         remove(&coming)?;
-        self.conn.execute("VACUUM INTO ?1", [coming.to_string_lossy()])?;
-        fs::File::open(&coming)
-            .and_then(|file| file.sync_all())
-            .map_err(files)?;
-        fs::rename(&coming, copy).map_err(files)?;
+        let made = self
+            .conn
+            .execute("VACUUM INTO ?1", [coming.to_string_lossy()])
+            .map_err(CoreError::from)
+            .and_then(|_| {
+                fs::File::open(&coming)
+                    .and_then(|file| file.sync_all())
+                    .and_then(|()| fs::rename(&coming, copy))
+                    .map_err(files)
+            });
+        if made.is_err() {
+            // Half a copy would sit in the last room a full phone has, where the next note should go.
+            remove(&coming)?;
+        }
+        made?;
         self.copied_at = Some(changes);
         Ok(true)
     }

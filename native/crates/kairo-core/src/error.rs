@@ -41,7 +41,11 @@ impl From<rusqlite::Error> for CoreError {
     /// SQLite's "database or disk is full" is the phone being full, said in words a person can act on.
     fn from(err: rusqlite::Error) -> Self {
         match err {
-            rusqlite::Error::SqliteFailure(inner, _) if inner.code == rusqlite::ErrorCode::DiskFull => {
+            // A full disk is also met as SQLITE_IOERR_SHMSIZE: no room for the log's index.
+            rusqlite::Error::SqliteFailure(inner, _)
+                if inner.code == rusqlite::ErrorCode::DiskFull
+                    || inner.extended_code == rusqlite::ffi::SQLITE_IOERR_SHMSIZE =>
+            {
                 CoreError::NoSpace
             }
             other => CoreError::Storage(other),

@@ -167,8 +167,23 @@ pub struct Store {
 }
 
 impl Store {
+    /// Opens the file, on a full phone too. SQLite keeps the index of the write-ahead log in a small
+    /// file beside the store and makes it at the first read, so with no room left even looking failed.
+    /// Kept in memory instead, it takes no room; the file is then this connection's alone until it
+    /// closes, and Kairo has only one.
     pub fn open(path: &Path) -> Result<Store, CoreError> {
+        match Store::open_with(path, false) {
+            Err(CoreError::NoSpace) => Store::open_with(path, true),
+            opened => opened,
+        }
+    }
+
+    fn open_with(path: &Path, index_in_memory: bool) -> Result<Store, CoreError> {
         let conn = Connection::open(path)?;
+        if index_in_memory {
+            // Before the log is first touched, which is when SQLite chooses (sqlite.org/wal.html#noshm).
+            conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+        }
         // Write-ahead log: a kill mid-write leaves the last committed change, and reads don't wait on a write.
         conn.pragma_update(None, "journal_mode", "WAL")?;
         // A deleted row is overwritten with zeros, so a removed note is not left in free pages.
