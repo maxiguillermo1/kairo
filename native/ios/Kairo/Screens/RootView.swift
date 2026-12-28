@@ -84,6 +84,7 @@ struct RootView: View {
             tab = .today
             timeline.pickedDay = day == DayKey.key(for: Date()) ? nil : day
         }
+        .onChange(of: timeline.clears) { _, _ in bookmark.forgetWords() }
         .environment(bookmark)
         #if DEBUG
         // A screenshot of Settings: a Debug build launched with `-KairoOpen settings`.

@@ -7,6 +7,19 @@ import UIKit
 enum PhotoPrep {
     static let maxEdge = 2048
 
+    /// Removes copies an earlier run was closed on before the day had them. Only ones older than this
+    /// launch: a photo picked now is being kept.
+    static func sweep(before launch: Date) {
+        let files = FileManager.default
+        let made: Set<URLResourceKey> = [.creationDateKey]
+        let left = (try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: Array(made))) ?? []
+        for file in left where file.lastPathComponent.hasPrefix("picked-") {
+            if let date = try? file.resourceValues(forKeys: made).creationDate, date < launch {
+                try? files.removeItem(at: file)
+            }
+        }
+    }
+
     /// Writes the copy to a temporary file and returns it, or nil when the data is not a picture.
     static func jpegCopy(of data: Data) -> URL? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

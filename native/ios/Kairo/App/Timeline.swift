@@ -285,17 +285,21 @@ final class Timeline {
         update(\.goals[day], to: view.goals)
     }
 
-    /// Clear All Data: everything the person put in goes, here and in the core, and the screens start over.
-    func clearAll() {
-        Task {
-            if await ask({ try $0.clearAll() }) != nil {
-                pickedDay = nil
-                forgetLoaded()
-                storeReplaced += 1
-                await refresh()
-            }
-        }
+    /// Clear All Data: everything the person put in goes, here and in the core, and the screens start
+    /// over. False when some of it stayed, which `problem` then says; the screens show what is left.
+    func clearAll() async -> Bool {
+        // Counted before it starts: a photo still being read belongs to what is being cleared.
+        clears += 1
+        let cleared = await ask({ try $0.clearAll() }) != nil
+        if cleared { pickedDay = nil }
+        forgetLoaded()
+        storeReplaced += 1
+        await refresh()
+        return cleared
     }
+
+    /// How many times Clear All Data was asked for. What was half done before one is dropped by it.
+    private(set) var clears = 0
 
     /// Drops everything read from the store, every day and every year, after the store changed
     /// under it as a whole (Clear All Data, an import). Each field read from the core is here, so
@@ -378,8 +382,9 @@ final class Timeline {
     }
 
     /// Keeps a smaller JPEG copy of each picked photo, in the order picked, after the day's own.
-    /// The picked data is not kept.
-    func addPhotos(from pictures: [Data], on day: String) async {
+    /// The picked data is not kept. `before` is `clears` as it was when they were picked: a photo that
+    /// took until after Clear All Data to read is not put back into what was just emptied.
+    func addPhotos(from pictures: [Data], on day: String, before: Int) async {
         for data in pictures {
             let prepared = await Task.detached(priority: .userInitiated) { PhotoPrep.jpegCopy(of: data) }.value
             guard let prepared else {
@@ -387,6 +392,7 @@ final class Timeline {
                 continue
             }
             defer { try? FileManager.default.removeItem(at: prepared) }
+            guard clears == before else { return }
             if let kept = await ask({ try $0.addDayPhoto(day: day, sourcePath: prepared.path) }) {
                 update(\.photos[day], to: kept)
             }
@@ -548,14 +554,14 @@ final class Timeline {
         update(\.stepCounts[day], to: count)
     }
 
-    /// Hands the widgets this month as it now is, and asks them to draw again when it changed.
-    /// Writes what the widgets show. With Lock with Face ID on, they get the month's shape and no
-    /// moods, so a widget never shows what the lock keeps.
     /// What a day holds besides its mood, once its year has been read.
     func holds(on day: String) -> DayHolds? {
         yearMaps[DayKey.year(of: day)]?.days.first { $0.day == day }?.holds
     }
 
+    /// Hands the widgets this month as it now is, and asks them to draw again when it changed. With
+    /// Lock with Face ID on, they get the month's shape and no moods, so a widget never shows what
+    /// the lock keeps.
     func feedWidgets() {
         let locked = UserDefaults.standard.bool(forKey: PrivacyLock.key)
         guard feedsWidgets else {

@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var confirming = false
     @State private var picking = false
     @State private var reading = false
+    @State private var clearing = false
     @State private var outcome: Outcome?
     @State private var exportFile: ExportFile?
     @State private var making = false
@@ -150,16 +151,21 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .disabled(reading)
+                        .disabled(reading || clearing)
                 }
             }
             // Open until the file is read and what it did is shown: closing sooner lost the answer.
-            .interactiveDismissDisabled(reading)
+            .interactiveDismissDisabled(reading || clearing)
             .showsProblems()
             .confirmationDialog("Clear all data?", isPresented: $confirming, titleVisibility: .visible) {
                 Button("Clear Everything", role: .destructive) {
-                    timeline.clearAll()
-                    dismiss()
+                    clearing = true
+                    Task {
+                        let cleared = await timeline.clearAll()
+                        clearing = false
+                        // One that did not finish says so here, over Settings, and Settings stays.
+                        if cleared { dismiss() }
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {

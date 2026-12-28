@@ -52,13 +52,15 @@ struct DayPhoto: View {
             .onChange(of: picked) { _, items in
                 guard !items.isEmpty else { return }
                 saving = true
+                let timeline = timeline
+                let clears = timeline.clears
                 Task {
                     // One photo read, prepared and saved at a time, so a dozen large originals are
                     // never in memory together (e/acc's review, 2026-12-16).
                     var unread = 0
                     for item in items {
                         if let data = try? await item.loadTransferable(type: Data.self) {
-                            await timeline.addPhotos(from: [data], on: day)
+                            await timeline.addPhotos(from: [data], on: day, before: clears)
                         } else {
                             unread += 1
                         }

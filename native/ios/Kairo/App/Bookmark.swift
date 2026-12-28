@@ -60,6 +60,14 @@ final class Bookmark {
         }
     }
 
+    /// Clear All Data takes half-typed words too.
+    func forgetWords() {
+        for draft in drafts.values {
+            draft.words = [:]
+            draft.note = ""
+        }
+    }
+
     // MARK: The keyboard
 
     @ObservationIgnored private var writing: Writing?

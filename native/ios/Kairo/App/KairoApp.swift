@@ -16,6 +16,8 @@ struct KairoApp: App {
     init() {
         _timeline = State(initialValue: KairoApp.openTimeline())
         _evening = State(initialValue: EveningReminder())
+        let launch = Date()
+        Task.detached(priority: .utility) { PhotoPrep.sweep(before: launch) }
     }
 
     var body: some Scene {
@@ -103,10 +105,12 @@ struct KairoApp: App {
                 for end in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + end) }
             }
             #endif
-            let core = try Kairo.open(
-                path: path,
-                photosFolder: folder.appendingPathComponent(demo ? "demo-photos" : (prototype ? Prototype.photos : "day-photos")).path
-            )
+            var photos = demo ? "demo-photos" : (prototype ? Prototype.photos : "day-photos")
+            #if DEBUG
+            // A store a test names has photos of its own, so clearing it never reaches the person's.
+            if let named = UserDefaults.standard.string(forKey: "KairoStore"), file.hasSuffix(named) { photos += "-" + named }
+            #endif
+            let core = try Kairo.open(path: path, photosFolder: folder.appendingPathComponent(photos).path)
             // The made-up life, written once and topped up with the days since.
             if prototype { _ = try core.fillPrototype(today: DayKey.key(for: Date())) }
             // `-KairoDemoOpenOnly YES` opens the demo file as it is, so a launch measured after the
