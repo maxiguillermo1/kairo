@@ -55,11 +55,18 @@ impl Store {
     /// Kairo's file or a locked phone, is not damage and is returned as it is.
     pub fn open_or_rescue(path: &Path) -> Result<(Store, Opened), CoreError> {
         let copy = beside(path, "-copy");
+        let log_kept = Store::set_log_aside(path)?;
         let damage = if Store::emptied(path) {
             no_kairo("the file holds no Kairo, and something beside it says there was one")
         } else {
             match Store::open(path).and_then(|store| store.sound().map(|()| store)) {
-                Ok(store) => return Ok((store, Opened::AsKept)),
+                Ok(store) => {
+                    // The log alone held every page, and SQLite read them from it.
+                    if log_kept {
+                        remove(&beside(path, "-damaged-wal"))?;
+                    }
+                    return Ok((store, Opened::AsKept));
+                }
                 Err(err) if is_damage(&err) => err,
                 Err(err) => return Err(err),
             }
@@ -87,11 +94,32 @@ impl Store {
         if path.exists() {
             fs::copy(path, beside(path, "-damaged")).map_err(files)?;
         }
+        let log = beside(path, "-wal");
+        if !log_kept && log.exists() {
+            fs::copy(&log, beside(path, "-damaged-wal")).map_err(files)?;
+        }
         // The damaged file's log must not be replayed into the copy.
         remove(&beside(path, "-wal"))?;
         remove(&beside(path, "-shm"))?;
         fs::rename(&coming, path).map_err(files)?;
         Ok((Store::open(path)?, Opened::FromCopy(made)))
+    }
+
+    /// Keeps the log of a file that no longer starts as a database does, before SQLite opens it: what
+    /// changed since the last copy may be nowhere else, and SQLite removes the log as it finds the
+    /// damage. A sound file costs a read of sixteen bytes. True when a log was set aside.
+    fn set_log_aside(path: &Path) -> Result<bool, CoreError> {
+        use std::io::Read;
+        let mut start = Vec::new();
+        if let Ok(file) = fs::File::open(path) {
+            file.take(16).read_to_end(&mut start).map_err(files)?;
+        }
+        let log = beside(path, "-wal");
+        if start == b"SQLite format 3\0" || !fs::metadata(&log).is_ok_and(|about| about.len() > 0) {
+            return Ok(false);
+        }
+        fs::copy(&log, beside(path, "-damaged-wal")).map_err(files)?;
+        Ok(true)
     }
 
     /// True when the file is gone or holds no Kairo and something beside it says there was one. SQLite
@@ -246,7 +274,7 @@ impl Store {
     /// left in a copy that could bring it back.
     pub(crate) fn forget_copies(path: Option<&Path>) -> Result<(), CoreError> {
         let Some(path) = path else { return Ok(()) };
-        for end in ["-copy", "-copy-coming", "-damaged"] {
+        for end in ["-copy", "-copy-coming", "-damaged", "-damaged-wal"] {
             remove(&beside(path, end))?;
         }
         Store::forget_coming(path)
@@ -673,6 +701,21 @@ mod tests {
         reader.execute_batch("COMMIT").unwrap();
         store.keep_copy().unwrap();
         assert!(!held("-wal") && !held("") && !held("-copy"));
+    }
+
+    /// What changed since the last copy may be only in the log, so it is set aside with the file, and goes
+    /// with it when a day is deleted.
+    #[test]
+    fn a_damaged_files_log_is_set_aside_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        fs::write(&path, vec![0x5a; 9_000]).unwrap();
+        fs::write(beside(&path, "-wal"), b"the last hour").unwrap();
+        let (mut store, _) = Store::open_or_rescue(&path).unwrap();
+        assert_eq!(fs::read(beside(&path, "-damaged-wal")).unwrap(), b"the last hour");
+        store.delete_day(day(0), 9_000).unwrap();
+        assert!(!beside(&path, "-damaged-wal").exists());
     }
 
     /// A newer Kairo's file is whole. Going back to a copy would throw its days away.
