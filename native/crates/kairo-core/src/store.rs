@@ -97,6 +97,31 @@ pub(crate) fn one_line(text: &str, limit: usize) -> String {
     whole_characters(&collapsed, limit).trim_end().to_owned()
 }
 
+/// The note's field after a change from `before` to `now`: one paragraph, at most `NOTE_MAX_CHARS`,
+/// and whether the change was Return, which ends the note. A pasted line break is a space, so the
+/// words either side of it stay two words.
+pub fn typed_note(before: &str, now: &str) -> (String, bool) {
+    let line_end = |c: char| {
+        matches!(
+            c,
+            '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    let returned = now.contains(line_end) && now.chars().filter(|c| !line_end(*c)).eq(before.chars());
+    if returned {
+        return (before.to_owned(), true);
+    }
+    let one = if now.contains(line_end) {
+        now.split(line_end)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        now.to_owned()
+    };
+    (whole_characters(&one, NOTE_MAX_CHARS).to_owned(), false)
+}
+
 /// The start of `text` that fits in `limit` Unicode scalars without cutting through a character
 /// as the person sees one: a letter keeps its accent, a flag both its halves, a family emoji all
 /// its people. What does not fit whole is left out whole.
@@ -835,6 +860,21 @@ mod tests {
 
     fn day(key: &str) -> Day {
         Day::parse(key).unwrap()
+    }
+
+    #[test]
+    fn return_ends_a_note_and_a_pasted_line_break_is_a_space() {
+        let typed = |before: &str, now: &str| typed_note(before, now);
+        assert_eq!(typed("Long wal", "Long walk"), ("Long walk".to_owned(), false));
+        assert_eq!(typed("Long walk", "Long walk\n"), ("Long walk".to_owned(), true));
+        assert_eq!(typed("Long walk", "Long\n walk"), ("Long walk".to_owned(), true));
+        assert_eq!(
+            typed("Today: ", "Today: gym\r\n\ncalled home"),
+            ("Today: gym called home".to_owned(), false)
+        );
+        let family = "👨‍👩‍👧";
+        let long = format!("{}{family}", "a".repeat(NOTE_MAX_CHARS - 2));
+        assert_eq!(typed("", &long), ("a".repeat(NOTE_MAX_CHARS - 2), false));
     }
 
     #[test]

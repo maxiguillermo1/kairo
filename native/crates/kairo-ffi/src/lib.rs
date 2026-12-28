@@ -395,6 +395,20 @@ pub fn note_max_chars() -> u32 {
     u32::try_from(kairo_core::NOTE_MAX_CHARS).unwrap_or(u32::MAX)
 }
 
+/// What the note's field holds after a change.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TypedNote {
+    pub text: String,
+    /// Return was pressed, which ends the note.
+    pub returned: bool,
+}
+
+#[uniffi::export]
+pub fn typed_note(before: String, now: String) -> TypedNote {
+    let (text, returned) = kairo_core::typed_note(&before, &now);
+    TypedNote { text, returned }
+}
+
 /// The Steps habit: whether it shows, and its daily goal. The step count itself is read from the
 /// Health app on the phone and never kept here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]

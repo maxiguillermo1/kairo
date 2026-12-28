@@ -305,25 +305,11 @@ struct DayEditor<More: View>: View {
         .accessibilityLabel("Note")
         .accessibilityIdentifier("day-note")
         .accessibilityHint(entry == nil ? "Pick a mood first" : "Up to \(DayEditor.noteLimit) characters")
-        .onChange(of: note) { _, text in
-            // A note is one short paragraph, and the core keeps it as one. Return ends the note
-            // here, so a line break is never typed and then silently taken out.
-            if text.contains(where: \.isNewline) {
-                note = text.filter { !$0.isNewline }
-                noteFocused = false
-                return
-            }
-            // The core counts the same way and cuts there. Stopping here, on a whole character,
-            // means it never has to cut one in half. One pass, so a long paste costs its length once.
-            guard text.unicodeScalars.count > DayEditor.noteLimit else { return }
-            var count = 0
-            var end = text.startIndex
-            for character in text {
-                count += character.unicodeScalars.count
-                if count > DayEditor.noteLimit { break }
-                end = text.index(after: end)
-            }
-            note = String(text[..<end])
+        .onChange(of: note) { before, text in
+            // The core says what the field may hold: one paragraph, no longer than it will keep.
+            let typed = typedNote(before: before, now: text)
+            if typed.text != text { note = typed.text }
+            if typed.returned { noteFocused = false }
         }
         .onChange(of: noteFocused) { _, focused in
             bookmark.keyboard(focused, day: day, field: .note, by: me)

@@ -49,4 +49,5 @@ pub use simulate::{Simulated, simulate};
 pub use steps::StepsGoal;
 pub use store::{
     Entry, MINUTES_IN_A_DAY, NOTE_MAX_CHARS, REMINDER_TITLE_MAX_CHARS, Reminder, Store, normalize_note,
+    typed_note,
 };
