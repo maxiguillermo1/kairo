@@ -111,6 +111,13 @@ pub fn typed_note(before: &str, now: &str) -> (String, bool) {
     if returned {
         return (before.to_owned(), true);
     }
+    // One break, at the very end, is Return as well: the last letters typed, or a word the keyboard put
+    // right, can arrive in the same change.
+    if let Some(typed) = now.strip_suffix(line_end)
+        && !typed.contains(line_end)
+    {
+        return (whole_characters(typed, NOTE_MAX_CHARS).to_owned(), true);
+    }
     let one = if now.contains(line_end) {
         now.split(line_end)
             .filter(|line| !line.is_empty())
@@ -872,6 +879,12 @@ mod tests {
             typed("Today: ", "Today: gym\r\n\ncalled home"),
             ("Today: gym called home".to_owned(), false)
         );
+        // Letters, or a word put right by the keyboard, can come in the same change as Return.
+        assert_eq!(
+            typed("by the rive", "by the river\n"),
+            ("by the river".to_owned(), true)
+        );
+        assert_eq!(typed("by teh", "by the\n"), ("by the".to_owned(), true));
         let family = "👨‍👩‍👧";
         let long = format!("{}{family}", "a".repeat(NOTE_MAX_CHARS - 2));
         assert_eq!(typed("", &long), ("a".repeat(NOTE_MAX_CHARS - 2), false));
