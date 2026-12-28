@@ -44,9 +44,9 @@ echo "== The build a tester gets"
 build -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath build/tester build > "$OUT/release.log" 2>&1 \
   || { grep "error:" "$OUT/release.log" | head; exit 1; }
 APP=build/tester/Build/Products/Release-iphonesimulator/Kairo.app
-for words in "New Look" "Prototype Mode" "stage-next" "KairoStage"; do
-  if grep -rqa "$words" "$APP"; then echo "FAILED: the tester's build holds \"$words\""; FAILED=1; else echo "PASS: no \"$words\" in the tester's build"; fi
-done
+python3 scripts/check_tester_build.py "$APP" || FAILED=1
+# The same search on the build that has both, so finding nothing above means something.
+python3 scripts/check_tester_build.py build/ios/Build/Products/Debug-iphonesimulator/Kairo.app --owner || FAILED=1
 xcrun simctl uninstall "$PAD" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$PAD" "$APP"
 for asked in "" "-pagesLook YES -prototypeMode YES -KairoStage closed"; do

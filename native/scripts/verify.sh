@@ -37,6 +37,7 @@ python3 scripts/check_ci_evidence.py --self-test
 # The build that goes to testers must not be made with it.
 bash scripts/testflight-selftest.sh
 if grep -q "KAIRO_OWNER" scripts/testflight.sh; then fail "testflight.sh builds with KAIRO_OWNER, which would give testers Prototype Mode"; fi
+python3 scripts/check_tester_build.py --self-test || fail "check_tester_build.py misjudges a planted app"
 grep -q "KAIRO_OWNER" scripts/phone.sh || fail "phone.sh no longer builds with KAIRO_OWNER, so Maxi's iPhone would lose Prototype Mode"
 
 step "The tests a push runs on a Mac are tests that exist"
