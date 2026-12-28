@@ -1,0 +1,522 @@
+//! Keys. The account's key is made on the first device and the server never has it: it holds the key
+//! sealed to a recovery key only the person has, and to each device the person approved.
+
+use chacha20poly1305::{
+    KeyInit, XChaCha20Poly1305, XNonce,
+    aead::{Aead, Payload},
+};
+use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
+use hpke::{
+    Deserializable, Kem as _, OpModeR, OpModeS, Serializable, aead::ChaCha20Poly1305, kdf::HkdfSha256,
+    kem::X25519HkdfSha256,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
+
+use crate::{Cloud, CloudError};
+
+type Kem = X25519HkdfSha256;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum KeyError {
+    #[error("that recovery key was not typed correctly")]
+    Mistyped,
+    #[error("that is not this account's recovery key")]
+    WrongRecoveryKey,
+    /// Another device set the account up first. Its keys stand and these were thrown away.
+    #[error("this account is already protected; unlock it with a trusted device or the recovery key")]
+    AlreadySetUp,
+    #[error("the account's key changed; nothing was sent or read")]
+    KeyChanged,
+    #[error("this could not be opened")]
+    CannotOpen,
+    #[error("this device could not make a key")]
+    NoRandomness,
+    #[error(transparent)]
+    Cloud(#[from] CloudError),
+}
+
+/// Which history something belongs to. It is part of every seal, so nothing sealed for one app,
+/// person or purpose opens as another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scope {
+    pub app: String,
+    pub person: String,
+}
+
+impl Scope {
+    fn bound(&self, purpose: &str, more: &[&str]) -> Vec<u8> {
+        // JSON of the parts: no two different lists read the same.
+        json!([self.app, self.person, purpose, more])
+            .to_string()
+            .into_bytes()
+    }
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
+        .collect()
+}
+
+fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, KeyError> {
+    let mut out = Zeroizing::new([0u8; N]);
+    getrandom::fill(out.as_mut_slice()).map_err(|_| KeyError::NoRandomness)?;
+    Ok(out)
+}
+
+fn derive(secret: &[u8], purpose: &str) -> Zeroizing<[u8; 32]> {
+    let mut out = Zeroizing::new([0u8; 32]);
+    // Fails only for outputs over 8,160 bytes.
+    let _ = Hkdf::<Sha256>::new(None, secret).expand(purpose.as_bytes(), out.as_mut_slice());
+    out
+}
+
+fn seal(key: &[u8; 32], words: &[u8], bound: &[u8]) -> Result<Vec<u8>, KeyError> {
+    let nonce = random::<24>()?;
+    let sealed = XChaCha20Poly1305::new(key.into())
+        .encrypt(
+            &XNonce::from(*nonce),
+            Payload {
+                msg: words,
+                aad: bound,
+            },
+        )
+        .map_err(|_| KeyError::CannotOpen)?;
+    Ok([nonce.as_slice(), &sealed].concat())
+}
+
+fn open(key: &[u8; 32], sealed: &[u8], bound: &[u8]) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let (nonce, words) = sealed.split_at_checked(24).ok_or(KeyError::CannotOpen)?;
+    let nonce: [u8; 24] = nonce.try_into().map_err(|_| KeyError::CannotOpen)?;
+    XChaCha20Poly1305::new(key.into())
+        .decrypt(
+            &XNonce::from(nonce),
+            Payload {
+                msg: words,
+                aad: bound,
+            },
+        )
+        .map(Zeroizing::new)
+        .map_err(|_| KeyError::CannotOpen)
+}
+
+/// The key everything private on the account is sealed with.
+#[derive(Clone)]
+pub struct AccountKey {
+    secret: Zeroizing<[u8; 32]>,
+    scope: Scope,
+}
+
+impl std::fmt::Debug for AccountKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "AccountKey({})", self.id())
+    }
+}
+
+/// Changes are sealed in steps of this many bytes, so their size says less about what is in them.
+const STEP: usize = 256;
+
+impl AccountKey {
+    /// Names the key without saying anything about it.
+    pub fn id(&self) -> String {
+        hex(&derive(self.secret.as_slice(), "vault/key-id/v1")[..16])
+    }
+
+    pub fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    /// For the device's own keychain.
+    pub fn to_keychain(&self) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(self.secret.to_vec())
+    }
+
+    pub fn from_keychain(bytes: &[u8], scope: Scope) -> Option<AccountKey> {
+        Some(AccountKey {
+            secret: Zeroizing::new(bytes.try_into().ok()?),
+            scope,
+        })
+    }
+
+    /// The same content always has the same name, so sending it twice adds it once. Without the key the
+    /// name says nothing, not even whether a guess at the content is right.
+    pub(crate) fn name(&self, generation: i64, content: &[u8]) -> String {
+        let key = derive(self.secret.as_slice(), "vault/change-name/v1");
+        let Ok(mut mac) = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key.as_slice()) else {
+            return String::new();
+        };
+        mac.update(&generation.to_be_bytes());
+        mac.update(content);
+        hex(&mac.finalize().into_bytes())
+    }
+
+    pub(crate) fn seal(&self, generation: i64, name: &str, content: &[u8]) -> Result<String, KeyError> {
+        let mut padded = Zeroizing::new(content.to_vec());
+        padded.push(0x80);
+        let steps = padded.len().next_multiple_of(STEP);
+        padded.resize(steps, 0);
+        let key = derive(self.secret.as_slice(), "vault/change/v1");
+        let bound = self.scope.bound("change/v1", &[&generation.to_string(), name]);
+        Ok(format!("1:{}", hex(&seal(&key, &padded, &bound)?)))
+    }
+
+    pub(crate) fn open(
+        &self,
+        generation: i64,
+        name: &str,
+        body: &str,
+    ) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+        let sealed = body
+            .strip_prefix("1:")
+            .and_then(unhex)
+            .ok_or(KeyError::CannotOpen)?;
+        let key = derive(self.secret.as_slice(), "vault/change/v1");
+        let bound = self.scope.bound("change/v1", &[&generation.to_string(), name]);
+        let mut words = open(&key, &sealed, &bound)?;
+        let end = words
+            .iter()
+            .rposition(|b| *b != 0)
+            .filter(|at| words[*at] == 0x80)
+            .ok_or(KeyError::CannotOpen)?;
+        words.truncate(end);
+        // The name was made from the content, so a name moved to other content is noticed.
+        if self.name(generation, &words) != name {
+            return Err(KeyError::CannotOpen);
+        }
+        Ok(words)
+    }
+}
+
+// Crockford's alphabet: no I, L, O or U to misread.
+const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+fn letters(bytes: &[u8]) -> String {
+    let (mut out, mut held, mut bits) = (String::new(), 0u32, 0u32);
+    for b in bytes {
+        held = (held << 8) | u32::from(*b);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(LETTERS[(held >> bits) as usize & 31] as char);
+        }
+        held &= (1 << bits) - 1;
+    }
+    if bits > 0 {
+        out.push(LETTERS[(held << (5 - bits)) as usize & 31] as char);
+    }
+    out.as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+fn unletters(text: &str) -> Option<Vec<u8>> {
+    let (mut out, mut held, mut bits) = (Vec::new(), 0u32, 0u32);
+    for c in text.chars().filter(|c| !c.is_whitespace() && *c != '-') {
+        let c = match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            c => c,
+        };
+        held = (held << 5) | LETTERS.iter().position(|l| *l as char == c)? as u32;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+            held &= (1 << bits) - 1;
+        }
+    }
+    (held == 0).then_some(out)
+}
+
+fn read_recovery(text: &str) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let all = Zeroizing::new(unletters(text).ok_or(KeyError::Mistyped)?);
+    let (secret, check) = all.split_at_checked(32).ok_or(KeyError::Mistyped)?;
+    if check != &Sha256::digest(secret)[..3] {
+        return Err(KeyError::Mistyped);
+    }
+    Ok(Zeroizing::new(secret.to_vec()))
+}
+
+/// Keys made on the first device, before anything depends on them. They become the account's only when
+/// the person has typed the recovery key back.
+pub struct NewKeys {
+    key: AccountKey,
+    recovery: Zeroizing<String>,
+}
+
+impl NewKeys {
+    pub fn make(scope: Scope) -> Result<NewKeys, KeyError> {
+        let recovery = random::<32>()?;
+        let check = Sha256::digest(recovery.as_slice());
+        let words = letters(&[recovery.as_slice(), &check[..3]].concat());
+        Ok(NewKeys {
+            key: AccountKey {
+                secret: random()?,
+                scope,
+            },
+            recovery: Zeroizing::new(words),
+        })
+    }
+
+    pub fn recovery_key(&self) -> &str {
+        &self.recovery
+    }
+
+    pub fn set_up(self, cloud: &mut dyn Cloud, typed_back: &str) -> Result<AccountKey, KeyError> {
+        let secret = read_recovery(typed_back)?;
+        if *secret != *read_recovery(&self.recovery)? {
+            return Err(KeyError::WrongRecoveryKey);
+        }
+        let wrap = derive(&secret, "vault/recovery/v1");
+        let bound = self.key.scope.bound("recovery/v1", &[&self.key.id()]);
+        let recovery = hex(&seal(&wrap, self.key.secret.as_slice(), &bound)?);
+        let stands = cloud.call(
+            "vault_set_keys",
+            json!({ "key_id": self.key.id(), "recovery": recovery }),
+        )?;
+        if stands["key_id"] != self.key.id() {
+            return Err(KeyError::AlreadySetUp);
+        }
+        Ok(self.key)
+    }
+}
+
+/// This device's own pair. The secret half stays in its keychain.
+pub struct Device {
+    pub id: String,
+    secret: <Kem as hpke::Kem>::PrivateKey,
+}
+
+impl Device {
+    pub fn make() -> Result<Device, KeyError> {
+        let id = hex(random::<16>()?.as_slice());
+        let id = format!(
+            "{}-{}-4{}-8{}-{}",
+            &id[..8],
+            &id[8..12],
+            &id[13..16],
+            &id[17..20],
+            &id[20..32]
+        );
+        Ok(Device {
+            id,
+            secret: Kem::gen_keypair().0,
+        })
+    }
+
+    pub fn to_keychain(&self) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(self.secret.to_bytes().to_vec())
+    }
+
+    pub fn from_keychain(id: &str, bytes: &[u8]) -> Option<Device> {
+        Some(Device {
+            id: id.to_owned(),
+            secret: Deserializable::from_bytes(bytes).ok()?,
+        })
+    }
+
+    pub fn public_key(&self) -> String {
+        hex(&Kem::sk_to_pk(&self.secret).to_bytes())
+    }
+}
+
+/// What both screens show while one device approves another. 60 bits: a server that puts its own key
+/// in between cannot find one that reads the same.
+pub fn spoken_code(public_key: &str) -> String {
+    letters(&Sha256::digest(format!("vault/code/v1 {public_key}"))[..8])[..14].to_owned()
+}
+
+#[derive(Debug)]
+pub enum Joined {
+    /// Nobody has protected this account yet.
+    New,
+    /// There is a key and this device does not have it. Never answered by making another.
+    Locked {
+        recovery: String,
+        key_id: String,
+    },
+    Unlocked(AccountKey),
+}
+
+/// Puts this device on the account and finds out whether it can read it. `held` is the key this
+/// device already has, if any.
+pub fn join(
+    cloud: &mut dyn Cloud,
+    scope: &Scope,
+    device: &Device,
+    held: Option<AccountKey>,
+) -> Result<Joined, KeyError> {
+    let said = cloud.call(
+        "vault_join",
+        json!({ "device_id": device.id, "public_key": device.public_key() }),
+    )?;
+    let text = |name: &str| said.get(name).and_then(Value::as_str);
+    let Some(key_id) = text("key_id") else {
+        // A key here and none there is a server that lost them, not a new account.
+        return if held.is_some() {
+            Err(KeyError::KeyChanged)
+        } else {
+            Ok(Joined::New)
+        };
+    };
+    if let Some(held) = held {
+        return if held.id() == key_id {
+            Ok(Joined::Unlocked(held))
+        } else {
+            Err(KeyError::KeyChanged)
+        };
+    }
+    if let Some(sealed) = text("sealed_key") {
+        let bytes = unhex(sealed).ok_or(KeyError::CannotOpen)?;
+        let (encapped, words) = bytes.split_at_checked(32).ok_or(KeyError::CannotOpen)?;
+        let encapped = Deserializable::from_bytes(encapped).map_err(|_| KeyError::CannotOpen)?;
+        let bound = scope.bound("device/v1", &[&device.id, key_id]);
+        let secret = hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(
+            &OpModeR::Base,
+            &device.secret,
+            &encapped,
+            &bound,
+            words,
+            b"",
+        )
+        .map(Zeroizing::new)
+        .map_err(|_| KeyError::CannotOpen)?;
+        let key = AccountKey::from_keychain(&secret, scope.clone()).ok_or(KeyError::CannotOpen)?;
+        return if key.id() == key_id {
+            Ok(Joined::Unlocked(key))
+        } else {
+            Err(KeyError::KeyChanged)
+        };
+    }
+    Ok(Joined::Locked {
+        recovery: text("recovery").unwrap_or_default().to_owned(),
+        key_id: key_id.to_owned(),
+    })
+}
+
+/// Opens a locked account with the recovery key alone.
+pub fn recover(scope: &Scope, recovery: &str, key_id: &str, typed: &str) -> Result<AccountKey, KeyError> {
+    let wrap = derive(&read_recovery(typed)?, "vault/recovery/v1");
+    let sealed = unhex(recovery).ok_or(KeyError::CannotOpen)?;
+    let secret = open(&wrap, &sealed, &scope.bound("recovery/v1", &[key_id]))
+        .map_err(|_| KeyError::WrongRecoveryKey)?;
+    let key = AccountKey::from_keychain(&secret, scope.clone()).ok_or(KeyError::CannotOpen)?;
+    if key.id() == key_id {
+        Ok(key)
+    } else {
+        Err(KeyError::KeyChanged)
+    }
+}
+
+/// Gives the account's key to another device, after the person compared `spoken_code` on both screens.
+/// `public_key` is the one that code was shown for.
+pub fn approve(
+    cloud: &mut dyn Cloud,
+    key: &AccountKey,
+    device_id: &str,
+    public_key: &str,
+) -> Result<bool, KeyError> {
+    let to = unhex(public_key).ok_or(KeyError::CannotOpen)?;
+    let to = <Kem as hpke::Kem>::PublicKey::from_bytes(&to).map_err(|_| KeyError::CannotOpen)?;
+    let bound = key.scope.bound("device/v1", &[device_id, &key.id()]);
+    let (encapped, words) = hpke::single_shot_seal::<ChaCha20Poly1305, HkdfSha256, Kem>(
+        &OpModeS::Base,
+        &to,
+        &bound,
+        key.secret.as_slice(),
+        b"",
+    )
+    .map_err(|_| KeyError::CannotOpen)?;
+    let sealed = hex(&[encapped.to_bytes().as_slice(), &words].concat());
+    let said = cloud.call(
+        "vault_approve",
+        json!({ "device_id": device_id, "public_key": public_key, "sealed_key": sealed }),
+    )?;
+    Ok(said["approved"] == true)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn scope(person: &str) -> Scope {
+        Scope {
+            app: "kairo".into(),
+            person: person.into(),
+        }
+    }
+
+    #[test]
+    fn a_change_opens_only_as_what_it_was_sealed_as() {
+        let key = NewKeys::make(scope("a")).unwrap().key;
+        let words = b"a quiet day";
+        let name = key.name(3, words);
+        let body = key.seal(3, &name, words).unwrap();
+        assert_eq!(*key.open(3, &name, &body).unwrap(), words);
+        assert!(!body.contains(&hex(b"quiet")));
+        let moved = AccountKey {
+            secret: key.secret.clone(),
+            scope: scope("b"),
+        };
+        let other = NewKeys::make(scope("a")).unwrap().key;
+        assert_eq!(moved.open(3, &name, &body), Err(KeyError::CannotOpen));
+        assert_eq!(other.open(3, &name, &body), Err(KeyError::CannotOpen));
+        assert_eq!(key.open(4, &name, &body), Err(KeyError::CannotOpen));
+        assert_eq!(
+            key.open(3, &key.name(3, b"other"), &body),
+            Err(KeyError::CannotOpen)
+        );
+        let mut flipped = body.clone().into_bytes();
+        for at in 2..flipped.len() {
+            let was = flipped[at];
+            flipped[at] = if was == b'0' { b'1' } else { b'0' };
+            assert!(
+                key.open(3, &name, std::str::from_utf8(&flipped).unwrap())
+                    .is_err(),
+                "byte {at}"
+            );
+            flipped[at] = was;
+        }
+    }
+
+    #[test]
+    fn sizes_come_in_steps() {
+        let key = NewKeys::make(scope("a")).unwrap().key;
+        let size = |n: usize| key.seal(1, "x", &vec![7; n]).unwrap().len();
+        assert_eq!(size(1), size(255));
+        assert!(size(255) < size(256));
+    }
+
+    #[test]
+    fn a_recovery_key_reads_back_and_a_slip_is_noticed() {
+        let new = NewKeys::make(scope("a")).unwrap();
+        let text = new.recovery_key().to_owned();
+        assert_eq!(
+            read_recovery(&text).unwrap(),
+            read_recovery(&text.to_lowercase().replace('-', " ").replace('0', "o")).unwrap()
+        );
+        for at in text.char_indices().filter(|(_, c)| *c != '-').map(|(i, _)| i) {
+            let mut wrong = text.clone().into_bytes();
+            wrong[at] = if wrong[at] == b'7' { b'8' } else { b'7' };
+            assert_eq!(
+                read_recovery(std::str::from_utf8(&wrong).unwrap()),
+                Err(KeyError::Mistyped),
+                "letter {at}"
+            );
+        }
+    }
+}

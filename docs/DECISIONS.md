@@ -278,3 +278,11 @@ Native Kairo keeps several photos a day. The rest of this holds.
 - **Sign in and sync are built into native now**, before any TestFlight. This reverses "1.0 is local only" (2026-12-13). It is weeks of work, and it changes Kairo's promise: today the app makes no network call and its privacy manifest says so. Before the first call exists there is a written privacy review, and Maxi's answers to the open choices in `engineering/ACCOUNTS.md` and `engineering/NOTES_ENCRYPTION.md`. Nothing is deployed to Supabase without his yes.
 - **Kairo 2 Look becomes the default**, with the classic look kept as a choice in Settings (decision 28 holds: the look is Kairo's own).
 - **A prototype mode** (Maxi, the same day): a switch in Settings that shows Kairo as it would look after years of use, with a made-up person's days back to 2010. It reads from a store of its own and never touches the person's days. The days are simulated in the core from a seed; the notes are written for Kairo, not quotes from anyone.
+
+### 31) Sync is through an account that Kairo runs, sealed on the phone
+
+- **Decision** (Maxi, 2026-12-28): a person signs in, and Kairo keeps the storage, the sync, the backups, recovery and deletion. A private iCloud Drive folder, which had been proposed the same day, is not the way.
+- **Kept as it was**: the beta is on the phone only and comes first. Notes need their own consent (decision 20). Photos stay on the phone (decision 24).
+- **What is private is sealed on the phone**, mood values included, with a key the server never has. This settles the open choice in `engineering/ACCOUNTS.md` and goes further than it: that plan left grades and times readable so the server could merge them. Here the server merges nothing.
+- **What that replaces**: the tables and merge triggers in `supabase/` were built for the React Native app, which sent readable rows. They are not used by this design. The live project was not changed.
+- **Where it is**: `cloud/`, which nothing under `native/` depends on. `cloud/DESIGN.md` lists what is not built. Nothing is deployed, and nothing goes into the app, without Maxi's yes.

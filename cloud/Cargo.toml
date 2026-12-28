@@ -1,0 +1,13 @@
+# Accounts and sync, apart from the app: nothing under native/ depends on anything here, so the
+# phone-only Kairo cannot come to hold any of it by accident.
+[workspace]
+resolver = "3"
+members = ["vault", "kairo"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"

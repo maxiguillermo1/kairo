@@ -1,0 +1,42 @@
+# Accounts and sync (cloud/), against Supabase's own sign-in and API servers on a disposable local
+# project with made-up people. It runs on the lab's branches only and deploys nothing.
+name: Sync lab
+
+on:
+  push:
+    branches: ['sync/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      - name: The phone-only app holds none of this
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          ! grep -rn "vault\|kairo-cloud\|cloud/" native/Cargo.toml native/crates/*/Cargo.toml native/ios/project.yml
+          ! (cd native && cargo tree -p kairo-ffi --edges normal | grep -E "vault|ureq|hyper|reqwest")
+
+      - name: Format and lint
+        run: cd cloud && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Start Supabase with the lab's schema
+        run: supabase start --workdir cloud -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Every journey, through the real sign-in and API servers
+        run: |
+          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          eval "$(supabase status --workdir cloud -o env)"
+          LAB_URL="$API_URL" LAB_API_KEY="${ANON_KEY:-$PUBLISHABLE_KEY}" LAB_DB_URL="$DB_URL" bash cloud/lab.sh

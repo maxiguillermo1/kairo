@@ -1,0 +1,16 @@
+[package]
+name = "kairo-cloud"
+description = "What of Kairo travels between a person's phones, and how it is read in."
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+vault = { path = "../vault" }
+kairo-core = { path = "../../native/crates/kairo-core" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

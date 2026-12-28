@@ -1,0 +1,4 @@
+/target
+/gateway/node_modules
+/supabase/.temp
+/supabase/.branches

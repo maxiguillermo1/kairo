@@ -1,0 +1,17 @@
+# The lab: a disposable project for proving accounts and sync with made-up people. It is linked to
+# nothing. The live project is ../../supabase, and nothing here is deployed.
+project_id = "kairo-sync-lab"
+
+[db]
+major_version = 17
+
+[auth]
+site_url = "http://127.0.0.1:3000"
+
+[auth.rate_limit]
+sign_in_sign_ups = 1000
+token_refresh = 1000
+
+[auth.email]
+enabled = true
+enable_confirmations = false
