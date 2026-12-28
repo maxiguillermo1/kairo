@@ -7,19 +7,30 @@ import Foundation
 /// Set on the folder here rather than with the app-wide entitlement: the entitlement must match
 /// the signing profile, and the profile Xcode makes by itself carries only the "complete" class,
 /// which refused the phone build (measured on Maxi's Mac, 2026-12-14). A new file takes its
-/// folder's class, so the folder is set every launch and what was already there is set once.
+/// folder's class, so the folder is set every launch and what was already there is set once, which
+/// counts as done only when every file took it. Until then each launch tries again.
 enum FileSeal {
-    private static let sweptKey = "fileSealSwept"
+    private static let sweptKey = "fileSealSweptWhole"
 
     static func seal(_ folder: URL) {
         let manager = FileManager.default
         let sealed: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
         try? manager.setAttributes(sealed, ofItemAtPath: folder.path)
         guard !UserDefaults.standard.bool(forKey: sweptKey) else { return }
-        let items = manager.enumerator(at: folder, includingPropertiesForKeys: nil)
-        while let item = items?.nextObject() as? URL {
-            try? manager.setAttributes(sealed, ofItemAtPath: item.path)
+        var whole = true
+        let items = manager.enumerator(at: folder, includingPropertiesForKeys: nil) { _, _ in
+            whole = false
+            return true
         }
-        UserDefaults.standard.set(true, forKey: sweptKey)
+        guard let items else { return }
+        while let item = items.nextObject() as? URL {
+            do {
+                try manager.setAttributes(sealed, ofItemAtPath: item.path)
+            } catch {
+                // One that went while it was being looked at has nothing left to seal.
+                if manager.fileExists(atPath: item.path) { whole = false }
+            }
+        }
+        if whole { UserDefaults.standard.set(true, forKey: sweptKey) }
     }
 }
