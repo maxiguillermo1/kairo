@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use rusqlite::ErrorCode;
 
-use crate::{CoreError, Store};
+use crate::{CoreError, Day, Store};
 
 /// Opening a store whose file was damaged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +31,13 @@ fn is_damage(err: &CoreError) -> bool {
     )
 }
 
+fn no_kairo(why: &str) -> CoreError {
+    CoreError::Storage(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOTADB),
+        Some(why.to_owned()),
+    ))
+}
+
 fn files(err: std::io::Error) -> CoreError {
     CoreError::files(&err)
 }
@@ -48,23 +55,32 @@ impl Store {
     /// Kairo's file or a locked phone, is not damage and is returned as it is.
     pub fn open_or_rescue(path: &Path) -> Result<(Store, Opened), CoreError> {
         let copy = beside(path, "-copy");
-        let damage = if !path.exists() && Store::usable_copy(&copy).is_ok() {
-            None
+        let damage = if Store::emptied(path) {
+            no_kairo("the file holds no Kairo, and something beside it says there was one")
         } else {
             match Store::open(path).and_then(|store| store.sound().map(|()| store)) {
                 Ok(store) => return Ok((store, Opened::AsKept)),
-                Err(err) if is_damage(&err) => Some(err),
+                Err(err) if is_damage(&err) => err,
                 Err(err) => return Err(err),
             }
         };
-        let made = match Store::usable_copy(&copy) {
-            Ok(made) => made,
-            Err(err) => return Err(damage.unwrap_or(err)),
+        let Ok(made) = Store::usable_copy(&copy) else {
+            return Err(damage);
         };
         // In this order a kill at any point leaves the damaged file or the whole copy at `path`,
         // never nothing: the next open then rescues again or finds a sound file.
         let coming = beside(path, "-coming");
+        Store::forget_coming(path)?;
         fs::copy(&copy, &coming).map_err(files)?;
+        // Opened and read as a Kairo before it takes anything's place. A copy that is none is refused
+        // with the damaged file still where it was.
+        if Store::open(&coming)
+            .and_then(Store::read_whole_and_close)
+            .is_err()
+        {
+            Store::forget_coming(path)?;
+            return Err(damage);
+        }
         fs::File::open(&coming)
             .and_then(|file| file.sync_all())
             .map_err(files)?;
@@ -78,6 +94,52 @@ impl Store {
         Ok((Store::open(path)?, Opened::FromCopy(made)))
     }
 
+    /// True when the file is gone or holds no Kairo and something beside it says there was one. SQLite
+    /// opens such a file as new and calls it whole. With nothing beside it, it is a new Kairo.
+    /// Asked before SQLite opens the file for writing, which removes the log of a file of no bytes.
+    fn emptied(path: &Path) -> bool {
+        let bytes = |path: &Path| fs::metadata(path).map_or(0, |about| about.len());
+        // True only for a whole database with no Kairo in it. One that cannot be read is not that.
+        let blank = |path: &Path| {
+            rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .and_then(|conn| conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0)))
+                .is_ok_and(|schema| schema < 1)
+        };
+        let copy = beside(path, "-copy");
+        let was_one = || copy.exists() && !blank(&copy);
+        if bytes(path) == 0 {
+            return was_one() || bytes(&beside(path, "-wal")) > 0;
+        }
+        blank(path) && was_one()
+    }
+
+    /// Reads every part a screen reads, then folds the log away, so the file stands alone.
+    fn read_whole_and_close(self) -> Result<(), CoreError> {
+        self.sound()?;
+        self.journal(None, u32::MAX)?;
+        self.goals_record()?;
+        self.export(1)?;
+        for table in ["removed_days", "habit_checks", "reminders", "goal_progress"] {
+            let mut dates = self.conn.prepare(&format!("SELECT DISTINCT date FROM {table}"))?;
+            let mut dates = dates.query([])?;
+            while let Some(row) = dates.next()? {
+                let date: String = row.get(0)?;
+                Day::parse(&date).map_err(|_| CoreError::Corrupt(date.clone()))?;
+            }
+        }
+        self.conn
+            .query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
+        self.conn.close().map_err(|(_, err)| CoreError::Storage(err))
+    }
+
+    /// Removes what a rescue cut short left behind.
+    fn forget_coming(path: &Path) -> Result<(), CoreError> {
+        for end in ["-coming", "-coming-wal", "-coming-shm", "-coming-journal"] {
+            remove(&beside(path, end))?;
+        }
+        Ok(())
+    }
+
     /// When the copy was made, if it can be opened and is sound.
     fn usable_copy(copy: &Path) -> Result<SystemTime, CoreError> {
         let made = fs::metadata(copy)
@@ -89,10 +151,7 @@ impl Store {
         // An empty file is a database SQLite calls whole, and it holds nobody's days.
         let schema: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if schema < 1 {
-            return Err(CoreError::Storage(rusqlite::Error::SqliteFailure(
-                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOTADB),
-                Some("the copy holds no Kairo".to_owned()),
-            )));
+            return Err(no_kairo("the copy holds no Kairo"));
         }
         Ok(made)
     }
@@ -117,6 +176,9 @@ impl Store {
     /// holds everything. True when it made one. A damaged store is never copied over a sound copy,
     /// and the new copy is complete before it takes the old one's name.
     pub fn keep_copy(&mut self) -> Result<bool, CoreError> {
+        if self.owes_folding {
+            self.forget_old_pages();
+        }
         let Some(path) = &self.path else { return Ok(false) };
         let copy = beside(path, "-copy");
         let changes = self.conn.total_changes();
@@ -184,10 +246,10 @@ impl Store {
     /// left in a copy that could bring it back.
     pub(crate) fn forget_copies(path: Option<&Path>) -> Result<(), CoreError> {
         let Some(path) = path else { return Ok(()) };
-        for end in ["-copy", "-copy-coming", "-coming", "-damaged"] {
+        for end in ["-copy", "-copy-coming", "-damaged"] {
             remove(&beside(path, end))?;
         }
-        Ok(())
+        Store::forget_coming(path)
     }
 }
 
@@ -475,6 +537,142 @@ mod tests {
                 "the day went and a copy of it stayed"
             );
         }
+    }
+
+    /// SQLite opens a file of no bytes as a new database, and says it is whole. With a copy of a
+    /// Kairo beside it, it is what is left of that Kairo; opened as new, the copy was then replaced
+    /// by one of nothing.
+    #[test]
+    fn a_file_cut_to_nothing_is_damage_and_not_a_new_kairo() {
+        for left in ["nothing", "a database with no kairo in it"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            kept(&path);
+            for end in ["-wal", "-shm"] {
+                let _ = fs::remove_file(beside(&path, end));
+            }
+            fs::write(&path, b"").unwrap();
+            if left != "nothing" {
+                rusqlite::Connection::open(&path)
+                    .unwrap()
+                    .execute_batch("CREATE TABLE cats (name)")
+                    .unwrap();
+            }
+            let (mut store, opened) = Store::open_or_rescue(&path).unwrap();
+            assert!(matches!(opened, Opened::FromCopy(_)), "{left}: opened as new");
+            assert!(store.entry(day(199)).unwrap().is_some());
+            store.keep_copy().unwrap();
+            drop(store);
+            damage(&path, 0);
+            assert!(
+                Store::open_or_rescue(&path)
+                    .unwrap()
+                    .0
+                    .entry(day(0))
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        // With nothing beside it, a file of no bytes is a first launch cut short: a new Kairo.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.db");
+        fs::write(&path, b"").unwrap();
+        assert_eq!(Store::open_or_rescue(&path).unwrap().1, Opened::AsKept);
+        // A copy that cannot be read, or a log with something in it, says there was a Kairo here.
+        for end in ["-copy", "-wal"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            fs::write(&path, b"").unwrap();
+            fs::write(beside(&path, end), vec![0x5a; 9_000]).unwrap();
+            assert!(Store::open_or_rescue(&path).is_err(), "{end}: opened as new");
+            assert_eq!(fs::read(beside(&path, end)).unwrap().len(), 9_000);
+        }
+    }
+
+    /// A copy takes the damaged file's place only once it has been opened as a Kairo and read. Each
+    /// of these is a sound database, and was put in place first and refused after.
+    #[test]
+    fn a_copy_that_is_no_kairo_never_takes_the_files_place() {
+        for (what, sql) in [
+            (
+                "another app's, at our version",
+                "CREATE TABLE cats (name); PRAGMA user_version = 7",
+            ),
+            (
+                "another app's, at an old version",
+                "CREATE TABLE cats (name); PRAGMA user_version = 3",
+            ),
+            (
+                "a newer Kairo's",
+                "CREATE TABLE cats (name); PRAGMA user_version = 99",
+            ),
+            ("a Kairo without its own notes", "DROP TABLE kairo_meta"),
+            (
+                "a Kairo with a day that is none",
+                "UPDATE mood_entries SET date = '2026-02-31' WHERE date = '2026-01-01'",
+            ),
+            (
+                "a Kairo with a reminder on no day",
+                "INSERT INTO reminders (id, date, title, done, created_at_ms, title_at_ms, done_at_ms) VALUES ('r', '2026-02-31', 't', 0, 1, 1, 1)",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kairo.db");
+            kept(&path);
+            let copy = beside(&path, "-copy");
+            if sql.starts_with("CREATE") {
+                fs::remove_file(&copy).unwrap();
+            }
+            rusqlite::Connection::open(&copy)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap();
+            damage(&path, 0);
+            let (before, copied) = (fs::read(&path).unwrap(), fs::read(&copy).unwrap());
+            assert!(Store::open_or_rescue(&path).is_err(), "{what} was opened");
+            assert_eq!(fs::read(&path).unwrap(), before, "{what} took the file's place");
+            assert_eq!(fs::read(&copy).unwrap(), copied, "{what} was changed");
+        }
+    }
+
+    /// A copy from before an update is brought up to date on its way in.
+    #[test]
+    fn a_copy_of_an_older_kairo_is_brought_up_to_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        kept(&path);
+        let copy = rusqlite::Connection::open(beside(&path, "-copy")).unwrap();
+        copy.execute_batch("DROP TABLE goal_progress; DROP TABLE goals; PRAGMA user_version = 6")
+            .unwrap();
+        drop(copy);
+        damage(&path, 0);
+        let (store, _) = Store::open_or_rescue(&path).unwrap();
+        assert!(store.entry(day(199)).unwrap().is_some());
+        assert!(!beside(&path, "-coming").exists());
+    }
+
+    /// Something else reading the file holds the log open, and what was deleted stays in it. The next
+    /// copy finishes the job.
+    #[test]
+    fn deleted_words_leave_the_log_once_nothing_reads_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kairo.db");
+        let mut store = Store::open(&path).unwrap();
+        store.set_mood(day(0), Mood::B, 1).unwrap();
+        store.set_note(day(0), "secretmarker", 2).unwrap();
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader.execute_batch("BEGIN; SELECT * FROM mood_entries").unwrap();
+        store.clear_all().unwrap();
+        let held = |end: &str| {
+            fs::read(beside(&path, end))
+                .unwrap_or_default()
+                .windows(12)
+                .any(|word| word == b"secretmarker")
+        };
+        assert!(held("-wal"), "nothing was held back, so this shows nothing");
+        reader.execute_batch("COMMIT").unwrap();
+        store.keep_copy().unwrap();
+        assert!(!held("-wal") && !held("") && !held("-copy"));
     }
 
     /// A newer Kairo's file is whole. Going back to a copy would throw its days away.

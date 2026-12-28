@@ -129,6 +129,9 @@ pub struct Store {
     /// known to hold everything. None until that is looked at: what an earlier run changed before
     /// it was killed is not in this connection's count.
     pub(crate) copied_at: Option<u64>,
+    /// True while the log may still hold words that were deleted: something else was reading the
+    /// file when they went, or an earlier run was killed first. The next `keep_copy` folds it.
+    pub(crate) owes_folding: bool,
 }
 
 impl Store {
@@ -272,6 +275,7 @@ impl Store {
             conn,
             path: None,
             copied_at: None,
+            owes_folding: true,
         })
     }
 
@@ -520,7 +524,7 @@ impl Store {
         )?;
         Store::forget_copies(self.path.as_deref())?;
         tx.commit()?;
-        self.forget_old_pages()?;
+        self.forget_old_pages();
         Ok(true)
     }
 
@@ -686,16 +690,20 @@ impl Store {
         )?;
         Store::forget_copies(self.path.as_deref())?;
         tx.commit()?;
-        self.forget_old_pages()
+        self.forget_old_pages();
+        Ok(())
     }
 
     /// Folds the write-ahead log into the file and empties it, so text just deleted is not still
     /// sitting in the log's older copies of its pages. With `secure_delete` the file's own pages
     /// are already zeroed.
-    fn forget_old_pages(&self) -> Result<(), CoreError> {
-        self.conn
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        Ok(())
+    /// The deletion has happened either way, and saying it failed would be untrue. A log that would
+    /// not go now, because something else is reading it, is owed, and `keep_copy` tries again.
+    pub(crate) fn forget_old_pages(&mut self) {
+        let busy = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get::<_, i64>(0));
+        self.owes_folding = busy != Ok(0);
     }
 
     /// This phone's own id, which goes into the ids of things made here. The first call keeps
