@@ -650,6 +650,12 @@ fn the_server_takes_no_rewrite_that_is_cut_unread_or_under_a_key_that_is_out() {
     let full = a.cloud.call("vault_draft", drafted.clone());
     db("update vault_private.settings set max_bytes = 52428800");
     assert_eq!(full.unwrap_err(), CloudError::Full);
+    let open = json!({ "generation": 1, "draft_id": draft, "first": 1,
+        "changes": [{ "id": "a".repeat(64), "sealed": false, "body": "1:a day" }] });
+    assert!(matches!(
+        a.cloud.call("vault_draft", open),
+        Err(CloudError::Refused(_))
+    ));
     assert_eq!(a.cloud.call("vault_draft", drafted).unwrap()["stale"], false);
     assert_eq!(a.cloud.call("vault_rewrite", ask(0, 1)).unwrap()["behind"], true);
     for many in [0, 2] {

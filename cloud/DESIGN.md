@@ -56,6 +56,8 @@ Each of these is an ignored test in `review3.rs` or `review3_kinds.rs` that fail
 - **A withdrawal loses to an earlier yes** made by a phone whose clock was ahead, if neither had heard of the other.
 - **Starting over forgets a clear** that was not told yet.
 
+Two planted faults are still missed by the tests: a day this phone had whole being put aside again for its note's sake, and days from before a clear being taken in again with a restore.
+
 ## What can be learned by someone who can read the database
 
 The email a person signed in with, how many changes they made and when, their sizes in steps of 256 bytes, how many devices they have, and when a history was cleared or written out again. Of Kairo, not a mood, a note, a date or a time in a day. Of Course Hub, which questions were answered and how, and not a student's own words.

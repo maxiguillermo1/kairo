@@ -801,6 +801,31 @@ mod tests {
         }
     }
 
+    /// A signature is of one step and one key, and a choice opens for the one step it went with.
+    #[test]
+    fn a_step_and_a_choice_are_of_one_moment() {
+        let key = NewKeys::make(scope("a")).unwrap().key;
+        let (one, two) = ("1".repeat(32), "2".repeat(32));
+        let proof = key.step_proof(3, "rewrite", "s", &one);
+        assert_eq!(proof, key.step_proof(3, "rewrite", "s", &one));
+        for other in [
+            key.step_proof(3, "rewrite", "s", &two),
+            key.step_proof(4, "rewrite", "s", &one),
+            key.step_proof(3, "clear", "s", &one),
+            key.step_proof(3, "rewrite", "t", &one),
+        ] {
+            assert_ne!(proof, other);
+        }
+        let terms = Terms {
+            at_ms: 7,
+            text: "notes".into(),
+        };
+        let sealed = key.seal_terms(3, "s", &terms).unwrap();
+        assert_eq!(key.open_terms(3, "s", &sealed), Ok(terms));
+        assert_eq!(key.open_terms(3, "t", &sealed), Err(KeyError::CannotOpen));
+        assert_eq!(key.open_terms(4, "s", &sealed), Err(KeyError::CannotOpen));
+    }
+
     #[test]
     fn a_change_opens_only_as_what_it_was_sealed_as() {
         let key = NewKeys::make(scope("a")).unwrap().key;
