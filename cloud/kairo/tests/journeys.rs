@@ -317,7 +317,10 @@ fn two_people_on_one_phone_see_nothing_of_each_other() {
     assert_eq!(b.days(), []);
 
     // Anna's sync, late, over Ben's sign in: her key is not on his account, and nothing of hers goes up.
-    assert!(b.account.sync(&mut b.cloud, &mut a.ring).is_err());
+    assert!(matches!(
+        b.account.sync(&mut b.cloud, &mut a.ring),
+        Err(SyncError::Key(KeyError::KeyChanged))
+    ));
     let before = ben.changes();
     let own = a.key().id();
     let held = join(&mut b.cloud, &anna.scope(), &mut a.ring);

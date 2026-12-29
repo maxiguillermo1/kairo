@@ -202,6 +202,8 @@ const PAGE: usize = 200;
 const MOST_ROUNDS: usize = 10_000;
 /// How far a log may outgrow twice what it says before it is written out again.
 const SLACK: i64 = 500;
+/// The year 2100. No clock is believed past it.
+const LATEST_CHOICE_MS: i64 = 4_102_444_800_000;
 /// The newest form of a change this version reads.
 const FORMAT: u32 = 1;
 /// Of the server's log: which of it this device has. Read anew with every generation.
@@ -355,7 +357,9 @@ impl<P: Product> Account<P> {
     /// can add nothing. Of two devices' choices the later one holds, whichever syncs last.
     pub fn agree_to(&mut self, terms: &str, at_ms: i64) -> Result<(), SyncError> {
         // After every choice known here, whatever this device's clock says.
-        let at_ms = at_ms.max(self.place()?.terms.at_ms + 1);
+        let at_ms = at_ms
+            .min(LATEST_CHOICE_MS)
+            .max(self.place()?.terms.at_ms.saturating_add(1));
         self.db.execute(
             "UPDATE place SET terms = ?1, terms_at_ms = ?2",
             params![terms, at_ms],
@@ -649,9 +653,11 @@ impl<P: Product> Account<P> {
     }
 
     /// The way out when this device can no longer follow the account's history and the person has shown
-    /// again who they are. What only this device has is put aside, and the rest is read anew.
+    /// again who they are. Everything here is put aside, and the account is read anew.
     pub fn start_over(&mut self) -> Result<usize, SyncError> {
-        let aside = self.only_here()?;
+        // All of it: what the server confirmed says nothing of a server that was put back since.
+        let whole = self.product.whole_items().map_err(SyncError::Disk)?;
+        let aside: Vec<Vec<u8>> = whole.into_iter().map(|i| i.content).collect();
         if !aside.is_empty() {
             self.hold(&format!("here-{}", self.place()?.folder), &aside)?;
         }
@@ -783,12 +789,20 @@ impl<P: Product> Account<P> {
         done: &mut Synced,
     ) -> Result<(), SyncError> {
         let clears = self.clears()?;
+        let clearing = !self.untold()?.is_empty();
         let (mut cursor, mut link, mut aside) = (0, String::new(), Vec::new());
         loop {
             let Page::Changes(page) = self.page(cloud, ring, &behind.spot, cursor, &link)? else {
                 return Ok(());
             };
-            if behind.cleared {
+            if clearing {
+                // The person cleared here and the server has not heard. What they had seen is meant.
+                for content in page.good {
+                    if !self.known_here(&content)? {
+                        aside.push(content);
+                    }
+                }
+            } else if behind.cleared {
                 // From before a clear this device knows of: nothing of it goes back in by itself.
                 aside.extend(page.good);
             } else if !page.good.is_empty()
@@ -933,10 +947,10 @@ impl<P: Product> Account<P> {
             own.get(g).is_some_and(|mine| mine["step_id"] == at) && (*g == 1 || !at.is_empty())
         });
         // A key the person themself let this device have, for a history it cannot follow step by step.
-        let let_in = there
-            .key
-            .as_deref()
-            .is_some_and(|id| spot.key.as_deref() != Some(id) && ring.find(id).is_some());
+        // Only the newest key here can be one: the server naming an older one proves nothing.
+        let let_in = there.key.as_deref().is_some_and(|id| {
+            spot.key.as_deref() != Some(id) && ring.key().is_some_and(|newest| newest.id() == id)
+        });
         let anew = |parted| {
             Ok(Page::Moved(Moved {
                 to: there.clone(),

@@ -74,4 +74,4 @@ createServer(async (req, res) => {
   try { out = await handle(url.pathname, url.searchParams, req.headers, text ? JSON.parse(text) : {}); }
   catch (error) { status = error.status ?? 400; out = { code: error.code, message: error.message }; }
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(out));
-}).listen(Number(port), '127.0.0.1', () => console.log('ready'));
+}).listen(Number(port), '127.0.0.1', function () { console.log('ready', this.address().port); });

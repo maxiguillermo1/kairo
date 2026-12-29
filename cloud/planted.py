@@ -16,7 +16,7 @@ FAULTS = [
     ("any signed-in person reads every account's changes", SQL, "where x.owner = acc.owner and x.seq", "where x.seq"),
     ("a signed-out session still works", SQL, "or not exists (select 1 from auth.sessions s where s.id = sess and s.user_id = who)", ""),
     ("a revoked session deletes the account", SQL, "if exists (select 1 from vault_private.devices d where d.session_id = sess and d.revoked_at is not null) then", "if false then"),
-    ("a device's place is taken with another key", SQL, "where d.public_key = excluded.public_key", ""),
+    ("a device's place is taken with another key", SQL, "where d.public_key = excluded.public_key and d.word_hash = excluded.word_hash", "where true"),
     ("a swapped device key is approved", SQL, "and d.public_key = vault_approve.public_key", ""),
     ("a revoked device is approved again", SQL, "d.public_key = vault_approve.public_key and d.revoked_at is null", "d.public_key = vault_approve.public_key"),
     ("unsealed changes are taken", SQL, "if rules.sealed_only and (one ->>", "if false and (one ->>"),
@@ -34,7 +34,7 @@ FAULTS = [
     ("half a rewrite takes the log's place", SQL, "raise exception 'not_whole' using errcode = '22023';", "null;"),
     ("the old log stays beside a rewrite", SQL, "into step; delete from vault_private.changes c where c.owner = acc.owner; for one in", "into step; update vault_private.changes c set seq = -c.seq where c.owner = acc.owner; for one in"),
     ("a revoke does not ask for a new key", SQL, "update vault_private.accounts a set rotate = true where a.owner = acc.owner and exists", "update vault_private.accounts a set rotate = false where a.owner = acc.owner and exists"),
-    ("a rewrite with the old key settles a revoke", SQL, "rotate = a.rotate and key is null,", "rotate = false,"),
+    ("a rewrite with the old key settles a revoke", SQL, "if acc.rotate and key is null then", "if false then"),
     ("a password alone deletes at once", SQL, "or dev.proven or (not has_key and vault_private.settled(dev)) then", "or true then"),
     ("asking again moves the day", SQL, "coalesce(a.delete_after, now() + interval '7 days')", "now() + interval '8 days'"),
     ("the day comes and nothing happens", SQL, "where a.delete_after <= now() for update", "where false for update"),
@@ -67,7 +67,7 @@ FAULTS = [
     ("a phone goes on under the old terms", ACC, "self.product.set_terms(&theirs.text);", ""),
     ("a history grows for ever", ACC, "place.cursor > now * 2 + SLACK", "false"),
     ("what a clear had not seen is dropped", ACC, "if !unseen.is_empty() {", "if false {"),
-    ("what was cleared on purpose is offered back", ACC, "if !self.known_here(&content)? {", "if true {"),
+    ("what was cleared on purpose is offered back", ACC, "if !self.known_here(&content)? { unseen.push", "if true { unseen.push"),
     ("what was never sent is dropped at a clear", ACC, "if !unsent.is_empty() {", "if false {"),
     ("only one unsent day is put aside", ACC, "left.push(item.content);", "if left.is_empty() { left.push(item.content); }"),
     ("folders a kill left behind stay", ACC, "fs::remove_dir_all(entry.path())?;", "let _ = entry.path();"),
@@ -117,9 +117,12 @@ FAULTS = [
     ("a keychain that refuses is not noticed", SEAL, "(self.save)(&key).map_err(|_| KeyError::NotSaved)?;", "let _ = (self.save)(&key);"),
     ("an older choice about notes undoes a later one", ACC, "} else if theirs.holds_over(&own) {", "} else if true {"),
     ("a clear carries the choice this phone knew", ACC, "self.take_in(ring, &place, &[], &page.about)?;", ""),
-    ("notes kept at home go with the copy", ACC, "let whole = self.product.whole_items().map_err(SyncError::Disk)?;", "let whole = self.items()?;"),
+    ("notes kept at home go with the copy", ACC, "let whole = self.product.whole_items().map_err(SyncError::Disk)?; Ok(whole", "let whole = self.items()?; Ok(whole"),
     ("a day is put aside without its note", ACC, "for item in self.product.whole_items().map_err(SyncError::Disk)? {", "for item in self.items()? {"),
     ("a day already known is put aside for its note's sake", ACC, "for content in [Some(content.to_vec()), P::lesser(content)].into_iter().flatten() {", "for content in [Some(content.to_vec())].into_iter().flatten() {"),
+    ("a key that is out is taken on the server's word", ACC, "ring.key().is_some_and(|newest| newest.id() == id)", "ring.find(id).is_some()"),
+    ("a clear is undone by a restored server", ACC, "if clearing {", "if false {"),
+    ("starting over believes what a restored server confirmed", ACC, "let aside: Vec<Vec<u8>> = whole.into_iter().map(|i| i.content).collect();", "drop(whole); let aside = self.only_here()?;"),
     ("a restored server is written over unread", ACC, "} else if !page.good.is_empty() && !self.product.apply(&page.good, &clears).map_err(SyncError::Disk)? { return Ok(()); } (cursor, link)", "} (cursor, link)"),
     ("days from before a clear come back with a restore", ACC, "if behind.cleared {", "if false {"),
     ("after a restore the key a lost phone knew goes on", ACC, "self.rewrite(cloud, ring, true, Some((&behind.spot, cursor)))", "self.rewrite(cloud, ring, false, Some((&behind.spot, cursor)))"),
@@ -182,7 +185,7 @@ def main():
                 p = run_whole(["cargo", "test", "-p", "kairo-core", "--lib", "carry"], cwd=copy / "native", **both)
                 if p.returncode:
                     return p.returncode, p.stdout
-            p = run_whole(["bash", str(copy / "cloud/lab.sh"), "-p", "vault", "-p", "kairo-cloud", "--lib", "--test", "edges", "--test", "promises", "--test", "two_kinds", "--test", "review", "--test", "journeys", "--test", "review2"], **both)
+            p = run_whole(["bash", str(copy / "cloud/lab.sh"), "-p", "vault", "-p", "kairo-cloud", "--lib", "--test", "edges", "--test", "promises", "--test", "two_kinds", "--test", "review", "--test", "journeys", "--test", "review2", "--test", "review3"], **both)
             return p.returncode, p.stdout
         run(True)
         status, out = run(True)

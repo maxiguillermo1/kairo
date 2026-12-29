@@ -221,6 +221,27 @@ fn a_locked_device_stays_of_use_when_the_key_changes() {
     assert_eq!(mac.account.product.all().len(), 3);
 }
 
+/// A device that has no key cannot check who cleared, so it empties nothing on the server's word.
+#[test]
+fn a_locked_device_empties_nothing_on_the_servers_word() {
+    let _open = Open::now();
+    let (person, _) = Person::new();
+    let (mut mac, _) = Student::on_a_new_device(&person);
+    let new = NewKeys::make(mac.scope.clone()).unwrap();
+    let paper = new.recovery_key().to_owned();
+    new.set_up(&mut mac.cloud, &mut mac.ring, &paper, "").unwrap();
+    mac.account.product.add("result 1 right");
+    mac.sync().unwrap();
+    let (mut phone, _) = Student::on_a_new_device(&person);
+    phone.sync().unwrap();
+    let clear = json!({ "generation": 1, "reset_id": "0".repeat(64), "seen": 1, "proof": "0".repeat(64), "terms": "x" });
+    assert_eq!(mac.cloud.call("vault_reset", clear).unwrap()["made"], 2);
+    for student in [&mut phone, &mut mac] {
+        assert!(matches!(student.sync(), Err(SyncError::StepNotProven)));
+        assert_eq!(student.account.product.all(), ["result 1 right"]);
+    }
+}
+
 /// An essay that arrives unsealed was put there by someone else.
 #[test]
 fn a_students_words_are_never_taken_unsealed() {

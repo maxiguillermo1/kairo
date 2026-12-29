@@ -710,10 +710,17 @@ pub fn join(cloud: &mut dyn Cloud, scope: &Scope, ring: &mut Ring) -> Result<Joi
     };
     ring.catch_up(&said["wraps"]);
     if let Some(key) = ring.find(key_id).cloned() {
-        if said["proven"] != true {
-            prove(cloud, &ring.device, &key, "")?;
+        let proven = said["proven"] == true;
+        match if proven {
+            Ok(())
+        } else {
+            prove(cloud, &ring.device, &key, "")
+        } {
+            Ok(()) => return Ok(Joined::Unlocked),
+            // A revoke waits for its new key, so the one here shows nothing. The recovery key still does.
+            Err(KeyError::NewKeyComing) => {}
+            Err(other) => return Err(other),
         }
-        return Ok(Joined::Unlocked);
     }
     // One sealed with a key that has changed since is no use, and must not stand in the recovery key's way.
     if let Some(sealed) = text("sealed_key") {

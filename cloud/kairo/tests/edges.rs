@@ -43,16 +43,20 @@ fn a_page_the_phone_could_not_save_is_read_again() {
     let (_p, mut a, mut b) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.synced();
+    b.synced();
+    a.store().set_mood(day(1), Mood::B, 5).unwrap();
+    a.synced();
     // The phone's store refuses, as a full phone's does.
     let db = rusqlite::Connection::open(folder(&b).join("history-1/kairo.db")).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER no BEFORE INSERT ON mood_entries BEGIN SELECT raise(ABORT, 'no room'); END",
+        "CREATE TRIGGER no BEFORE INSERT ON mood_entries BEGIN SELECT raise(ABORT, 'no room'); END;
+         CREATE TRIGGER nor BEFORE UPDATE ON mood_entries BEGIN SELECT raise(ABORT, 'no room'); END",
     )
     .unwrap();
     assert!(matches!(b.sync(), Err(SyncError::Disk(_))));
-    db.execute_batch("DROP TRIGGER no").unwrap();
+    db.execute_batch("DROP TRIGGER no; DROP TRIGGER nor").unwrap();
     b.synced();
-    assert_eq!(b.days().len(), 1);
+    assert_eq!(b.days(), [row(1, "B", "")]);
 }
 
 #[test]
@@ -174,6 +178,13 @@ fn a_devices_place_is_its_keys_and_a_revoked_one_is_not_approved_again() {
         approve(&mut a.cloud, &key, &b.ring.device.id, &b.ring.device.public_key()).unwrap(),
         None
     );
+    // Nor once the new key is made and others may be let in again.
+    a.synced();
+    let key = a.key();
+    assert_eq!(
+        approve(&mut a.cloud, &key, &b.ring.device.id, &b.ring.device.public_key()).unwrap(),
+        None
+    );
     let mut lost = b;
     let back = lost.joins();
     assert_eq!(back.unwrap_err(), KeyError::Cloud(CloudError::NotAllowed));
@@ -258,4 +269,26 @@ fn what_was_cleared_on_purpose_is_not_offered_back() {
     a.synced();
     assert_eq!(a.account.held().unwrap(), []);
     assert_eq!(a.days(), []);
+}
+
+/// Each step is signed, so the server cannot make one up. It cannot leave one out either.
+#[test]
+fn a_step_the_server_leaves_out_is_noticed() {
+    let (_p, mut a, mut b) = two();
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.synced();
+    b.synced();
+    a.store().clear_all().unwrap();
+    a.synced();
+    a.account.agree_to("", 1).unwrap();
+    a.synced();
+    let mut bent = Bends(&mut b.cloud, |said| {
+        if let Some(steps) = said["steps"].as_array_mut() {
+            steps.retain(|s| s["kind"] != "clear");
+        }
+    });
+    let read = b.account.sync(&mut bent, &mut b.ring);
+    assert!(matches!(read, Err(SyncError::StepNotProven)), "{read:?}");
+    b.synced();
+    assert_eq!(b.days(), []);
 }

@@ -166,16 +166,13 @@ fn an_approval_with_the_older_key_does_not_shut_out_the_recovery_key() {
     a.synced();
     let mut new = Phone::locked(&person);
     let key = b.key();
-    println!(
-        "approve: {:?}",
-        approve(
-            &mut b.cloud,
-            &key,
-            &new.ring.device.id,
-            &new.ring.device.public_key()
-        )
-        .map(|c| c.is_some())
+    let code = approve(
+        &mut b.cloud,
+        &key,
+        &new.ring.device.id,
+        &new.ring.device.public_key(),
     );
+    assert_eq!(code.unwrap(), None, "a key that is out is not passed on");
     let j = new.joins();
     println!("join: {j:?}");
     assert!(j.is_ok());
@@ -505,6 +502,8 @@ fn a_kept_account_is_not_deleted_by_a_restore() {
         db("select vault_private.delete_due()")
     );
     assert_eq!(one("select count(*) from auth.users where id='$'", &person), "1");
+    let kept = "select delete_after is null from vault_private.accounts where owner='$'";
+    assert_eq!(one(kept, &person), "t");
 }
 
 // ---- 5 replay
@@ -605,6 +604,31 @@ fn one_account_cannot_stop_a_replay() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(out.status.success());
+}
+/// A part of the ledger that cannot be laid over: that account is named and shut, and the next is seen to.
+#[test]
+fn an_account_that_cannot_be_put_right_is_shut_and_the_others_are_not() {
+    let (person, mut a, _b, _r) = two();
+    let (other, mut o, olost, _r2) = two();
+    a.synced();
+    o.synced();
+    let backup = back_up(&other);
+    revoke(&mut o, &olost);
+    let kept = ledger(&other);
+    restore(&backup, "[]");
+    let broken = json!({ "n": 1, "at": "2026-12-28T00:00:00Z", "owner": person.id, "what": "step",
+        "detail": { "generation": 9, "kind": "clear", "step_id": "no name", "proof": "x" } });
+    let both = kept.replacen('[', &format!("[{broken},"), 1);
+    let said: Value =
+        serde_json::from_str(&db(&format!("select vault_private.replay($k${both}$k$)"))).unwrap();
+    assert_eq!(
+        (&said["failed"], &said["revoked"]),
+        (&json!([person.id]), &json!(1))
+    );
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    assert!(a.sync().is_err());
+    assert_eq!((a.days().len(), person.changes()), (1, 0));
+    o.synced();
 }
 
 // ---- things tried after the first run
@@ -832,6 +856,13 @@ fn a_waiting_clear_does_not_undo_a_withdrawal() {
     a.account.agree_to("", now()).unwrap();
     a.synced();
     b.synced();
+    let mut between = Phone::recovered(&person, &recovery);
+    between.synced();
+    assert_eq!(
+        between.account.terms().unwrap(),
+        "",
+        "from the clear on, not from A's next sync"
+    );
     a.synced();
     a.store().set_mood(day(2), Mood::B, 5).unwrap();
     a.store().set_note(day(2), "words after the no", 6).unwrap();

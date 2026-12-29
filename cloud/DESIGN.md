@@ -38,7 +38,23 @@ flowchart LR
 17. **What stays on the phone is counted as only there.** A note the person keeps off the server is in what is put aside, and taking the copy away says it would be lost.
 18. **A change from a newer version of the app stops nothing.** It is passed over, said, and read once the app can.
 
-Two independent reviews broke earlier versions on 2026-12-28. The first found faults in 3, 4, 5, 6, 8, 9 and 10. The second read `86468cc` and broke it in 27 of 33 tries, most of them in 9, 11 and 13; 15 to 18 are what came of it. Their reproductions stay as tests: `review.rs`, `review2.rs`, `two_kinds.rs` and `choices.rs`. The fixes to the second have been checked by their author and by no one else.
+Three independent reviews broke versions of this on 2026-12-28 and 29, and the third still stands in part. Their reproductions stay as tests: `review.rs`, `review2.rs`, `review3.rs`, `review3_kinds.rs`, `two_kinds.rs` and `choices.rs`.
+
+## Known to be broken
+
+Each of these is an ignored test in `review3.rs` or `review3_kinds.rs` that fails when it is run. Any one of them blocks a release.
+
+- **After a restore.** Nothing in the design says "this server is older than what someone was told", and these come from that:
+  - Withdrawn notes are served again until a phone that knew of the withdrawal syncs.
+  - Restoring one backup twice can close an honest account, because the ledger keeps both histories.
+  - A phone that joined after the backup is stuck. Its days are put aside and not lost.
+  - A device that is not unlocked can add nothing until a trusted one has come.
+  - What was put aside can be written over by a second restore. A ledger laid a second time can set a deletion day the person had stopped.
+- **A password and a silent week delete at once** where an account has no key yet. Kairo always has one. Course Hub may not.
+- **A history still grows** when one change in it cannot be read, and steps are not counted towards the limit. A log that is full of old versions is refused before it gets short.
+- **A newer app's change is dropped unsaid** when an older app clears or writes the history out again.
+- **A withdrawal loses to an earlier yes** made by a phone whose clock was ahead, if neither had heard of the other.
+- **Starting over forgets a clear** that was not told yet.
 
 ## What can be learned by someone who can read the database
 
@@ -68,7 +84,7 @@ What someone who controls the server can still do: refuse to answer, hold back t
 - Telling Apple to revoke a token when an account is deleted.
 - Notes taken back stay in the service's own backups, sealed, until those expire.
 - Course Hub's exam sittings, lab results, drafts and written answers. Its answers and resets travel; the split is tested with a made-up product.
-- A review of the fixes to the second one, by someone who did not write them, and one by a security professional.
+- The faults above, a review of their fixes by someone who did not write them, and one by a security professional.
 - With notes kept off the server, a note written after another phone removed its day stays on the phone it was written on, and the other phone does not show the day. Telling it would say that there is a note.
 
 ## What it costs

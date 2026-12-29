@@ -129,6 +129,54 @@ fn a_device_the_server_added_gets_no_new_key() {
     assert_eq!((given.as_str(), all.as_str()), ("0", "1"));
 }
 
+/// Nor does one whose public key the server swapped for its own.
+#[test]
+fn a_trusted_device_with_another_public_key_gets_no_new_key() {
+    let (person, mut a, lost, recovery) = two();
+    let mut b = Phone::recovered(&person, &recovery);
+    a.synced();
+    b.synced();
+    db(&format!(
+        "update vault_private.devices set public_key = '{}' where device_id = '{}'",
+        vault::Device::make().unwrap().public_key(),
+        b.ring.device.id
+    ));
+    a.cloud
+        .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))
+        .unwrap();
+    a.synced();
+    let given = db(&format!(
+        "select count(*) from vault_private.step_keys where device_id = '{}'",
+        b.ring.device.id
+    ));
+    assert_eq!(given, "0");
+}
+
+/// A rewrite that names a device which was put out does not bring it back.
+#[test]
+fn a_new_key_is_not_given_to_a_device_that_is_out() {
+    struct Names<'a>(&'a mut Http, String);
+    impl Cloud for Names<'_> {
+        fn call(&mut self, f: &str, mut a: Value) -> Result<Value, CloudError> {
+            if f == "vault_rewrite" {
+                a["key"]["devices"][&self.1] = json!({ "sealed": "00", "member": "0".repeat(64) });
+            }
+            self.0.call(f, a)
+        }
+    }
+    let (person, mut a, mut lost, _r) = two();
+    a.synced();
+    let id = lost.ring.device.id.clone();
+    a.cloud.call("vault_revoke", json!({ "device_id": id })).unwrap();
+    let mut cloud = Names(&mut a.cloud, id.clone());
+    a.account.sync(&mut cloud, &mut a.ring).unwrap();
+    let there = db(&format!(
+        "select (select proven from vault_private.devices where device_id = '{id}') or exists (select 1 from vault_private.step_keys where device_id = '{id}')"
+    ));
+    assert_eq!(there, "f", "{}", person.id);
+    assert!(lost.sync().is_err());
+}
+
 #[test]
 fn a_new_key_that_was_cut_off_halfway_is_made_again() {
     struct Cuts<'a>(&'a mut Http, &'static str, bool);
@@ -440,7 +488,8 @@ fn a_phone_brings_a_restored_server_forward() {
     let key = AccountKey::from_keychain(&again.key().to_keychain(), person.scope()).unwrap();
     away.ring = vault::Ring::new(again.ring.device, vec![key], Box::new(|_| Ok(())));
     away.cloud = again.cloud;
-    assert_eq!(away.account.start_over().unwrap(), 1);
+    // Both of its days: the server's word that it had one is from before the restore.
+    assert_eq!(away.account.start_over().unwrap(), 2);
     away.synced();
     let held = away.account.held().unwrap();
     away.account.put_back(&held[0]).unwrap();
@@ -451,8 +500,12 @@ fn a_phone_brings_a_restored_server_forward() {
 
 #[test]
 fn a_deleted_account_stays_deleted_after_a_restore() {
-    let (person, mut a, _b, _r) = two();
+    let (person, mut a, lost, _r) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.synced();
+    a.cloud
+        .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))
+        .unwrap();
     a.synced();
     assert_eq!(
         a.cloud.call("vault_delete_account", json!({})).unwrap()["deleted"],
@@ -578,4 +631,34 @@ fn a_clear_meets_a_new_key_made_at_the_same_moment() {
         (a.days(), b.days(), a.account.held().unwrap().len()),
         (vec![], vec![], 0)
     );
+}
+
+/// What the server itself holds a rewrite to, asked without this client's care.
+#[test]
+fn the_server_takes_no_rewrite_that_is_cut_unread_or_under_a_key_that_is_out() {
+    let (person, mut a, lost, _r) = two();
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.synced();
+    let (log, draft) = (one(LOG, &person), a.ring.device.id.clone());
+    let page = json!([{ "id": "a".repeat(64), "sealed": true, "body": "1:00" }]);
+    let ask = |seen: i64, many: i64| {
+        json!({ "generation": 1, "seen": seen, "next": 2, "step_id": "b".repeat(64), "draft_id": draft, "many": many,
+            "proof": "c".repeat(64), "terms": "x", "key": null, "lost": null })
+    };
+    let drafted = json!({ "generation": 1, "draft_id": draft, "first": 1, "changes": page });
+    db("update vault_private.settings set max_bytes = 3");
+    let full = a.cloud.call("vault_draft", drafted.clone());
+    db("update vault_private.settings set max_bytes = 52428800");
+    assert_eq!(full.unwrap_err(), CloudError::Full);
+    assert_eq!(a.cloud.call("vault_draft", drafted).unwrap()["stale"], false);
+    assert_eq!(a.cloud.call("vault_rewrite", ask(0, 1)).unwrap()["behind"], true);
+    for many in [0, 2] {
+        assert!(a.cloud.call("vault_rewrite", ask(1, many)).is_err());
+    }
+    a.cloud
+        .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))
+        .unwrap();
+    assert!(a.cloud.call("vault_rewrite", ask(1, 1)).is_err());
+    assert_eq!(one(LOG, &person), log);
+    a.synced();
 }

@@ -545,7 +545,7 @@ begin
   end loop;
   delete from vault_private.drafts c where c.owner = acc.owner;
   update vault_private.accounts a set generation = step.generation, head = many, link = last_link, terms = vault_rewrite.terms,
-      rotate = a.rotate and key is null,
+      rotate = false,
       bytes = (select coalesce(sum(octet_length(c.body)), 0) from vault_private.changes c where c.owner = acc.owner)
     where a.owner = acc.owner;
   -- What the next clear needs to be replayed over an older backup.

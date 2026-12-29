@@ -21,16 +21,18 @@ if [[ -z "${LAB_URL:-}" ]]; then
     port=""
   done
   [[ -n "$port" ]] || { echo "THE SERVER DID NOT START" >&2; exit 3; }
-  export LAB_DB_URL="postgresql://postgres@127.0.0.1:$port/postgres" LAB_URL="http://127.0.0.1:$((port + 1))" LAB_API_KEY=none
+  export LAB_DB_URL="postgresql://postgres@127.0.0.1:$port/postgres" LAB_API_KEY=none
   psql "$LAB_DB_URL" -Xq -v ON_ERROR_STOP=1 -f "$here/gateway/local-auth.sql" -f "$here"/supabase/migrations/*.sql
   [[ -n "${LAB_OPEN:-}" ]] && psql "$LAB_DB_URL" -Xqc 'update vault_private.settings set sealed_only = false'
   [[ -d "$here/gateway/node_modules" ]] || (cd "$here/gateway" && npm install --silent --no-audit --no-fund)
-  node "$here/gateway/server.mjs" $((port + 1)) "$LAB_DB_URL" "$(head -c 32 /dev/urandom | base64)" >"$work/gateway.log" &
+  # It takes any port that is free and says which.
+  node "$here/gateway/server.mjs" 0 "$LAB_DB_URL" "$(head -c 32 /dev/urandom | base64)" >"$work/gateway.log" &
   gateway=$!
   for _ in $(seq 300); do grep -qs ready "$work/gateway.log" && break; sleep 0.1; done
+  export LAB_URL="http://127.0.0.1:$(awk '/^ready/ { print $2 }' "$work/gateway.log")"
   grep -qs ready "$work/gateway.log" || { echo "THE SERVER DID NOT START" >&2; exit 3; }
   echo "server: a stand-in on Postgres $(psql "$LAB_DB_URL" -XAtc 'show server_version'). Supabase's own servers are run in CI."
 fi
 cd "${LAB_IN:-$here}"
 # One at a time: some journeys change the whole server, as an outage does.
-cargo test --locked "$@" -- --test-threads=1
+cargo test --locked "$@" -- --test-threads=1 ${LAB_OPEN_FAULTS:+--ignored}

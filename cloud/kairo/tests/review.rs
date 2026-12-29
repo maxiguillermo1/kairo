@@ -720,6 +720,21 @@ fn a_thief_in_a_phones_place_gets_nothing() {
     ] {
         assert_eq!(s.cloud.call(f, v).unwrap_err(), CloudError::NotAllowed, "{f}");
     }
+    // Under a number of their own they are on the account, and read, write and clear nothing.
+    let mut own = Phone::locked(&p);
+    for (f, v) in [
+        ("vault_pull", json!({"generation":1,"step":"","after":0,"most":1})),
+        ("vault_push", json!({"generation":1,"changes":[]})),
+        ("vault_keep_account", json!({})),
+        (
+            "vault_draft",
+            json!({"generation":1,"draft_id":a.ring.device.id,"first":1,"changes":[]}),
+        ),
+    ] {
+        assert_eq!(own.cloud.call(f, v).unwrap_err(), CloudError::NotAllowed, "{f}");
+    }
+    let guess = json!({"proof":"0".repeat(64),"member":"0".repeat(64),"paper":"x"});
+    assert_eq!(own.cloud.call("vault_prove", guess).unwrap()["proven"], false);
     a.synced();
     a.joins().unwrap();
     a.synced();
