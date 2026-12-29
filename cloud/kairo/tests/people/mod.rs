@@ -6,11 +6,13 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use kairo_cloud::{APP, Days, Notes};
+use kairo_cloud::{APP, Days, NOTES};
 use kairo_core::{Day, Store};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use vault::{Account, AccountKey, Device, Http, Joined, NewKeys, Scope, SyncError, join, recover};
+use vault::{
+    Account, AccountKey, Device, Http, Joined, KeyError, NewKeys, Ring, Scope, SyncError, join, recover,
+};
 
 pub fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("no {name}: run cloud/lab.sh, which starts a server first"))
@@ -107,74 +109,84 @@ pub struct Phone {
     pub home: TempDir,
     pub person: Scope,
     pub cloud: Http,
-    pub device: Device,
-    pub key: Option<AccountKey>,
+    pub ring: Ring,
     pub account: Account<Days>,
 }
 
+/// A ring whose keychain is the test itself.
+pub fn ring() -> Ring {
+    Ring::new(Device::make().unwrap(), Vec::new(), Box::new(|_| Ok(())))
+}
+
 pub fn open(home: &Path, person: &Scope) -> Account<Days> {
-    Account::open(home, person.clone(), true, Notes(true)).unwrap()
+    Account::open(home, person.clone()).unwrap()
 }
 
 impl Phone {
+    /// The first phone of an account, for a person who chose to have notes travel.
     pub fn first(person: &Person, mut session: Session) -> (Phone, String) {
-        let device = Device::make().unwrap();
+        let mut ring = ring();
         assert!(matches!(
-            join(&mut session.cloud, &person.scope(), &device, None).unwrap(),
+            join(&mut session.cloud, &person.scope(), &mut ring).unwrap(),
             Joined::New
         ));
         let new = NewKeys::make(person.scope()).unwrap();
         let recovery = new.recovery_key().to_owned();
-        let key = new.set_up(&mut session.cloud, &recovery).unwrap();
-        (Phone::with(person, session.cloud, device, Some(key)), recovery)
+        new.set_up(&mut session.cloud, &mut ring, &recovery, NOTES)
+            .unwrap();
+        (Phone::with(person, session.cloud, ring), recovery)
     }
 
-    pub fn with(person: &Person, cloud: Http, device: Device, key: Option<AccountKey>) -> Phone {
+    pub fn with(person: &Person, cloud: Http, ring: Ring) -> Phone {
         let home = TempDir::new().unwrap();
         let account = open(home.path(), &person.scope());
         Phone {
             home,
             person: person.scope(),
             cloud,
-            device,
-            key,
+            ring,
             account,
         }
+    }
+
+    /// Signs in again, on the same phone.
+    pub fn joins(&mut self) -> Result<Joined, KeyError> {
+        join(&mut self.cloud, &self.person, &mut self.ring)
+    }
+
+    pub fn recovers(&mut self, recovery_key: &str) -> Result<(), KeyError> {
+        let Joined::Locked { recovery, key_id } = self.joins()? else {
+            panic!("a new phone on a protected account is locked")
+        };
+        recover(
+            &mut self.cloud,
+            &self.person,
+            &mut self.ring,
+            &recovery,
+            &key_id,
+            recovery_key,
+        )
     }
 
     /// A clean phone that only knows how to sign in and has the recovery key on paper.
     pub fn recovered(person: &Person, recovery_key: &str) -> Phone {
         let mut phone = Phone::locked(person);
-        let Joined::Locked { recovery, key_id } =
-            join(&mut phone.cloud, &person.scope(), &phone.device, None).unwrap()
-        else {
-            panic!("a new phone on a protected account is locked")
-        };
-        phone.key = Some(
-            recover(
-                &mut phone.cloud,
-                &person.scope(),
-                &recovery,
-                &key_id,
-                recovery_key,
-            )
-            .unwrap(),
-        );
+        phone.recovers(recovery_key).unwrap();
         phone
     }
 
     pub fn locked(person: &Person) -> Phone {
-        let mut session = person.sign_in();
-        let device = Device::make().unwrap();
-        assert!(matches!(
-            join(&mut session.cloud, &person.scope(), &device, None).unwrap(),
-            Joined::Locked { .. }
-        ));
-        Phone::with(person, session.cloud, device, None)
+        let mut phone = Phone::with(person, person.sign_in().cloud, ring());
+        assert!(matches!(phone.joins().unwrap(), Joined::Locked { .. }));
+        phone
+    }
+
+    pub fn key(&self) -> AccountKey {
+        self.ring.key().unwrap().clone()
     }
 
     pub fn sync(&mut self) -> Result<vault::Synced, SyncError> {
-        self.account.sync(&mut self.cloud, self.key.as_ref())
+        self.account.sync(&mut self.cloud, &mut self.ring)
     }
 
     pub fn synced(&mut self) {

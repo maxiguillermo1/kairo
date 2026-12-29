@@ -11,8 +11,7 @@ use people::*;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use vault::{
-    Cloud, CloudError, Device, Http, Joined, KeyError, NewKeys, SyncError, approve, join, recover,
-    spoken_code,
+    Cloud, CloudError, Device, Http, Joined, KeyError, NewKeys, SyncError, approve, join, spoken_code,
 };
 
 #[test]
@@ -38,7 +37,9 @@ fn a_lost_phone() {
     let made_up = NewKeys::make(person.scope()).unwrap();
     let said = made_up.recovery_key().to_owned();
     assert_eq!(
-        made_up.set_up(&mut new.cloud, &said).unwrap_err(),
+        made_up
+            .set_up(&mut new.cloud, &mut new.ring, &said, "")
+            .unwrap_err(),
         KeyError::AlreadySetUp
     );
 
@@ -51,29 +52,10 @@ fn a_lost_phone() {
     );
 
     // Another key opens nothing.
-    let Joined::Locked {
-        recovery: sealed,
-        key_id,
-    } = join(
-        &mut person.sign_in().cloud,
-        &person.scope(),
-        &Device::make().unwrap(),
-        None,
-    )
-    .unwrap()
-    else {
-        panic!()
-    };
     let wrong = NewKeys::make(person.scope()).unwrap();
+    let mut other = Phone::locked(&person);
     assert_eq!(
-        recover(
-            &mut new.cloud,
-            &person.scope(),
-            &sealed,
-            &key_id,
-            wrong.recovery_key()
-        )
-        .unwrap_err(),
+        other.recovers(wrong.recovery_key()).unwrap_err(),
         KeyError::WrongRecoveryKey
     );
 }
@@ -90,31 +72,31 @@ fn a_trusted_device_lets_another_in() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|d| d["waiting"] == true && d["device_id"] == second.device.id)
+        .find(|d| d["waiting"] == true && d["device_id"] == second.ring.device.id)
         .unwrap();
     let shown = asking["public_key"].as_str().unwrap();
-    assert_eq!(spoken_code(shown), spoken_code(&second.device.public_key()));
+    assert_eq!(spoken_code(shown), spoken_code(&second.ring.device.public_key()));
     // A key swapped after the person looked is not approved.
     let swapped = Device::make().unwrap().public_key();
-    let key = first.key.clone().unwrap();
+    let key = first.key();
     assert_eq!(
-        approve(&mut first.cloud, &key, &second.device.id, &swapped).unwrap(),
+        approve(&mut first.cloud, &key, &second.ring.device.id, &swapped).unwrap(),
         None
     );
-    let code = approve(&mut first.cloud, &key, &second.device.id, shown)
+    let code = approve(&mut first.cloud, &key, &second.ring.device.id, shown)
         .unwrap()
         .unwrap();
-    let mut offered = || match join(&mut second.cloud, &person.scope(), &second.device, None).unwrap() {
+    let mut offered = || match second.joins().unwrap() {
         Joined::Offered(offer) => offer,
         other => panic!("{other:?}"),
     };
     let (once, again) = (offered(), offered());
     let wrong = spoken_code(&swapped);
-    assert_eq!(
-        once.accept(&mut second.cloud, &wrong).unwrap_err(),
-        KeyError::WrongCode
-    );
-    second.key = Some(again.accept(&mut second.cloud, &code.to_lowercase()).unwrap());
+    let refused = once.accept(&mut second.cloud, &mut second.ring, &wrong);
+    assert_eq!(refused.unwrap_err(), KeyError::WrongCode);
+    again
+        .accept(&mut second.cloud, &mut second.ring, &code.to_lowercase())
+        .unwrap();
     second.synced();
     assert_eq!(second.days(), first.days());
     assert_eq!(second.days().len(), 1);
@@ -138,7 +120,7 @@ fn the_server_holds_nothing_a_person_wrote() {
         union all select row_to_json(d)::text from vault_private.devices d union all select row_to_json(a)::text from vault_private.accounts a) x");
     assert!(held.contains(&person.id) && person.changes() == 1);
     let hex = |s: &str| s.bytes().map(|b| format!("{b:02x}")).collect::<String>();
-    let secret = phone.key.as_ref().unwrap().to_keychain();
+    let secret = phone.key().to_keychain();
     let secret: String = secret.iter().map(|b| format!("{b:02x}")).collect();
     for private in [
         "zebra",
@@ -222,7 +204,7 @@ fn any_request_lost_on_the_way_there_or_back_changes_nothing_in_the_end() {
                 left: nth,
                 after,
             };
-            let cut = a.account.sync(&mut cloud, a.key.as_ref());
+            let cut = a.account.sync(&mut cloud, &mut a.ring);
             if cut.is_ok() {
                 assert!(nth >= 3, "a clear, a read and a write are three requests");
                 break;
@@ -276,7 +258,7 @@ fn a_cleared_account_stays_cleared_and_later_days_stay() {
         left: 0,
         after: true,
     };
-    assert!(a.account.sync(&mut lossy, a.key.as_ref()).is_err());
+    assert!(a.account.sync(&mut lossy, &mut a.ring).is_err());
     a.store().set_mood(day(8), Mood::B, 60).unwrap();
     for _ in 0..2 {
         a.close_and_open();
@@ -322,32 +304,22 @@ fn two_people_on_one_phone_see_nothing_of_each_other() {
     a.synced();
     a.store().set_mood(day(2), Mood::A, 3).unwrap();
 
-    let (ben, mut session) = Person::new();
-    let device = Device::make().unwrap();
-    assert!(matches!(
-        join(&mut session.cloud, &ben.scope(), &device, None).unwrap(),
-        Joined::New
-    ));
-    let new = NewKeys::make(ben.scope()).unwrap();
-    let typed = new.recovery_key().to_owned();
-    let bens_key = new.set_up(&mut session.cloud, &typed).unwrap();
-    let mut bens = open(a.home.path(), &ben.scope());
+    let (ben, session) = Person::new();
+    let (mut b, _) = Phone::first(&ben, session);
+    // Ben on Anna's phone: his own folder, beside hers.
+    b.account = open(a.home.path(), &ben.scope());
     assert_eq!(
-        bens.waiting().unwrap(),
+        b.account.waiting().unwrap(),
         0,
         "Anna's unsent day is not Ben's to send"
     );
-    assert!(
-        bens.sync(&mut session.cloud, Some(&bens_key))
-            .unwrap()
-            .everything()
-    );
-    assert_eq!(bens.product.store.count().unwrap(), 0);
+    b.synced();
+    assert_eq!(b.days(), []);
 
     // Anna's sync, late, over Ben's sign in: her key is not on his account, and nothing of hers goes up.
-    assert!(bens.sync(&mut session.cloud, a.key.as_ref()).is_err());
+    assert!(b.account.sync(&mut b.cloud, &mut a.ring).is_err());
     let before = ben.changes();
-    let held = join(&mut session.cloud, &anna.scope(), &device, a.key.clone());
+    let held = join(&mut b.cloud, &anna.scope(), &mut a.ring);
     assert_eq!(held.unwrap_err(), KeyError::KeyChanged);
     assert_eq!(ben.changes(), before);
 
@@ -362,7 +334,7 @@ fn every_door_is_shut_to_everyone_else() {
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.synced();
     let (ben, mut bens) = Person::new();
-    let bens_device = Device::make().unwrap();
+    let mut bens_ring = ring();
     let whole = || {
         db(&format!(
             "select md5(coalesce(string_agg(t, '' order by t), '')) from (select row_to_json(c)::text t from vault_private.changes c where owner = '{0}'
@@ -378,17 +350,31 @@ fn every_door_is_shut_to_everyone_else() {
         vec![
             (
                 "vault_join",
-                json!({ "device_id": theirs, "public_key": a.device.public_key() }),
+                json!({ "device_id": theirs, "public_key": a.ring.device.public_key() }),
             ),
             (
                 "vault_set_keys",
-                json!({ "key_id": "0".repeat(32), "recovery": "x", "proof_hash": "0".repeat(64) }),
+                json!({ "key_id": "0".repeat(32), "recovery": "x", "card": "x", "proof_hash": "0".repeat(64), "terms": "x" }),
             ),
-            ("vault_prove", json!({ "proof": "0".repeat(64) })),
+            (
+                "vault_prove",
+                json!({ "proof": "0".repeat(64), "member": "0".repeat(64) }),
+            ),
+            ("vault_card", json!({})),
+            ("vault_keep_account", json!({})),
+            (
+                "vault_draft",
+                json!({ "draft_id": theirs, "first": 1, "changes": [] }),
+            ),
+            (
+                "vault_rewrite",
+                json!({ "generation": 1, "seen": 0, "step_id": "1".repeat(64), "draft_id": theirs, "many": 0,
+                    "proof": "0".repeat(64), "terms": "x", "key": null, "lost": null }),
+            ),
             ("vault_devices", json!({})),
             (
                 "vault_approve",
-                json!({ "device_id": theirs, "public_key": a.device.public_key(), "sealed_key": "x" }),
+                json!({ "device_id": theirs, "public_key": a.ring.device.public_key(), "sealed_key": "x" }),
             ),
             ("vault_revoke", json!({ "device_id": theirs })),
             (
@@ -398,7 +384,7 @@ fn every_door_is_shut_to_everyone_else() {
             ("vault_pull", json!({ "generation": 1, "after": 0, "most": 10 })),
             (
                 "vault_reset",
-                json!({ "generation": 1, "reset_id": "0".repeat(64), "seen": 0, "proof": "0".repeat(64) }),
+                json!({ "generation": 1, "reset_id": "0".repeat(64), "seen": 0, "proof": "0".repeat(64), "terms": "x" }),
             ),
             ("vault_delete_account", json!({})),
         ]
@@ -412,7 +398,7 @@ fn every_door_is_shut_to_everyone_else() {
         to_all, "0",
         "a function open to someone who has not signed in, or an inner one open at all"
     );
-    let mut tried: Vec<_> = calls(&a.device.id).into_iter().map(|c| c.0).collect();
+    let mut tried: Vec<_> = calls(&a.ring.device.id).into_iter().map(|c| c.0).collect();
     tried.sort_unstable();
     assert_eq!(served, tried.join(","), "a function nobody tries here");
 
@@ -434,12 +420,12 @@ fn every_door_is_shut_to_everyone_else() {
     };
     for (who, token) in [("nobody", None), ("forged", Some(forged))] {
         let mut cloud = Http::new(&env("LAB_URL"), &env("LAB_API_KEY"), token);
-        for (name, body) in calls(&a.device.id) {
+        for (name, body) in calls(&a.ring.device.id) {
             assert!(cloud.call(name, body).is_err(), "{who} may call {name}");
         }
     }
     // Ben before he has a device: only joining, deleting his own account, works.
-    for (name, body) in calls(&a.device.id)
+    for (name, body) in calls(&a.ring.device.id)
         .into_iter()
         .filter(|c| !matches!(c.0, "vault_join" | "vault_delete_account"))
     {
@@ -450,11 +436,11 @@ fn every_door_is_shut_to_everyone_else() {
         );
     }
     // Ben with one, reaching for Anna's.
-    join(&mut bens.cloud, &ben.scope(), &bens_device, None).unwrap();
     let new = NewKeys::make(ben.scope()).unwrap();
     let typed = new.recovery_key().to_owned();
-    new.set_up(&mut bens.cloud, &typed).unwrap();
-    for (name, body) in calls(&a.device.id) {
+    join(&mut bens.cloud, &ben.scope(), &mut bens_ring).unwrap();
+    new.set_up(&mut bens.cloud, &mut bens_ring, &typed, "").unwrap();
+    for (name, body) in calls(&a.ring.device.id) {
         let said = bens.cloud.call(name, body);
         if let Ok(said) = said {
             assert!(!said.to_string().contains(&anna.id));
@@ -469,9 +455,11 @@ fn every_door_is_shut_to_everyone_else() {
         "accounts",
         "devices",
         "keys",
-        "resets",
+        "steps",
+        "step_keys",
+        "drafts",
         "settings",
-        "deleted_accounts",
+        "ledger",
     ] {
         for path in [
             format!("/rest/v1/{table}"),
@@ -499,7 +487,7 @@ fn a_revoked_phone_is_out_at_once_and_cannot_return_under_another_name() {
     let mut signed_out = Phone::recovered(&person, &recovery);
 
     a.cloud
-        .call("vault_revoke", json!({ "device_id": lost.device.id }))
+        .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))
         .unwrap();
     a.store().set_mood(day(2), Mood::A, 2).unwrap();
     a.synced();
@@ -509,13 +497,9 @@ fn a_revoked_phone_is_out_at_once_and_cannot_return_under_another_name() {
         Err(SyncError::Cloud(CloudError::NotAllowed))
     ));
     assert_eq!(lost.account.waiting().unwrap(), 1, "its own work is still on it");
-    let other = Device::make().unwrap();
-    for device in [&lost.device, &other] {
-        assert_eq!(
-            join(&mut lost.cloud, &person.scope(), device, None).unwrap_err(),
-            KeyError::Cloud(CloudError::NotAllowed)
-        );
-    }
+    assert_eq!(lost.joins().unwrap_err(), KeyError::Cloud(CloudError::NotAllowed));
+    let other = join(&mut lost.cloud, &person.scope(), &mut ring());
+    assert_eq!(other.unwrap_err(), KeyError::Cloud(CloudError::NotAllowed));
     assert_eq!(
         lost.cloud.call("vault_delete_account", json!({})).unwrap_err(),
         CloudError::NotAllowed
@@ -570,12 +554,21 @@ fn a_deleted_account_is_gone_and_the_same_email_starts_clean() {
     );
     assert_eq!(person.changes(), 1);
 
-    let mut again = person.sign_in();
+    a.cloud = person.sign_in().cloud;
+    a.joins().unwrap();
     assert_eq!(
-        again.cloud.call("vault_delete_account", json!({})).unwrap()["deleted"],
+        a.cloud.call("vault_delete_account", json!({})).unwrap()["deleted"],
         true
     );
-    for table in ["accounts", "devices", "keys", "changes", "resets"] {
+    for table in [
+        "accounts",
+        "devices",
+        "keys",
+        "changes",
+        "steps",
+        "step_keys",
+        "drafts",
+    ] {
         assert_eq!(
             db(&format!(
                 "select count(*) from vault_private.{table} where owner = '{}'",
@@ -594,10 +587,10 @@ fn a_deleted_account_is_gone_and_the_same_email_starts_clean() {
     );
     assert_eq!(
         db(&format!(
-            "select count(*) from vault_private.deleted_accounts where owner = '{}'",
+            "select string_agg(what, ',') from vault_private.ledger where owner = '{}'",
             person.id
         )),
-        "1"
+        "delete"
     );
     a.store().set_mood(day(2), Mood::A, 2).unwrap();
     assert!(matches!(a.sync(), Err(SyncError::Cloud(CloudError::SignedOut))));
@@ -622,9 +615,10 @@ fn a_phone_with_the_key_never_takes_a_server_without_it_for_a_new_account() {
         if key_there {
             let new = NewKeys::make(person.scope()).unwrap();
             let typed = new.recovery_key().to_owned();
-            new.set_up(&mut a.cloud, &typed).unwrap();
+            // Another key set, put there under a session of this account.
+            let _ = new.set_up(&mut a.cloud, &mut ring(), &typed, "");
         }
-        let joined = join(&mut a.cloud, &person.scope(), &a.device, a.key.clone());
+        let joined = a.joins();
         assert_eq!(joined.unwrap_err(), KeyError::KeyChanged);
     }
 }
@@ -638,16 +632,11 @@ fn two_phones_setting_up_at_once_end_with_one_key() {
                 .map(|_| {
                     s.spawn(|| {
                         let mut session = person.sign_in();
-                        join(
-                            &mut session.cloud,
-                            &person.scope(),
-                            &Device::make().unwrap(),
-                            None,
-                        )
-                        .unwrap();
+                        let mut ring = ring();
+                        join(&mut session.cloud, &person.scope(), &mut ring).unwrap();
                         let new = NewKeys::make(person.scope()).unwrap();
                         let typed = new.recovery_key().to_owned();
-                        match new.set_up(&mut session.cloud, &typed) {
+                        match new.set_up(&mut session.cloud, &mut ring, &typed, "") {
                             Ok(_) => true,
                             Err(KeyError::AlreadySetUp) => false,
                             Err(other) => panic!("{other}"),
@@ -781,7 +770,7 @@ fn a_phone_that_goes_away_says_what_it_would_lose() {
     assert_eq!(a.account.remove_this_copy(false), Err(1));
     let mut account = open(home.path(), &person.scope());
     assert_eq!(account.product.store.count().unwrap(), 1);
-    assert!(account.sync(&mut a.cloud, a.key.as_ref()).unwrap().everything());
+    assert!(account.sync(&mut a.cloud, &mut a.ring).unwrap().everything());
     assert_eq!(account.remove_this_copy(false), Ok(()));
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
     assert_eq!(person.changes(), 1, "the account keeps its history");

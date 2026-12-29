@@ -11,7 +11,7 @@ use kairo_core::{Mood, Store};
 use people::*;
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use vault::{AccountKey, Cloud, CloudError, Device, Http, Joined, KeyError, Scope, SyncError, approve, join};
+use vault::{AccountKey, Cloud, CloudError, Http, Joined, KeyError, Scope, SyncError, approve, join};
 
 /// Everything back to how the folder was, as a phone restored from its own backup.
 fn restore(phone: &mut Phone, from: &Path) {
@@ -74,7 +74,7 @@ fn a_change_landing_during_a_resend_is_not_skipped() {
             after: false,
             act: Some(Box::new(move || a.synced())),
         };
-        assert!(b.account.sync(&mut c, b.key.as_ref()).unwrap().everything());
+        assert!(b.account.sync(&mut c, &mut b.ring).unwrap().everything());
     }
     b.store().set_mood(day(2), Mood::B, 20).unwrap();
     let done = {
@@ -85,7 +85,7 @@ fn a_change_landing_during_a_resend_is_not_skipped() {
             after: false,
             act: Some(Box::new(move || b.synced())),
         };
-        a.account.sync(&mut c, a.key.as_ref()).unwrap()
+        a.account.sync(&mut c, &mut a.ring).unwrap()
     };
     println!(
         "a: {done:?} everything={} waiting={} days={:?}",
@@ -119,7 +119,8 @@ fn a_new_phone_refuses_a_key_the_server_made() {
         app: APP.into(),
         person: "p".into(),
     };
-    let new = Device::make().unwrap();
+    let mut phone = ring();
+    let (id, public) = (phone.device.id.clone(), phone.device.public_key());
     let key = |byte: u8| AccountKey::from_keychain(&[byte; 32], scope.clone()).unwrap();
     // The server's own key, sealed to the new phone's public key by the vault's own public functions.
     // The trusted phone holds another, and shows its code.
@@ -127,12 +128,8 @@ fn a_new_phone_refuses_a_key_the_server_made() {
         answers: vec![json!({ "approved": true }); 2],
         heard: vec![],
     };
-    let code = approve(&mut catch, &key(1), &new.id, &new.public_key())
-        .unwrap()
-        .unwrap();
-    let servers_code = approve(&mut catch, &key(7), &new.id, &new.public_key())
-        .unwrap()
-        .unwrap();
+    let code = approve(&mut catch, &key(1), &id, &public).unwrap().unwrap();
+    let servers_code = approve(&mut catch, &key(7), &id, &public).unwrap().unwrap();
     assert_ne!(code, servers_code);
     let mut server = Says {
         answers: vec![
@@ -140,10 +137,13 @@ fn a_new_phone_refuses_a_key_the_server_made() {
         ],
         heard: vec![],
     };
-    let Joined::Offered(offer) = join(&mut server, &scope, &new, None).unwrap() else {
+    let Joined::Offered(offer) = join(&mut server, &scope, &mut phone).unwrap() else {
         panic!("used without asking")
     };
-    assert_eq!(offer.accept(&mut server, &code).unwrap_err(), KeyError::WrongCode);
+    assert_eq!(
+        offer.accept(&mut server, &mut phone, &code).unwrap_err(),
+        KeyError::WrongCode
+    );
     assert_eq!(server.heard.len(), 1, "nothing was sent after");
 }
 
@@ -156,7 +156,7 @@ fn an_unapproved_sign_in_cannot_empty_every_phone() {
     let mut thief = Phone::locked(&p); // password only: no key, not approved
     let said = thief.cloud.call(
         "vault_reset",
-        json!({"generation":1,"reset_id":"e".repeat(64),"seen":1,"proof":"e".repeat(64)}),
+        json!({"generation":1,"reset_id":"e".repeat(64),"seen":1,"proof":"e".repeat(64),"terms":"x"}),
     );
     assert_eq!(said.unwrap_err(), CloudError::NotAllowed);
     a.sync().unwrap();
@@ -171,7 +171,7 @@ fn an_unapproved_sign_in_cannot_empty_every_phone() {
     );
     let r = thief
         .cloud
-        .call("vault_revoke", json!({"device_id": a.device.id}));
+        .call("vault_revoke", json!({"device_id": a.ring.device.id}));
     assert_eq!(r.unwrap_err(), CloudError::NotAllowed);
     assert!(a.sync().is_ok());
     assert_eq!(a.days().len(), 1);
@@ -190,7 +190,7 @@ fn a_revoke_stops_a_push_and_a_pull_already_waiting() {
         // The revoke, done as its function does it, holds the account's row a moment.
         let sql = format!(
             "begin; select 1 from vault_private.accounts where owner='{0}' for update; update vault_private.devices set revoked_at=now(), sealed_key=null where owner='{0}' and device_id='{1}'; select pg_sleep(1); commit;",
-            p.id, b.device.id
+            p.id, b.ring.device.id
         );
         let t = std::thread::spawn(move || db(&sql));
         std::thread::sleep(std::time::Duration::from_millis(400));
@@ -199,7 +199,9 @@ fn a_revoke_stops_a_push_and_a_pull_already_waiting() {
                 json!({"generation":1,"changes":[{"id":"a".repeat(64),"sealed":true,"body":"1:00"}]})
             }
             "vault_pull" => json!({"generation":1,"after":0,"most":5}),
-            _ => json!({"generation":1,"reset_id":"d".repeat(64),"seen":1,"proof":"d".repeat(64)}),
+            _ => {
+                json!({"generation":1,"reset_id":"d".repeat(64),"seen":1,"proof":"d".repeat(64),"terms":"x"})
+            }
         };
         let said = b.cloud.call(f, args.clone());
         t.join().unwrap();
@@ -232,7 +234,7 @@ fn a_clear_during_a_read_stays_cleared() {
         after: true,
         act: Some(Box::new(move || Store::open(&file).unwrap().clear_all().unwrap())),
     };
-    let first = b.account.sync(&mut c, b.key.as_ref()).unwrap();
+    let first = b.account.sync(&mut c, &mut b.ring).unwrap();
     drop(c);
     println!(
         "b after clear mid-read: {first:?} waiting={} days={}",
@@ -460,7 +462,7 @@ fn a_late_clear_does_not_silently_take_days_saved_after_it() {
             }
             assert!(
                 a.account
-                    .sync(&mut Once(&mut a.cloud, false), a.key.as_ref())
+                    .sync(&mut Once(&mut a.cloud, false), &mut a.ring)
                     .is_err()
             );
         }
@@ -505,11 +507,11 @@ fn a_clear_nobody_with_the_key_made_empties_no_phone() {
     let id = &p.id;
     for plant in [
         "update vault_private.accounts set generation = 2 where owner = '$'",
-        "insert into vault_private.resets (owner, reset_id, generation, proof) values ('$', repeat('a', 64), 2, repeat('b', 64))",
+        "insert into vault_private.steps (owner, step_id, generation, kind, key_id, proof) select '$', repeat('a', 64), 2, 'clear', key_id, repeat('b', 64) from vault_private.keys where owner = '$'",
     ] {
         db(&plant.replace('$', id));
         for phone in [&mut a, &mut b] {
-            assert!(matches!(phone.sync(), Err(SyncError::ClearNotProven)));
+            assert!(matches!(phone.sync(), Err(SyncError::StepNotProven)));
             assert_eq!(phone.days().len(), 1);
         }
     }
@@ -560,7 +562,7 @@ fn a_store_never_goes_to_another_accounts_server_side() {
     let (q, mut other, _c, _s) = two();
     other.synced();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
-    let done = a.account.sync(&mut other.cloud, a.key.as_ref());
+    let done = a.account.sync(&mut other.cloud, &mut a.ring);
     assert!(matches!(done, Err(SyncError::WrongPerson)));
     println!(
         "a through q's session: {done:?} waiting={} ; q's server has {}; q: {:?}",
@@ -612,7 +614,7 @@ fn hostile_arguments() {
         tries.push(("vault_pull", json!({"generation":g,"after":0,"most":1})));
         tries.push((
             "vault_reset",
-            json!({"generation":g,"reset_id":"c".repeat(64),"seen":0,"proof":"c".repeat(64)}),
+            json!({"generation":g,"reset_id":"c".repeat(64),"seen":0,"proof":"c".repeat(64),"terms":"x"}),
         ));
     }
     for c in [
@@ -643,15 +645,15 @@ fn hostile_arguments() {
         tries.push(("vault_pull", json!({"generation":1,"after":af,"most":m})));
     }
     for f in ["vault_revoke", "vault_approve", "vault_join"] {
-        for d in [json!(null), json!("x"), json!(z.device.id)] {
+        for d in [json!(null), json!("x"), json!(z.ring.device.id)] {
             let mut v = json!({"device_id": d});
             if f != "vault_revoke" {
-                v["public_key"] = json!(z.device.public_key());
+                v["public_key"] = json!(z.ring.device.public_key());
             }
             if f == "vault_approve" {
                 v["sealed_key"] = json!("00");
             }
-            if f == "vault_join" && v["device_id"] == json!(z.device.id) {
+            if f == "vault_join" && v["device_id"] == json!(z.ring.device.id) {
                 continue;
             }
             tries.push((f, v));
@@ -659,15 +661,15 @@ fn hostile_arguments() {
     }
     tries.push((
         "vault_set_keys",
-        json!({"key_id":null,"recovery":null,"proof_hash":null}),
+        json!({"key_id":null,"recovery":null,"card":null,"proof_hash":null,"terms":null}),
     ));
     tries.push((
         "vault_set_keys",
-        json!({"key_id":"f".repeat(32),"recovery":"x","proof_hash":"x"}),
+        json!({"key_id":"f".repeat(32),"recovery":"x","card":"x","proof_hash":"x","terms":"x"}),
     ));
     tries.push((
         "vault_reset",
-        json!({"generation":1,"reset_id":null,"seen":0,"proof":null}),
+        json!({"generation":1,"reset_id":null,"seen":0,"proof":null,"terms":"x"}),
     ));
     println!("{} calls", tries.len());
     for (f, v) in tries {
@@ -675,7 +677,7 @@ fn hostile_arguments() {
         let s: String = format!("{out:?}").chars().take(150).collect();
         let v: String = v.to_string().chars().take(90).collect();
         println!("{f} {v} -> {s}");
-        assert!(!s.contains(&z.key.as_ref().unwrap().id()));
+        assert!(!s.contains(&z.key().id()));
     }
     println!(
         "a's account: {} changes, head/gen {}",
@@ -699,7 +701,7 @@ fn a_thief_in_a_phones_place_gets_nothing() {
     s.cloud
         .call(
             "vault_join",
-            json!({"device_id": a.device.id, "public_key": a.device.public_key()}),
+            json!({"device_id": a.ring.device.id, "public_key": a.ring.device.public_key()}),
         )
         .unwrap();
     assert_eq!(
@@ -714,12 +716,15 @@ fn a_thief_in_a_phones_place_gets_nothing() {
     );
     assert_eq!(
         s.cloud
-            .call("vault_prove", json!({"proof":"0".repeat(64)}))
+            .call(
+                "vault_prove",
+                json!({"proof":"0".repeat(64),"member":"0".repeat(64)})
+            )
             .unwrap()["proven"],
         false
     );
     assert!(matches!(a.sync(), Err(SyncError::Cloud(CloudError::NotAllowed))));
-    join(&mut a.cloud, &p.scope(), &a.device, a.key.clone()).unwrap();
+    a.joins().unwrap();
     a.synced();
 }
 

@@ -8,8 +8,8 @@ use chacha20poly1305::{
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use hpke::{
-    Deserializable, Kem as _, OpModeR, OpModeS, Serializable, aead::ChaCha20Poly1305, kdf::HkdfSha256,
-    kem::X25519HkdfSha256,
+    Deserializable, Kem as _, OpModeR, OpModeS, PskBundle, Serializable, aead::ChaCha20Poly1305,
+    kdf::HkdfSha256, kem::X25519HkdfSha256,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -33,6 +33,8 @@ pub enum KeyError {
     /// The key offered is not the one the trusted device holds. It was thrown away.
     #[error("that code does not match; nothing was unlocked")]
     WrongCode,
+    #[error("this device could not keep the key; nothing changed")]
+    NotSaved,
     #[error("this could not be opened")]
     CannotOpen,
     #[error("this device could not make a key")]
@@ -158,13 +160,30 @@ impl AccountKey {
         ))
     }
 
-    /// Signs one clear, from one generation to the next. Only a device with the key can make a clear
-    /// that others follow.
-    pub(crate) fn clear_proof(&self, from: i64, name: &str) -> String {
-        hex(&self.mac(
-            "vault/clear/v1",
-            &json!([self.scope.app, self.scope.person, from, name]),
-        ))
+    /// Signs one step from a generation to the next, with the key of the one before. Only a device with
+    /// that key can make a clear or a new key that others follow.
+    pub(crate) fn step_proof(&self, from: i64, kind: &str, name: &str, key_id: &str) -> String {
+        let step = json!([self.scope.app, self.scope.person, from, kind, name, key_id]);
+        hex(&self.mac("vault/step/v1", &step))
+    }
+
+    /// Says that a device with this number and public key was let in by someone with the account's key.
+    fn member(&self, device_id: &str, public_key: &str) -> String {
+        hex(&self.mac("vault/member/v1", &json!([device_id, public_key])))
+    }
+
+    /// What the person agreed to have on the server, for one generation.
+    pub(crate) fn seal_terms(&self, generation: i64, terms: &str) -> Result<String, KeyError> {
+        let key = derive(self.secret.as_slice(), "vault/terms/v1");
+        let bound = self.scope.bound("terms/v1", &[&generation.to_string()]);
+        Ok(hex(&seal(&key, terms.as_bytes(), &bound)?))
+    }
+
+    pub(crate) fn open_terms(&self, generation: i64, sealed: &str) -> Result<String, KeyError> {
+        let key = derive(self.secret.as_slice(), "vault/terms/v1");
+        let bound = self.scope.bound("terms/v1", &[&generation.to_string()]);
+        let words = open(&key, &unhex(sealed).ok_or(KeyError::CannotOpen)?, &bound)?;
+        String::from_utf8(words.to_vec()).map_err(|_| KeyError::CannotOpen)
     }
 
     /// What the trusted device shows and the new one is told. A server that offers a key of its own
@@ -286,6 +305,95 @@ fn read_recovery(text: &str) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     Ok(Zeroizing::new(secret.to_vec()))
 }
 
+/// The public half of a recovery key and a word only its holder and trusted devices know. With it a
+/// device can seal a later account key to the same recovery key, which the person does not have to type
+/// again, and whoever recovers can tell that key from one the server made up.
+struct Card {
+    public: Vec<u8>,
+    word: Zeroizing<[u8; 32]>,
+}
+
+impl Card {
+    fn of(recovery: &[u8]) -> (Card, <Kem as hpke::Kem>::PrivateKey) {
+        let (private, public) = Kem::derive_keypair(derive(recovery, "vault/recovery-pair/v1").as_slice());
+        let word = derive(recovery, "vault/recovery-word/v1");
+        (
+            Card {
+                public: public.to_bytes().to_vec(),
+                word,
+            },
+            private,
+        )
+    }
+
+    fn seal(&self, key: &AccountKey) -> Result<String, KeyError> {
+        let words = Zeroizing::new([self.public.as_slice(), self.word.as_slice()].concat());
+        let with = derive(key.secret.as_slice(), "vault/card/v1");
+        Ok(hex(&seal(
+            &with,
+            &words,
+            &key.scope.bound("card/v1", &[&key.id()]),
+        )?))
+    }
+
+    fn open(key: &AccountKey, sealed: &str) -> Result<Card, KeyError> {
+        let with = derive(key.secret.as_slice(), "vault/card/v1");
+        let bound = key.scope.bound("card/v1", &[&key.id()]);
+        let words = open(&with, &unhex(sealed).ok_or(KeyError::CannotOpen)?, &bound)?;
+        let (public, word) = words.split_at_checked(32).ok_or(KeyError::CannotOpen)?;
+        let word = word.try_into().map_err(|_| KeyError::CannotOpen)?;
+        Ok(Card {
+            public: public.to_vec(),
+            word: Zeroizing::new(word),
+        })
+    }
+
+    /// The account key, for whoever holds the recovery key.
+    fn wrap(&self, key: &AccountKey) -> Result<String, KeyError> {
+        wrap_to(
+            &self.public,
+            &self.word,
+            &key.scope.bound("recovery/v2", &[&key.id()]),
+            key,
+        )
+    }
+}
+
+/// Seals a key to a public key, together with a word the other side already has: it opens only there,
+/// and it opens only if whoever sealed it had the word too (HPKE's PSK mode, RFC 9180).
+fn wrap_to(public: &[u8], word: &[u8; 32], bound: &[u8], key: &AccountKey) -> Result<String, KeyError> {
+    let to = <Kem as hpke::Kem>::PublicKey::from_bytes(public).map_err(|_| KeyError::CannotOpen)?;
+    let known = PskBundle::new(word, b"vault").map_err(|_| KeyError::CannotOpen)?;
+    let mode = OpModeS::Psk(known);
+    let (encapped, words) = hpke::single_shot_seal::<ChaCha20Poly1305, HkdfSha256, Kem>(
+        &mode,
+        &to,
+        bound,
+        key.secret.as_slice(),
+        b"",
+    )
+    .map_err(|_| KeyError::CannotOpen)?;
+    Ok(hex(&[encapped.to_bytes().as_slice(), &words].concat()))
+}
+
+fn unwrap_from(
+    private: &<Kem as hpke::Kem>::PrivateKey,
+    mode: &OpModeR<'_, Kem>,
+    bound: &[u8],
+    sealed: &str,
+    scope: &Scope,
+) -> Result<AccountKey, KeyError> {
+    let bytes = unhex(sealed).ok_or(KeyError::CannotOpen)?;
+    let (encapped, words) = bytes.split_at_checked(32).ok_or(KeyError::CannotOpen)?;
+    let encapped = Deserializable::from_bytes(encapped).map_err(|_| KeyError::CannotOpen)?;
+    let secret = hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(
+        mode, private, &encapped, bound, words, b"",
+    )
+    .map(Zeroizing::new)
+    .map_err(|_| KeyError::CannotOpen)?;
+    AccountKey::from_keychain(&secret, scope.clone()).ok_or(KeyError::CannotOpen)
+}
+
 /// Keys made on the first device, before anything depends on them. They become the account's only when
 /// the person has typed the recovery key back.
 pub struct NewKeys {
@@ -311,24 +419,154 @@ impl NewKeys {
         &self.recovery
     }
 
-    pub fn set_up(self, cloud: &mut dyn Cloud, typed_back: &str) -> Result<AccountKey, KeyError> {
+    /// `terms` is what the person agreed to have on the server, in the product's own words.
+    pub fn set_up(
+        self,
+        cloud: &mut dyn Cloud,
+        ring: &mut Ring,
+        typed_back: &str,
+        terms: &str,
+    ) -> Result<(), KeyError> {
         let secret = read_recovery(typed_back)?;
         if *secret != *read_recovery(&self.recovery)? {
             return Err(KeyError::WrongRecoveryKey);
         }
-        let wrap = derive(&secret, "vault/recovery/v1");
-        let bound = self.key.scope.bound("recovery/v1", &[&self.key.id()]);
-        let recovery = hex(&seal(&wrap, self.key.secret.as_slice(), &bound)?);
-        let stands = cloud.call(
-            "vault_set_keys",
-            json!({ "key_id": self.key.id(), "recovery": recovery, "proof_hash": hex(&Sha256::digest(self.key.proof())) }),
-        )?;
+        let (card, _) = Card::of(&secret);
+        let asked = json!({ "key_id": self.key.id(), "recovery": card.wrap(&self.key)?, "card": card.seal(&self.key)?,
+            "proof_hash": hex(&Sha256::digest(self.key.proof())), "terms": self.key.seal_terms(1, terms)? });
+        let stands = cloud.call("vault_set_keys", asked)?;
         if stands["key_id"] != self.key.id() {
             return Err(KeyError::AlreadySetUp);
         }
-        prove(cloud, &self.key)?;
-        Ok(self.key)
+        prove(cloud, &ring.device, &self.key)?;
+        ring.keep(self.key)
     }
+}
+
+/// What this device holds: its own pair, and every key the account has had while it was on it. An older
+/// key is still needed, to check a step that was signed with it.
+pub struct Ring {
+    pub device: Device,
+    keys: Vec<AccountKey>,
+    save: Save,
+}
+
+/// Puts a key in the device's keychain, for good, before anything depends on it.
+pub type Save = Box<dyn FnMut(&AccountKey) -> Result<(), String> + Send>;
+
+impl Ring {
+    pub fn new(device: Device, keys: Vec<AccountKey>, save: Save) -> Ring {
+        Ring { device, keys, save }
+    }
+
+    pub fn key(&self) -> Option<&AccountKey> {
+        self.keys.last()
+    }
+
+    pub(crate) fn find(&self, id: &str) -> Option<&AccountKey> {
+        self.keys.iter().find(|k| k.id() == id)
+    }
+
+    pub(crate) fn keep(&mut self, key: AccountKey) -> Result<(), KeyError> {
+        (self.save)(&key).map_err(|_| KeyError::NotSaved)?;
+        self.keys.retain(|k| k.id() != key.id());
+        self.keys.push(key);
+        Ok(())
+    }
+
+    /// Opens the keys that were made while this device was away, each with the one before. One that does
+    /// not open is passed over: whether the ring has what it needs is asked afterwards.
+    pub(crate) fn catch_up(&mut self, wraps: &Value) {
+        let Some(mut at) = self.key().map(AccountKey::id) else {
+            return;
+        };
+        for step in wraps.as_array().into_iter().flatten() {
+            if let (Some(id), Some(sealed)) = (step["key_id"].as_str(), step["wrap"].as_str())
+                && self.next(&at, sealed, id).is_ok()
+            {
+                at = id.to_owned();
+            }
+        }
+    }
+
+    /// Opens the key that came after `old`, sealed to this device by one that had `old`.
+    pub(crate) fn next(&mut self, old: &str, sealed: &str, id: &str) -> Result<(), KeyError> {
+        if self.find(id).is_some() {
+            return Ok(());
+        }
+        let old = self.find(old).ok_or(KeyError::KeyChanged)?;
+        let word = derive(old.secret.as_slice(), "vault/next-key/v1");
+        let known = PskBundle::new(word.as_slice(), b"vault").map_err(|_| KeyError::CannotOpen)?;
+        let bound = old.scope.bound("next-key/v1", &[&self.device.id, id]);
+        let key = unwrap_from(
+            &self.device.secret,
+            &OpModeR::Psk(known),
+            &bound,
+            sealed,
+            &old.scope,
+        )?;
+        if key.id() != id {
+            return Err(KeyError::KeyChanged);
+        }
+        self.keep(key)
+    }
+}
+
+/// A key to take the place of `old`, and what the server needs so that every device that keeps its
+/// place, and the recovery key, can open it. A device the server names without a word from someone who
+/// had the old key is left out. None when the server already has a key that this ring does not.
+pub(crate) fn turn_over(
+    cloud: &mut dyn Cloud,
+    ring: &Ring,
+    old: &AccountKey,
+) -> Result<Option<(AccountKey, Value)>, KeyError> {
+    // The key the server's list and card were made with. After a restored backup that is an older one.
+    let said = cloud.call("vault_card", json!({}))?;
+    let Some(held) = ring.find(said["key_id"].as_str().unwrap_or_default()) else {
+        return Ok(None);
+    };
+    let new = AccountKey {
+        secret: random()?,
+        scope: old.scope.clone(),
+    };
+    let word = derive(old.secret.as_slice(), "vault/next-key/v1");
+    let mut devices = serde_json::Map::new();
+    let listed = cloud.call("vault_devices", json!({}))?;
+    for device in listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| d["proven"] == true)
+    {
+        let text = |name: &str| device[name].as_str().unwrap_or_default();
+        let (id, public) = (text("device_id"), text("public_key"));
+        if text("member") != held.member(id, public) {
+            continue;
+        }
+        let bound = old.scope.bound("next-key/v1", &[id, &new.id()]);
+        let sealed = wrap_to(&unhex(public).ok_or(KeyError::CannotOpen)?, &word, &bound, &new)?;
+        devices.insert(
+            id.to_owned(),
+            json!({ "sealed": sealed, "member": new.member(id, public) }),
+        );
+    }
+    let card = Card::open(held, said["card"].as_str().unwrap_or_default())?;
+    let key = json!({ "key_id": new.id(), "recovery": card.wrap(&new)?, "card": card.seal(&new)?,
+        "proof_hash": hex(&Sha256::digest(new.proof())), "devices": devices });
+    Ok(Some((new, key)))
+}
+
+/// A random number in the form Postgres takes.
+pub(crate) fn uuid() -> Result<String, KeyError> {
+    let id = hex(random::<16>()?.as_slice());
+    Ok(format!(
+        "{}-{}-4{}-8{}-{}",
+        &id[..8],
+        &id[8..12],
+        &id[13..16],
+        &id[17..20],
+        &id[20..32]
+    ))
 }
 
 /// This device's own pair. The secret half stays in its keychain.
@@ -339,17 +577,8 @@ pub struct Device {
 
 impl Device {
     pub fn make() -> Result<Device, KeyError> {
-        let id = hex(random::<16>()?.as_slice());
-        let id = format!(
-            "{}-{}-4{}-8{}-{}",
-            &id[..8],
-            &id[8..12],
-            &id[13..16],
-            &id[17..20],
-            &id[20..32]
-        );
         Ok(Device {
-            id,
+            id: uuid()?,
             secret: Kem::gen_keypair().0,
         })
     }
@@ -381,13 +610,11 @@ pub enum Joined {
     /// Nobody has protected this account yet.
     New,
     /// There is a key and this device does not have it. Never answered by making another.
-    Locked {
-        recovery: String,
-        key_id: String,
-    },
+    Locked { recovery: String, key_id: String },
     /// A trusted device approved this one. The key is not used until the person typed that device's code.
     Offered(Offer),
-    Unlocked(AccountKey),
+    /// The ring holds the account's key.
+    Unlocked,
 }
 
 /// A key that came through the server and may be the server's own.
@@ -398,17 +625,18 @@ pub struct Offer {
 }
 
 impl Offer {
-    pub fn accept(self, cloud: &mut dyn Cloud, typed: &str) -> Result<AccountKey, KeyError> {
+    pub fn accept(self, cloud: &mut dyn Cloud, ring: &mut Ring, typed: &str) -> Result<(), KeyError> {
         if unletters(typed).ok_or(KeyError::Mistyped)? != unletters(&self.code).ok_or(KeyError::Mistyped)? {
             return Err(KeyError::WrongCode);
         }
-        prove(cloud, &self.key)?;
-        Ok(self.key)
+        prove(cloud, &ring.device, &self.key)?;
+        ring.keep(self.key)
     }
 }
 
-fn prove(cloud: &mut dyn Cloud, key: &AccountKey) -> Result<(), KeyError> {
-    let said = cloud.call("vault_prove", json!({ "proof": key.proof() }))?;
+fn prove(cloud: &mut dyn Cloud, device: &Device, key: &AccountKey) -> Result<(), KeyError> {
+    let member = key.member(&device.id, &device.public_key());
+    let said = cloud.call("vault_prove", json!({ "proof": key.proof(), "member": member }))?;
     if said["proven"] == true {
         Ok(())
     } else {
@@ -416,56 +644,37 @@ fn prove(cloud: &mut dyn Cloud, key: &AccountKey) -> Result<(), KeyError> {
     }
 }
 
-/// Puts this device on the account and finds out whether it can read it. `held` is the key this
-/// device already has, if any.
-pub fn join(
-    cloud: &mut dyn Cloud,
-    scope: &Scope,
-    device: &Device,
-    held: Option<AccountKey>,
-) -> Result<Joined, KeyError> {
-    let said = cloud.call(
-        "vault_join",
-        json!({ "device_id": device.id, "public_key": device.public_key() }),
-    )?;
+/// Puts this device on the account and finds out whether it can read it.
+pub fn join(cloud: &mut dyn Cloud, scope: &Scope, ring: &mut Ring) -> Result<Joined, KeyError> {
+    let asked = json!({ "device_id": ring.device.id, "public_key": ring.device.public_key() });
+    let said = cloud.call("vault_join", asked)?;
     let text = |name: &str| said.get(name).and_then(Value::as_str);
     let Some(key_id) = text("key_id") else {
         // A key here and none there is a server that lost them, not a new account.
-        return if held.is_some() {
+        return if ring.key().is_some() {
             Err(KeyError::KeyChanged)
         } else {
             Ok(Joined::New)
         };
     };
-    if let Some(held) = held {
-        prove(cloud, &held)?;
-        return Ok(Joined::Unlocked(held));
+    if ring.key().is_some() {
+        ring.catch_up(&said["wraps"]);
+        let key = ring.find(key_id).ok_or(KeyError::KeyChanged)?.clone();
+        prove(cloud, &ring.device, &key)?;
+        return Ok(Joined::Unlocked);
     }
     if let Some(sealed) = text("sealed_key") {
-        let bytes = unhex(sealed).ok_or(KeyError::CannotOpen)?;
-        let (encapped, words) = bytes.split_at_checked(32).ok_or(KeyError::CannotOpen)?;
-        let encapped = Deserializable::from_bytes(encapped).map_err(|_| KeyError::CannotOpen)?;
-        let bound = scope.bound("device/v1", &[&device.id, key_id]);
-        let secret = hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(
-            &OpModeR::Base,
-            &device.secret,
-            &encapped,
-            &bound,
-            words,
-            b"",
-        )
-        .map(Zeroizing::new)
-        .map_err(|_| KeyError::CannotOpen)?;
-        let key = AccountKey::from_keychain(&secret, scope.clone()).ok_or(KeyError::CannotOpen)?;
-        return if key.id() == key_id {
-            let code = key.offer_code(&device.id, &device.public_key());
-            Ok(Joined::Offered(Offer { key, code }))
-        } else {
-            Err(KeyError::KeyChanged)
-        };
+        let bound = scope.bound("device/v1", &[&ring.device.id, key_id]);
+        let key = unwrap_from(&ring.device.secret, &OpModeR::Base, &bound, sealed, scope)?;
+        if key.id() != key_id {
+            return Err(KeyError::KeyChanged);
+        }
+        let code = key.offer_code(&ring.device.id, &ring.device.public_key());
+        return Ok(Joined::Offered(Offer { key, code }));
     }
+    let recovery = text("recovery").unwrap_or_default().to_owned();
     Ok(Joined::Locked {
-        recovery: text("recovery").unwrap_or_default().to_owned(),
+        recovery,
         key_id: key_id.to_owned(),
     })
 }
@@ -474,20 +683,21 @@ pub fn join(
 pub fn recover(
     cloud: &mut dyn Cloud,
     scope: &Scope,
+    ring: &mut Ring,
     recovery: &str,
     key_id: &str,
     typed: &str,
-) -> Result<AccountKey, KeyError> {
-    let wrap = derive(&read_recovery(typed)?, "vault/recovery/v1");
-    let sealed = unhex(recovery).ok_or(KeyError::CannotOpen)?;
-    let secret = open(&wrap, &sealed, &scope.bound("recovery/v1", &[key_id]))
+) -> Result<(), KeyError> {
+    let (card, private) = Card::of(&read_recovery(typed)?);
+    let known = PskBundle::new(card.word.as_slice(), b"vault").map_err(|_| KeyError::CannotOpen)?;
+    let bound = scope.bound("recovery/v2", &[key_id]);
+    let key = unwrap_from(&private, &OpModeR::Psk(known), &bound, recovery, scope)
         .map_err(|_| KeyError::WrongRecoveryKey)?;
-    let key = AccountKey::from_keychain(&secret, scope.clone()).ok_or(KeyError::CannotOpen)?;
     if key.id() != key_id {
         return Err(KeyError::KeyChanged);
     }
-    prove(cloud, &key)?;
-    Ok(key)
+    prove(cloud, &ring.device, &key)?;
+    ring.keep(key)
 }
 
 /// Gives the account's key to another device, after the person compared `spoken_code` on both screens.
@@ -511,10 +721,8 @@ pub fn approve(
     )
     .map_err(|_| KeyError::CannotOpen)?;
     let sealed = hex(&[encapped.to_bytes().as_slice(), &words].concat());
-    let said = cloud.call(
-        "vault_approve",
-        json!({ "device_id": device_id, "public_key": public_key, "sealed_key": sealed }),
-    )?;
+    let asked = json!({ "device_id": device_id, "public_key": public_key, "sealed_key": sealed });
+    let said = cloud.call("vault_approve", asked)?;
     Ok((said["approved"] == true).then(|| key.offer_code(device_id, public_key)))
 }
 

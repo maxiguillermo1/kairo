@@ -25,16 +25,24 @@ flowchart LR
 8. **Approving is checked both ways.** The trusted phone compares a code to be sure whose key it seals to. The new phone is told a code only the real account key can make, so a key the server made up is thrown away.
 9. **A password alone opens nothing.** A device has to show it holds the key before it may read, write, clear, approve or revoke. A person who lost every key can still delete the account.
 10. **Every call is judged after its turn comes.** The account's row is locked first, and session, device and proof are looked up after, so a call that waited behind a revoke is refused.
+11. **The history can be written out again, and then the old log is gone.** A trusted phone that has read everything sends it whole under the next generation, and the server puts it in the log's place in one step. Four things are this one step:
+    - **A phone is revoked.** The server refuses it at once. The next trusted phone to sync makes a new key before it sends anything, and gives it to every phone that keeps its place and to the recovery key the person already has.
+    - **The person no longer agrees to have notes here.** The log is written out without them. A phone that has not heard yet is a generation behind, so what it still means to send is refused.
+    - **The log has grown** past twice what it says, and 500 more.
+    - **The server is behind,** put back from a backup. The phone writes out what it has and gives back the signed steps the server lost.
+12. **Deleting at once takes a trusted phone.** Anyone else who can sign in sets a day a week ahead. Every trusted phone is told and can stop it, and asking again does not move the day. A person who lost everything is still deleted. Apple allows a check of who is asking, and a delay when the person is told how long (App Review 5.1.1(v), read 2026-12-28).
+13. **A ledger is kept apart from the backups.** It holds deletions, revocations and steps, and no content. A restored backup is opened only after the ledger has been laid over it (`vault_private.replay`).
+14. **A product says which of it is private.** Kairo: all of it. Course Hub: a student's own words and files. What is not private comes back with signing in alone, and a device that is not unlocked can read and add only that.
 
-An independent review broke the first version of 3, 4, 5, 6, 8, 9 and 10 on 2026-12-28. Its reproductions are `kairo/tests/review.rs`.
+An independent review broke the first version of 3, 4, 5, 6, 8, 9 and 10 on 2026-12-28. Its reproductions are `kairo/tests/review.rs`. The tests of 11 to 14 are `promises.rs` and `two_kinds.rs`.
 
 ## What can be learned by someone who can read the database
 
-The email a person signed in with, how many changes they made and when, their sizes in steps of 256 bytes, how many devices they have, and when the account was cleared. Not a mood, a note, a date or a time in a day.
+The email a person signed in with, how many changes they made and when, their sizes in steps of 256 bytes, how many devices they have, and when a history was cleared or written out again. Of Kairo, not a mood, a note, a date or a time in a day. Of Course Hub, which questions were answered and how, and not a student's own words.
 
-What someone who controls the server can still do: refuse to answer, hold back the newest changes, or leave changes out for a new phone that never read them. A phone that did read them notices and puts them back. They cannot make a phone take a key, a day or a clear that is not the person's.
+What someone who controls the server can still do: refuse to answer, hold back the newest changes, or leave changes out for a new phone that never read them. A phone that did read them notices and puts them back. They cannot make a phone take a key, a day, a clear or a choice about notes that is not the person's. Course Hub's open results they could change.
 
-Someone with the password alone can delete the account, since a person without their keys must be able to. What is on the phones stays there.
+**A revoked phone and someone inside the server, together,** can do more than either alone. The phone knew the old key, so together they could sign a step with it. Alone, the phone is refused and the server has no key. What was on a phone when it was lost is still on it.
 
 ## Fields
 
@@ -51,10 +59,23 @@ Someone with the password alone can delete the account, since a person without t
 
 - Sign in with Apple and Google. The journeys use an email and a password on the disposable server.
 - Any screen, the Keychain, background sync, and the app itself. No Swift was written.
-- Taking consent for notes back: older sealed notes stay in the log.
-- A new key after a device is revoked. A revoked device is refused by the server; it keeps what it already had.
-- A server put back from before a clear: phones refuse it and keep their days, and nothing yet leads them on from there.
-- The log is never shortened, so an account that edits for years grows without end.
 - Habits, reminders and goals; photos as a separate opt-in.
-- Backups of the server and a rehearsed restore with deletions put back. `deleted_accounts` is written and nothing reads it yet.
+- The service around it: running `delete_due` on a schedule, copying the ledger out as it is written, an email when a deletion is asked for, monitoring, and a restore rehearsed on a real backup. The replay is tested on rows taken out and put back.
 - Telling Apple to revoke a token when an account is deleted.
+- Notes taken back stay in the service's own backups, sealed, until those expire.
+- Course Hub's exam sittings, lab results, drafts and written answers. Its answers and resets travel; the split is tested with a made-up product.
+- A second independent review, of the fixes to the first and of everything from 11 on.
+
+## What it costs
+
+Measured in the lab: ten years of days with notes of a hundred letters take 2.0 MB in the log. The rest is an estimate and not a measurement, from the prices on supabase.com/pricing on 2026-12-28, for both products together: two live projects and two for testing on one Pro plan.
+
+| People using it each month | A month | With recovery to any minute, 7 days back |
+|---|---|---|
+| 100 | about $55 | about $265 |
+| 1,000 | about $55 | about $265 |
+| 10,000 | about $155 | about $355 |
+
+- $25 is the plan with one small server, and $10 each for three more. At 10,000 the two live servers are guessed to need the $60 size. Recovery to any minute is $100 a project, and assumes the $15 size at least.
+- 10,000 people for ten years would be about 20 GB for Kairo, $1.50 a month over what is included. Sign-ins and traffic stay inside what the plan includes at every size here.
+- Not in it: the Apple Developer membership, email, monitoring, and anyone's time.

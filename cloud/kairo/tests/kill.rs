@@ -12,7 +12,7 @@ use kairo_cloud::APP;
 use kairo_core::Mood;
 use people::*;
 use tempfile::TempDir;
-use vault::{AccountKey, Http, Scope};
+use vault::{AccountKey, Device, Http, Ring, Scope};
 
 /// The phone in a process of its own, killed with SIGKILL at a random moment of its sync.
 #[test]
@@ -29,15 +29,15 @@ fn child() {
     let mut cloud = Http::new(&env("LAB_URL"), &env("LAB_API_KEY"), Some(env("CHILD_TOKEN")));
     let mut account = open(Path::new(&home), &scope);
     println!("CHILD SYNCING");
-    account.sync(&mut cloud, Some(&key)).unwrap();
+    let device = Device::make().unwrap();
+    let mut ring = Ring::new(device, vec![key], Box::new(|_| Ok(())));
+    account.sync(&mut cloud, &mut ring).unwrap();
 }
 
 fn killed(p: &Phone, after: std::time::Duration) -> bool {
     use std::io::{BufRead, BufReader};
     let key = p
-        .key
-        .as_ref()
-        .unwrap()
+        .key()
         .to_keychain()
         .iter()
         .map(|b| b.to_string())

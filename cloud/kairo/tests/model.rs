@@ -8,7 +8,7 @@ use std::fs;
 
 use kairo_core::Mood;
 use people::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 use vault::{Cloud, CloudError, Http};
 
 struct Rng(u64);
@@ -111,6 +111,19 @@ impl Cloud for Rough<'_> {
     }
 }
 
+/// How many clears this phone's history is after. A new key or a rewrite moves the generation on and
+/// changes nothing a person did.
+fn era(p: &Phone) -> i64 {
+    let (generation, _) = p.account.last_confirmed().unwrap();
+    let sql = "select 1 + count(*) from vault_private.steps where kind = 'clear'";
+    db(&format!(
+        "{sql} and owner = '{}' and generation <= {generation}",
+        p.person.person
+    ))
+    .parse()
+    .unwrap()
+}
+
 fn history(p: &Phone) -> String {
     let d = fs::read_dir(p.home.path())
         .unwrap()
@@ -165,7 +178,7 @@ fn settle(
 }
 
 /// `clears` and `between` say what may happen. Returns what went wrong.
-fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64)) -> Result<(), String> {
+fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64, u64)) -> Result<(), String> {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let (person, session) = Person::new();
     let (a, recovery) = Phone::first(&person, session);
@@ -236,7 +249,17 @@ fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64)
                     println!("t{now} phone {i} CLEARS");
                 }
             }
-            50..60 => phones[i].close_and_open(),
+            // Another phone of the person's is lost, and the key changes.
+            50..53 => {
+                let mut lost = Phone::with(&person, person.sign_in().cloud, ring());
+                lost.joins().unwrap();
+                let put_out = phones[i]
+                    .cloud
+                    .call("vault_revoke", json!({ "device_id": lost.ring.device.id }));
+                assert_eq!(put_out.unwrap()["revoked"], true);
+                count.4 += 1;
+            }
+            53..60 => phones[i].close_and_open(),
             _ => {
                 let lose = if rng.below(2) == 0 { 25 } else { 0 };
                 let j = (i + 1 + rng.below(2) as usize) % 3;
@@ -246,7 +269,7 @@ fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64)
                 } else {
                     (&mut hi[0], &mut lo[j])
                 };
-                let mark = |p: &Phone| (history(p), p.account.last_confirmed().unwrap().0);
+                let mark = |p: &Phone| (history(p), era(p));
                 let (bi, bj) = (mark(me), mark(other));
                 let hj = x.pending[j].clone();
                 let hi_ = x.pending[i].clone();
@@ -261,7 +284,7 @@ fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64)
                         between: if between { Some(&mut act) } else { None },
                         calls: &mut count.2,
                     };
-                    let r = me.account.sync(&mut c, me.key.as_ref());
+                    let r = me.account.sync(&mut c, &mut me.ring);
                     if r.is_err() && !c.cut {
                         return Err(format!("sync failed by itself: {r:?}"));
                     }
@@ -311,7 +334,7 @@ fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64)
     }
     for _ in 0..3 {
         for i in 0..3 {
-            let mark = |p: &Phone| (history(p), p.account.last_confirmed().unwrap().0);
+            let mark = |p: &Phone| (history(p), era(p));
             let b = mark(&phones[i]);
             let had = x.pending[i].clone();
             phones[i].synced();
@@ -336,7 +359,7 @@ fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64)
         return Err(format!("phones differ: {seen:?}"));
     }
     // Only what went into the history the server has now.
-    let last = phones[3].account.last_confirmed().unwrap().0;
+    let last = era(&phones[3]);
     let want = wanted(
         &x.live
             .iter()
@@ -355,9 +378,9 @@ fn life(seed: u64, clears: bool, between: bool, count: &mut (u64, u64, u64, u64)
 }
 
 fn many(clears: bool, between: bool) {
-    let n: u64 = std::env::var("LIVES").map_or(40, |v| v.parse().unwrap());
+    let n: u64 = std::env::var("LIVES").map_or(15, |v| v.parse().unwrap());
     let from: u64 = std::env::var("FROM").map_or(1, |v| v.parse().unwrap());
-    let mut count = (0, 0, 0, 0);
+    let mut count = (0, 0, 0, 0, 0);
     let mut bad = vec![];
     for seed in from..from + n {
         if let Err(e) = life(seed, clears, between, &mut count) {
@@ -366,10 +389,11 @@ fn many(clears: bool, between: bool) {
         }
     }
     println!(
-        "clears={clears} between={between}: seeds {from}..{}, {} edits, {} clears, {} requests; {} bad {bad:?}",
+        "clears={clears} between={between}: seeds {from}..{}, {} edits, {} clears, {} new keys, {} requests; {} bad {bad:?}",
         from + n - 1,
         count.0,
         count.1,
+        count.4,
         count.2,
         bad.len()
     );

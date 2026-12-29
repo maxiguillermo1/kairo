@@ -8,7 +8,7 @@ use std::fs;
 use kairo_core::Mood;
 use people::*;
 use serde_json::{Value, json};
-use vault::{Cloud, CloudError, Device, Http, KeyError, SyncError, approve, join, spoken_code};
+use vault::{Cloud, CloudError, Device, Http, KeyError, SyncError, approve, spoken_code};
 
 fn two() -> (Person, Phone, Phone) {
     let (person, session) = Person::new();
@@ -68,12 +68,12 @@ fn a_change_left_out_of_a_page_is_not_passed_over() {
         }
     });
     assert!(matches!(
-        b.account.sync(&mut bent, b.key.as_ref()),
+        b.account.sync(&mut bent, &mut b.ring),
         Err(SyncError::Nonsense)
     ));
     let mut none = Bends(&mut b.cloud, |said| said["changes"] = json!([]));
     assert!(matches!(
-        b.account.sync(&mut none, b.key.as_ref()),
+        b.account.sync(&mut none, &mut b.ring),
         Err(SyncError::Nonsense)
     ));
     b.synced();
@@ -91,7 +91,7 @@ fn a_change_from_a_newer_app_stops_the_reading_and_is_not_called_damage() {
         }
     });
     assert!(matches!(
-        b.account.sync(&mut bent, b.key.as_ref()),
+        b.account.sync(&mut bent, &mut b.ring),
         Err(SyncError::NewerApp)
     ));
     b.synced();
@@ -123,7 +123,11 @@ fn a_server_from_before_a_clear_empties_nothing() {
         "update vault_private.accounts set generation = 1 where owner = '{}'",
         p.id
     ));
-    assert!(matches!(a.sync(), Err(SyncError::ServerBehind)));
+    a.synced();
+    assert!(
+        a.account.last_confirmed().unwrap().0 > 2,
+        "the server was brought forward"
+    );
     assert_eq!(a.days().len(), 1);
 }
 
@@ -146,19 +150,19 @@ fn a_devices_place_is_its_keys_and_a_revoked_one_is_not_approved_again() {
     let mut session = p.sign_in();
     let taken = session.cloud.call(
         "vault_join",
-        json!({ "device_id": a.device.id, "public_key": another.public_key() }),
+        json!({ "device_id": a.ring.device.id, "public_key": another.public_key() }),
     );
     assert_eq!(taken.unwrap_err(), CloudError::NotAllowed);
     a.cloud
-        .call("vault_revoke", json!({ "device_id": b.device.id }))
+        .call("vault_revoke", json!({ "device_id": b.ring.device.id }))
         .unwrap();
-    let key = a.key.clone().unwrap();
+    let key = a.key();
     assert_eq!(
-        approve(&mut a.cloud, &key, &b.device.id, &b.device.public_key()).unwrap(),
+        approve(&mut a.cloud, &key, &b.ring.device.id, &b.ring.device.public_key()).unwrap(),
         None
     );
     let mut lost = b;
-    let back = join(&mut lost.cloud, &p.scope(), &lost.device, lost.key.clone());
+    let back = lost.joins();
     assert_eq!(back.unwrap_err(), KeyError::Cloud(CloudError::NotAllowed));
 }
 
@@ -173,12 +177,17 @@ fn a_request_has_a_most_and_a_code_has_eighty_bits() {
         .call("vault_push", json!({ "generation": 1, "changes": many }));
     assert!(matches!(said, Err(CloudError::Refused(_))));
     assert_eq!(p.changes(), 0);
-    let key = a.key.clone().unwrap();
+    let key = a.key();
     let new = Phone::locked(&p);
-    let code = approve(&mut a.cloud, &key, &new.device.id, &new.device.public_key())
-        .unwrap()
-        .unwrap();
-    for shown in [code, spoken_code(&new.device.public_key())] {
+    let code = approve(
+        &mut a.cloud,
+        &key,
+        &new.ring.device.id,
+        &new.ring.device.public_key(),
+    )
+    .unwrap()
+    .unwrap();
+    for shown in [code, spoken_code(&new.ring.device.public_key())] {
         assert_eq!(shown.chars().filter(|c| *c != '-').count(), 16);
     }
 }
@@ -217,7 +226,7 @@ fn a_day_saved_while_a_clear_is_on_its_way_is_put_aside() {
             b.synced();
         })),
     );
-    let done = a.account.sync(&mut other, a.key.as_ref()).unwrap();
+    let done = a.account.sync(&mut other, &mut a.ring).unwrap();
     drop(other);
     assert_eq!((done.set_aside, a.days().len()), (1, 0));
     let held = a.account.held().unwrap();
@@ -230,7 +239,7 @@ fn what_was_cleared_on_purpose_is_not_offered_back() {
     a.store().set_mood(day(1), Mood::D, 1).unwrap();
     // The server has the day and this phone never heard so.
     let mut lost = Once(&mut a.cloud, "vault_push", true, Some(Box::new(|| ())));
-    assert!(a.account.sync(&mut lost, a.key.as_ref()).is_err());
+    assert!(a.account.sync(&mut lost, &mut a.ring).is_err());
     drop(lost);
     a.store().clear_all().unwrap();
     a.synced();

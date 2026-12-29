@@ -67,21 +67,23 @@ pub fn items_of(store: &Store, notes: bool) -> Result<Vec<Item>, String> {
         .collect())
 }
 
-/// Whether the person chose to have notes travel (decision 20). Off unless they did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Notes(pub bool);
+/// The terms of a person who chose to have notes travel (decision 20). Without them a day says nothing
+/// about its note.
+pub const NOTES: &str = "notes";
 
 impl Product for Days {
-    type Settings = Notes;
-
-    fn open(folder: &Path, notes: &Notes) -> Result<Days, String> {
+    fn open(folder: &Path, terms: &str) -> Result<Days, String> {
         // As the app opens it: a damaged file is replaced by its safety copy. The mark in the store then
         // says it is an older one, and what it lost is read again.
         let (store, _) = Store::open_or_rescue(&folder.join("kairo.db")).map_err(|e| e.to_string())?;
         Ok(Days {
             store,
-            notes: notes.0,
+            notes: terms == NOTES,
         })
+    }
+
+    fn set_terms(&mut self, terms: &str) {
+        self.notes = terms == NOTES;
     }
 
     fn items(&self) -> Result<Vec<Item>, String> {

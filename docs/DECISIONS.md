@@ -286,3 +286,10 @@ Native Kairo keeps several photos a day. The rest of this holds.
 - **What is private is sealed on the phone**, mood values included, with a key the server never has. This settles the open choice in `engineering/ACCOUNTS.md` and goes further than it: that plan left grades and times readable so the server could merge them. Here the server merges nothing.
 - **What that replaces**: the tables and merge triggers in `supabase/` were built for the React Native app, which sent readable rows. They are not used by this design. The live project was not changed.
 - **Where it is**: `cloud/`, which nothing under `native/` depends on. `cloud/DESIGN.md` lists what is not built. Nothing is deployed, and nothing goes into the app, without Maxi's yes.
+
+### 32) What is sealed and what signing in brings back
+
+- **Decision** (Maxi, 2026-12-28): Kairo protects a personal life, Course Hub an academic journey, and they recover differently.
+- **Kairo is end-to-end encrypted**: moods, notes, habits, goals and reminders. Without a trusted device or the recovery key nobody can open it, Kairo included.
+- **Course Hub's progress, results and grades come back with signing in alone.** A student who loses a phone the night before a final must be able to go on. The service can read them, and that is used for nothing else: no routine access by staff, no advertising, no training of AI, no data that is not needed. A student's written answers, private notes and files are end-to-end encrypted.
+- **Five things block a release until they hold**: a password alone must not delete an account, a revoked device must cost it its key, notes must leave the server when consent is taken back, a restored backup must undo nothing, and the history must not grow for ever. `cloud/DESIGN.md` 11 to 13 is how each is met, in the lab.
