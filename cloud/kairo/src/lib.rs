@@ -90,6 +90,15 @@ impl Product for Days {
         items_of(&self.store, self.notes)
     }
 
+    fn whole_items(&self) -> Result<Vec<Item>, String> {
+        items_of(&self.store, true)
+    }
+
+    fn lesser(content: &[u8]) -> Option<Vec<u8>> {
+        let day = read(content)?;
+        day.note.is_some().then(|| write(&day, false))
+    }
+
     fn apply(&mut self, contents: &[Vec<u8>], clears: &[String]) -> Result<bool, String> {
         let days: Option<Vec<CarriedDay>> = contents.iter().map(|c| read(c)).collect();
         self.store

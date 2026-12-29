@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::seal::{hex, turn_over, unhex, uuid};
+use crate::seal::{Terms, hex, turn_over, unhex, uuid};
 use crate::{AccountKey, Cloud, CloudError, KeyError, Ring, Scope};
 
 /// One thing a product holds, whole, as it is now.
@@ -29,7 +29,16 @@ pub trait Product: Sized {
     /// product's own words. Empty until they said.
     fn open(folder: &Path, terms: &str) -> Result<Self, String>;
     fn set_terms(&mut self, _terms: &str) {}
+    /// What goes to the server, as the person agreed.
     fn items(&self) -> Result<Vec<Item>, String>;
+    /// The same with what they chose to keep off the server. It is what a device would lose.
+    fn whole_items(&self) -> Result<Vec<Item>, String> {
+        self.items()
+    }
+    /// A content as it would go under other terms. Knowing it whole is knowing these too.
+    fn lesser(_content: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
     /// Merges items in, all or none. Doing it twice, late or in another order comes to the same.
     /// False, and nothing changed, when the store was cleared since it said `clears`.
     fn apply(&mut self, contents: &[Vec<u8>], clears: &[String]) -> Result<bool, String>;
@@ -61,8 +70,6 @@ pub enum SyncError {
     StepNotProven,
     #[error("this sign-in is another person's; nothing was read, and nothing of theirs is here")]
     WrongPerson,
-    #[error("another version of the app wrote this; update to read it")]
-    NewerApp,
     #[error("this device could not save: {0}")]
     Disk(String),
     #[error("the server's answer made no sense")]
@@ -92,6 +99,8 @@ pub struct Synced {
     pub set_aside: usize,
     /// Private changes this device cannot open or send until it is unlocked.
     pub locked: usize,
+    /// Changes a newer version of the app wrote, which this one cannot read.
+    pub newer: usize,
     /// Someone who was not on a trusted device asked to delete the account, which happens then unless a
     /// trusted device keeps it. The person is always told.
     pub deleting: Option<String>,
@@ -99,7 +108,7 @@ pub struct Synced {
 
 impl Synced {
     pub fn everything(&self) -> bool {
-        self.damaged == 0 && self.locked == 0
+        self.damaged == 0 && self.locked == 0 && self.newer == 0
     }
 }
 
@@ -127,21 +136,27 @@ struct Place {
     link: String,
     folder: i64,
     mark: Option<String>,
-    /// The key of this generation.
+    /// The key of this generation, and the step that led to it.
     key: Option<String>,
-    /// What the person agreed to, as the server has it, sealed, and as it reads.
-    sealed_terms: Option<String>,
-    terms: String,
-    /// What they chose since, here, that the server does not have yet.
-    wanted: Option<String>,
+    step: String,
+    /// What the person agreed to, and which of their choices the server has: none until it said.
+    terms: Terms,
+    server_at_ms: Option<i64>,
 }
 
-/// Why the history is written out again.
-struct Rewrite {
-    new_key: bool,
-    terms: Option<String>,
-    /// The server is behind this device, put back from a backup.
-    behind: bool,
+/// Where the server is when that is behind this device: put back from a backup, on the way this device came.
+struct Behind {
+    spot: Spot,
+    /// Whether this device came past a clear since.
+    cleared: bool,
+}
+
+/// One history on the server: its number, its key and the step that led to it.
+#[derive(Clone)]
+struct Spot {
+    generation: i64,
+    key: Option<String>,
+    step: String,
 }
 
 /// What one read of the server came to.
@@ -150,15 +165,16 @@ enum Page {
     Moved(Moved),
     /// The server has another history under the same number.
     Another,
-    /// The server is in an earlier generation than this device.
-    Behind,
+    /// The server is where this device was before.
+    Behind(Behind),
     Changes(Changes),
 }
 
 struct Moved {
-    now: i64,
+    to: Spot,
     cleared: bool,
-    key: Option<String>,
+    /// The histories part before the one this device is in, so what it had confirmed may be in neither.
+    parted: Option<i64>,
     steps: Vec<Value>,
 }
 
@@ -170,14 +186,13 @@ struct Changes {
     more: bool,
     /// Sealed ones this device has no key for yet.
     locked: Vec<i64>,
+    newer: Vec<i64>,
     about: About,
 }
 
 /// What every answer says beside the changes.
-#[derive(Default)]
 struct About {
-    generation: i64,
-    key: Option<String>,
+    spot: Spot,
     sealed_terms: Option<String>,
     rotate: bool,
     deleting: Option<String>,
@@ -187,47 +202,54 @@ const PAGE: usize = 200;
 const MOST_ROUNDS: usize = 10_000;
 /// How far a log may outgrow twice what it says before it is written out again.
 const SLACK: i64 = 500;
+/// The newest form of a change this version reads.
+const FORMAT: u32 = 1;
 /// Of the server's log: which of it this device has. Read anew with every generation.
-const FORGET: &str = "DELETE FROM confirmed; DELETE FROM damaged; DELETE FROM locked;";
+const FORGET: &str = "DELETE FROM confirmed; DELETE FROM damaged; DELETE FROM locked; DELETE FROM newer;";
 /// Of the history itself: what this device ever had of it. Only a clear ends that.
-const FORGET_ALL: &str = "DELETE FROM confirmed; DELETE FROM damaged; DELETE FROM locked; DELETE FROM had;";
+const FORGET_ALL: &str = "DELETE FROM confirmed; DELETE FROM damaged; DELETE FROM locked;
+     DELETE FROM newer; DELETE FROM had;";
 
 impl Place {
-    /// What holds here: what the person chose last, or what the server has.
-    fn agreed(&self) -> &str {
-        self.wanted.as_deref().unwrap_or(&self.terms)
+    fn spot(&self) -> Spot {
+        Spot {
+            generation: self.generation,
+            key: self.key.clone(),
+            step: self.step.clone(),
+        }
     }
 
-    /// A choice the server does not have yet.
-    fn new_terms(&self) -> Option<String> {
-        self.wanted.clone().filter(|w| *w != self.terms)
+    /// Whether the person chose something the server does not have.
+    fn has_news(&self) -> bool {
+        self.server_at_ms.is_some_and(|at| at < self.terms.at_ms)
     }
 }
 
 fn read_place(db: &Connection) -> rusqlite::Result<Place> {
-    db.query_row(
-        "SELECT generation, cursor, link, folder, mark, key, sealed_terms, terms, wanted FROM place",
-        [],
-        |r| {
-            Ok(Place {
-                generation: r.get(0)?,
-                cursor: r.get(1)?,
-                link: r.get(2)?,
-                folder: r.get(3)?,
-                mark: r.get(4)?,
-                key: r.get(5)?,
-                sealed_terms: r.get(6)?,
-                terms: r.get(7)?,
-                wanted: r.get(8)?,
-            })
-        },
-    )
+    let sql = "SELECT generation, cursor, link, folder, mark, key, step, terms, terms_at_ms, server_at_ms FROM place";
+    db.query_row(sql, [], |r| {
+        Ok(Place {
+            generation: r.get(0)?,
+            cursor: r.get(1)?,
+            link: r.get(2)?,
+            folder: r.get(3)?,
+            mark: r.get(4)?,
+            key: r.get(5)?,
+            step: r.get(6)?,
+            terms: Terms {
+                text: r.get(7)?,
+                at_ms: r.get(8)?,
+            },
+            server_at_ms: r.get(9)?,
+        })
+    })
 }
 
 enum Read {
     Good(Vec<u8>),
     Bad,
     Locked,
+    Newer,
 }
 
 impl<P: Product> Account<P> {
@@ -245,15 +267,25 @@ impl<P: Product> Account<P> {
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS place (only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
                  generation INTEGER NOT NULL, cursor INTEGER NOT NULL, link TEXT NOT NULL,
-                 folder INTEGER NOT NULL, mark TEXT, key TEXT, sealed_terms TEXT, terms TEXT NOT NULL, wanted TEXT);
-             INSERT OR IGNORE INTO place VALUES (1, 0, 0, '', 1, NULL, NULL, NULL, '', NULL);
+                 folder INTEGER NOT NULL, mark TEXT, key TEXT, step TEXT NOT NULL,
+                 terms TEXT NOT NULL, terms_at_ms INTEGER NOT NULL, server_at_ms INTEGER);
+             INSERT OR IGNORE INTO place VALUES (1, 0, 0, '', 1, NULL, NULL, '', '', 0, NULL);
              CREATE TABLE IF NOT EXISTS told (clear TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS confirmed (key TEXT PRIMARY KEY, digest TEXT NOT NULL) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS had (digest TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS damaged (seq INTEGER PRIMARY KEY, name TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS locked (seq INTEGER PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS newer (seq INTEGER PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS steps (generation INTEGER PRIMARY KEY, step TEXT NOT NULL);",
         )?;
+        let read_by: u32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if read_by < FORMAT {
+            // This version may read what the last one passed over.
+            db.execute_batch(&format!(
+                "UPDATE place SET cursor = 0, link = '' WHERE EXISTS (SELECT 1 FROM newer);
+                 DELETE FROM newer; PRAGMA user_version = {FORMAT};"
+            ))?;
+        }
         let place = read_place(&db)?;
         // What a kill left behind: older histories were cleared, a newer one was never begun, and a file
         // that was still being written holds words nobody will look for there.
@@ -268,7 +300,7 @@ impl<P: Product> Account<P> {
                 fs::remove_file(entry.path())?;
             }
         }
-        let product = Self::product_at(&folder, place.folder, place.agreed())?;
+        let product = Self::product_at(&folder, place.folder, &place.terms.text)?;
         Ok(Account {
             scope,
             folder,
@@ -314,23 +346,53 @@ impl<P: Product> Account<P> {
 
     /// What the person agreed to have on the server.
     pub fn terms(&self) -> Result<String, SyncError> {
-        self.place().map(|p| p.agreed().to_owned())
+        self.place().map(|p| p.terms.text)
     }
 
-    /// The person changed what they agree to. Here it holds from now on, with no signal too. On the
-    /// server it holds when the next sync is through: the history is written out again under the new
-    /// terms, what they no longer agree to is gone with the old one, and a device still on the old
-    /// terms can add nothing.
-    pub fn agree_to(&mut self, terms: &str) -> Result<(), SyncError> {
-        self.db.execute("UPDATE place SET wanted = ?1", params![terms])?;
+    /// The person changed what they agree to, at `at_ms`. Here it holds from now on, with no signal too. On
+    /// the server it holds when the next sync is through: the history is written out again under the new
+    /// terms, what they no longer agree to is gone with the old one, and a device still on the old terms
+    /// can add nothing. Of two devices' choices the later one holds, whichever syncs last.
+    pub fn agree_to(&mut self, terms: &str, at_ms: i64) -> Result<(), SyncError> {
+        // After every choice known here, whatever this device's clock says.
+        let at_ms = at_ms.max(self.place()?.terms.at_ms + 1);
+        self.db.execute(
+            "UPDATE place SET terms = ?1, terms_at_ms = ?2",
+            params![terms, at_ms],
+        )?;
         self.product.set_terms(terms);
         Ok(())
     }
 
-    /// What is saved here and not confirmed by the server, a clear and a change of terms among it.
+    /// What is saved here for the server and not confirmed by it, a clear and a change of terms among it.
     pub fn waiting(&self) -> Result<usize, SyncError> {
-        let terms = usize::from(self.place()?.new_terms().is_some());
+        let place = self.place()?;
+        let terms = usize::from(place.server_at_ms != Some(place.terms.at_ms) && place.terms.at_ms > 0);
         Ok(self.unconfirmed()?.len() + self.untold()?.len() + terms)
+    }
+
+    /// What would be lost with this device now: what waits, and what the person chose to keep off the
+    /// server. Whole, as it is here.
+    fn only_here(&self) -> Result<Vec<Vec<u8>>, SyncError> {
+        let mut statement = self.db.prepare("SELECT digest FROM confirmed")?;
+        let there: HashSet<String> = statement.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let whole = self.product.whole_items().map_err(SyncError::Disk)?;
+        Ok(whole
+            .into_iter()
+            .map(|i| i.content)
+            .filter(|c| !there.contains(&digest(c)))
+            .collect())
+    }
+
+    /// What never left this device, since the last clear.
+    fn never_left(&self) -> Result<Vec<Vec<u8>>, SyncError> {
+        let mut left = Vec::new();
+        for item in self.product.whole_items().map_err(SyncError::Disk)? {
+            if !self.known_here(&item.content)? {
+                left.push(item.content);
+            }
+        }
+        Ok(left)
     }
 
     /// Items never go from a store except in a clear, which is told of first. One that did, or a mark
@@ -406,19 +468,10 @@ impl<P: Product> Account<P> {
             }
             let place = self.place()?;
             let unlocked = place.key.as_deref().is_some_and(|k| ring.find(k).is_some());
-            let terms = place.new_terms();
-            if unlocked && (about.rotate || terms.is_some()) {
+            if unlocked && (about.rotate || place.has_news()) {
                 // Before anything is sent: the old key is known to a device that was put out, and the old
                 // terms are not what the person agrees to.
-                self.rewrite(
-                    cloud,
-                    ring,
-                    Rewrite {
-                        new_key: about.rotate,
-                        terms,
-                        behind: false,
-                    },
-                )?;
+                self.rewrite(cloud, ring, about.rotate, None)?;
                 continue;
             }
             let mut waiting = self.unconfirmed()?;
@@ -426,21 +479,14 @@ impl<P: Product> Account<P> {
             if !waiting.is_empty() {
                 self.send(cloud, ring, &waiting[..waiting.len().min(PAGE)], &mut done)?;
             } else if unlocked && self.overgrown(&place)? {
-                self.rewrite(
-                    cloud,
-                    ring,
-                    Rewrite {
-                        new_key: false,
-                        terms: None,
-                        behind: false,
-                    },
-                )?;
+                self.rewrite(cloud, ring, false, None)?;
             } else {
                 break about;
             }
         };
         done.damaged = self.count("damaged")?;
         done.locked = self.count("locked")? + self.unconfirmed()?.len();
+        done.newer = self.count("newer")?;
         done.deleting = about.deleting;
         Ok(done)
     }
@@ -449,7 +495,8 @@ impl<P: Product> Account<P> {
     /// device could not open is left as it is: another device may be able to.
     fn overgrown(&self, place: &Place) -> Result<bool, SyncError> {
         let now = self.items()?.len() as i64;
-        Ok(place.cursor > now * 2 + SLACK && self.count("damaged")? + self.count("locked")? == 0)
+        Ok(place.cursor > now * 2 + SLACK
+            && self.count("damaged")? + self.count("locked")? + self.count("newer")? == 0)
     }
 
     /// Tells of one clear made here. Its name is the clear's own, so an answer that was lost is
@@ -468,29 +515,20 @@ impl<P: Product> Account<P> {
         let name = hex(&Sha256::digest(
             json!([self.scope.app, self.scope.person, clear]).to_string(),
         ));
-        let (mut cursor, mut link, mut unseen) = (place.cursor, place.link.clone(), Vec::new());
+        let (mut cursor, mut link, mut unseen, mut aside) = (place.cursor, place.link.clone(), Vec::new(), 0);
         let to = place.generation + 1;
-        let mut aside = 0;
         loop {
-            let moved = match self.page(cloud, ring, &place, cursor, &link)? {
+            let moved = match self.page(cloud, ring, &place.spot(), cursor, &link)? {
                 // Perhaps by this very clear, whose answer was lost. Asking says.
                 Page::Moved(moved) => Some(moved),
                 Page::Another => {
                     (cursor, link) = (0, String::new());
                     continue;
                 }
-                Page::Behind => {
-                    return self.rewrite(
-                        cloud,
-                        ring,
-                        Rewrite {
-                            new_key: true,
-                            terms: None,
-                            behind: true,
-                        },
-                    );
-                }
+                Page::Behind(behind) => return self.bring_forward(cloud, ring, behind, done),
                 Page::Changes(page) => {
+                    // A later choice about what may be here goes with the clear, and not an older one.
+                    self.take_in(ring, &place, &[], &page.about)?;
                     (cursor, link) = (page.cursor, page.link);
                     for content in page.good {
                         if !self.known_here(&content)? {
@@ -509,7 +547,7 @@ impl<P: Product> Account<P> {
                 }
             };
             let proof = key.step_proof(place.generation, "clear", &name, &key_id);
-            let terms = key.seal_terms(to, place.agreed())?;
+            let terms = key.seal_terms(to, &name, &self.place()?.terms)?;
             let asked = json!({ "generation": place.generation, "reset_id": name, "seen": cursor, "proof": proof, "terms": terms });
             let said = self.ask(cloud, "vault_reset", asked)?;
             if said["behind"] == true {
@@ -518,9 +556,11 @@ impl<P: Product> Account<P> {
             if said["made"] == to && said["generation"] == to {
                 let step = json!({ "generation": to, "kind": "clear", "step_id": name, "key_id": key_id, "proof": proof });
                 let tx = self.db.transaction()?;
+                // Which choice went with it is for the server to say: this may be the answer to an earlier
+                // asking.
                 tx.execute(
-                    "UPDATE place SET generation = ?1, cursor = 0, link = '', sealed_terms = ?2, terms = ?3, wanted = NULL",
-                    params![to, terms, place.agreed()],
+                    "UPDATE place SET generation = ?1, cursor = 0, link = '', step = ?2, server_at_ms = NULL",
+                    params![to, name],
                 )?;
                 tx.execute("INSERT OR IGNORE INTO told VALUES (?1)", params![clear])?;
                 tx.execute(
@@ -557,45 +597,50 @@ impl<P: Product> Account<P> {
     fn move_on(&mut self, moved: &Moved) -> Result<(), SyncError> {
         let tx = self.db.transaction()?;
         tx.execute(
-            "UPDATE place SET generation = ?1, cursor = 0, link = '', key = ?2, sealed_terms = NULL",
-            params![moved.now, moved.key],
+            "UPDATE place SET generation = ?1, cursor = 0, link = '', key = ?2, step = ?3, server_at_ms = NULL",
+            params![moved.to.generation, moved.to.key, moved.to.step],
         )?;
-        for step in &moved.steps {
-            tx.execute(
-                "INSERT OR REPLACE INTO steps VALUES (?1, ?2)",
-                params![step["generation"].as_i64(), step.to_string()],
-            )?;
-        }
+        keep_steps(&tx, moved)?;
         tx.execute_batch(FORGET)?;
         tx.commit()?;
         Ok(())
     }
 
     /// The account was cleared elsewhere, by a device that has the key. What was never sent is put aside
-    /// first, then a new empty history takes this one's place in one step, and only then does the old
-    /// one go. `clear` is one made here that this overtook.
+    /// first, whole, then a new empty history takes this one's place in one step, and only then does the
+    /// old one go. `clear` is one made here that this overtook.
     fn start_from(&mut self, moved: &Moved, clear: Option<&str>, done: &mut Synced) -> Result<(), SyncError> {
         let place = self.place()?;
-        let unsent: Vec<Vec<u8>> = self.unconfirmed()?.into_iter().map(|i| i.content).collect();
+        // After a restore this device may have been past where the person cleared, and what it has then is
+        // theirs to decide on, all of it.
+        let unsent = if moved.parted.is_some() {
+            self.product
+                .whole_items()
+                .map_err(SyncError::Disk)?
+                .into_iter()
+                .map(|i| i.content)
+                .collect()
+        } else {
+            self.never_left()?
+        };
         if !unsent.is_empty() {
-            done.set_aside += self.hold(&format!("elsewhere-{}-{}", place.folder, moved.now), &unsent)?;
+            done.set_aside += self.hold(
+                &format!("elsewhere-{}-{}", place.folder, moved.to.generation),
+                &unsent,
+            )?;
         }
-        let next = Self::product_at(&self.folder, place.folder + 1, place.agreed())?;
+        let next = Self::product_at(&self.folder, place.folder + 1, &place.terms.text)?;
         let mark = next.mark().map_err(SyncError::Disk)?;
         let tx = self.db.transaction()?;
         tx.execute(
-            "UPDATE place SET generation = ?1, cursor = 0, link = '', key = ?2, sealed_terms = NULL, folder = ?3, mark = ?4",
-            params![moved.now, moved.key, place.folder + 1, mark],
+            "UPDATE place SET generation = ?1, cursor = 0, link = '', key = ?2, step = ?3, server_at_ms = NULL,
+                 folder = ?4, mark = ?5",
+            params![moved.to.generation, moved.to.key, moved.to.step, place.folder + 1, mark],
         )?;
         if let Some(clear) = clear {
             tx.execute("INSERT OR IGNORE INTO told VALUES (?1)", params![clear])?;
         }
-        for step in &moved.steps {
-            tx.execute(
-                "INSERT OR REPLACE INTO steps VALUES (?1, ?2)",
-                params![step["generation"].as_i64(), step.to_string()],
-            )?;
-        }
+        keep_steps(&tx, moved)?;
         tx.execute_batch(FORGET_ALL)?;
         tx.commit()?;
         self.product = next;
@@ -604,30 +649,55 @@ impl<P: Product> Account<P> {
     }
 
     /// The way out when this device can no longer follow the account's history and the person has shown
-    /// again who they are. What was never sent is put aside, and the rest is read anew.
+    /// again who they are. What only this device has is put aside, and the rest is read anew.
     pub fn start_over(&mut self) -> Result<usize, SyncError> {
-        let mut done = Synced::default();
-        self.start_from(
-            &Moved {
-                now: 0,
-                cleared: true,
-                key: None,
-                steps: Vec::new(),
-            },
-            None,
-            &mut done,
+        let aside = self.only_here()?;
+        if !aside.is_empty() {
+            self.hold(&format!("here-{}", self.place()?.folder), &aside)?;
+        }
+        let nowhere = Spot {
+            generation: 0,
+            key: None,
+            step: String::new(),
+        };
+        let moved = Moved {
+            to: nowhere,
+            cleared: true,
+            parted: Some(0),
+            steps: Vec::new(),
+        };
+        let place = self.place()?;
+        let next = Self::product_at(&self.folder, place.folder + 1, &place.terms.text)?;
+        let mark = next.mark().map_err(SyncError::Disk)?;
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "UPDATE place SET generation = 0, cursor = 0, link = '', key = NULL, step = '', server_at_ms = NULL,
+                 folder = ?1, mark = ?2",
+            params![place.folder + 1, mark],
         )?;
-        Ok(done.set_aside)
+        keep_steps(&tx, &moved)?;
+        tx.execute_batch(FORGET_ALL)?;
+        tx.commit()?;
+        self.product = next;
+        fs::remove_dir_all(self.folder.join(format!("history-{}", place.folder)))?;
+        Ok(aside.len())
     }
 
     /// Writes the history out again as it is now and has the server put it in the old one's place, in one
     /// step. This is how a key a lost device knew stops being of use, how what a person no longer agrees
-    /// to leaves the server, and how a long history gets short.
-    fn rewrite(&mut self, cloud: &mut dyn Cloud, ring: &mut Ring, why: Rewrite) -> Result<(), SyncError> {
+    /// to leaves the server, and how a long history gets short. `behind` is a server that has less than
+    /// this device came by, and how far its log was read.
+    fn rewrite(
+        &mut self,
+        cloud: &mut dyn Cloud,
+        ring: &mut Ring,
+        new_key: bool,
+        behind: Option<(&Spot, i64)>,
+    ) -> Result<(), SyncError> {
         let place = self.place()?;
         let old_id = place.key.clone().ok_or(SyncError::Locked)?;
         let old = ring.find(&old_id).ok_or(SyncError::Locked)?.clone();
-        let (key, new) = if why.new_key {
+        let (key, new) = if new_key {
             let Some((key, new)) = turn_over(cloud, ring, &old)? else {
                 // Another device just did the same. Its step is read, and this is seen to again.
                 return Ok(());
@@ -636,37 +706,39 @@ impl<P: Product> Account<P> {
         } else {
             (old.clone(), None)
         };
-        let terms = why.terms.unwrap_or_else(|| place.agreed().to_owned());
-        self.product.set_terms(&terms);
+        let (at, seen) = behind.map_or((place.generation, place.cursor), |(spot, read)| {
+            (spot.generation, read)
+        });
         let (items, to) = (self.items()?, place.generation + 1);
         let (draft, mut link) = (uuid()?, String::new());
-        for (at, page) in items.chunks(PAGE).enumerate() {
+        for (page_at, page) in items.chunks(PAGE).enumerate() {
             let mut changes = Vec::new();
             for item in page {
                 let change = write(item, P::is_private(&item.content).then_some(&key), to)?;
                 link = chain(&link, change["id"].as_str().unwrap_or_default());
                 changes.push(change);
             }
-            self.ask(
-                cloud,
-                "vault_draft",
-                json!({ "draft_id": draft, "first": at * PAGE + 1, "changes": changes }),
-            )?;
+            let asked = json!({ "generation": at, "draft_id": draft, "first": page_at * PAGE + 1, "changes": changes });
+            if self.ask(cloud, "vault_draft", asked)?["stale"] == true {
+                return Ok(());
+            }
         }
         let name = hex(&Sha256::digest(uuid()? + &uuid()?));
         let proof = old.step_proof(place.generation, "rewrite", &name, &key.id());
-        let lost: Option<Vec<Value>> = if why.behind {
+        let lost: Option<Vec<Value>> = if behind.is_some() {
             let mut statement = self
                 .db
-                .prepare("SELECT step FROM steps ORDER BY generation DESC LIMIT 10000")?;
-            let rows: Vec<String> = statement.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                .prepare("SELECT step FROM steps WHERE generation > ?1 ORDER BY generation")?;
+            let rows: Vec<String> = statement
+                .query_map(params![at], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
             Some(rows.iter().filter_map(|s| serde_json::from_str(s).ok()).collect())
         } else {
             None
         };
-        let sealed_terms = key.seal_terms(to, &terms)?;
-        let asked = json!({ "generation": place.generation, "seen": place.cursor, "step_id": name, "draft_id": draft,
-            "many": items.len(), "proof": proof, "terms": sealed_terms, "key": new, "lost": lost });
+        let terms = key.seal_terms(to, &name, &place.terms)?;
+        let asked = json!({ "generation": at, "seen": seen, "next": to, "step_id": name, "draft_id": draft,
+            "many": items.len(), "proof": proof, "terms": terms, "key": new, "lost": lost });
         let said = self.ask(cloud, "vault_rewrite", asked)?;
         if said["made"] != to {
             // Something came in between. It is read, and then this is seen to again.
@@ -681,9 +753,8 @@ impl<P: Product> Account<P> {
             json!({ "generation": to, "kind": "rewrite", "step_id": name, "key_id": key_id, "proof": proof });
         let tx = self.db.transaction()?;
         tx.execute(
-            "UPDATE place SET generation = ?1, cursor = ?2, link = ?3, key = ?4, sealed_terms = ?5, terms = ?6,
-                 wanted = CASE WHEN wanted = ?6 THEN NULL ELSE wanted END",
-            params![to, items.len() as i64, link, key_id, sealed_terms, terms],
+            "UPDATE place SET generation = ?1, cursor = ?2, link = ?3, key = ?4, step = ?5, server_at_ms = NULL",
+            params![to, items.len() as i64, link, key_id, name],
         )?;
         tx.execute(
             "INSERT OR REPLACE INTO steps VALUES (?1, ?2)",
@@ -691,15 +762,49 @@ impl<P: Product> Account<P> {
         )?;
         tx.execute_batch(FORGET)?;
         for item in &items {
-            let mark = digest(&item.content);
             tx.execute(
                 "INSERT OR REPLACE INTO confirmed VALUES (?1, ?2)",
-                params![item.key, mark],
+                params![item.key, digest(&item.content)],
             )?;
-            tx.execute("INSERT OR IGNORE INTO had VALUES (?1)", params![mark])?;
+            now_had::<P>(&tx, &item.content)?;
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// The server was put back from a backup, to somewhere on the way this device came. What it holds is
+    /// read first, since another device may have sent to it since. Then the history goes on from where
+    /// this device is, with the steps the server lost.
+    fn bring_forward(
+        &mut self,
+        cloud: &mut dyn Cloud,
+        ring: &mut Ring,
+        behind: Behind,
+        done: &mut Synced,
+    ) -> Result<(), SyncError> {
+        let clears = self.clears()?;
+        let (mut cursor, mut link, mut aside) = (0, String::new(), Vec::new());
+        loop {
+            let Page::Changes(page) = self.page(cloud, ring, &behind.spot, cursor, &link)? else {
+                return Ok(());
+            };
+            if behind.cleared {
+                // From before a clear this device knows of: nothing of it goes back in by itself.
+                aside.extend(page.good);
+            } else if !page.good.is_empty()
+                && !self.product.apply(&page.good, &clears).map_err(SyncError::Disk)?
+            {
+                return Ok(());
+            }
+            (cursor, link) = (page.cursor, page.link);
+            if !page.more {
+                break;
+            }
+        }
+        if !aside.is_empty() {
+            done.set_aside += self.hold(&format!("restored-{}", behind.spot.generation), &aside)?;
+        }
+        self.rewrite(cloud, ring, true, Some((&behind.spot, cursor)))
     }
 
     /// One request, and the server's word for whose session it was asked in.
@@ -712,43 +817,44 @@ impl<P: Product> Account<P> {
         }
     }
 
-    /// Reads one page after `cursor`, and checks that it follows from what was read before.
+    /// Reads one page after `cursor` of the history at `spot`, and checks that it follows from what was read
+    /// before.
     fn page(
         &self,
         cloud: &mut dyn Cloud,
         ring: &mut Ring,
-        place: &Place,
+        spot: &Spot,
         cursor: i64,
         link: &str,
     ) -> Result<Page, SyncError> {
-        let asked = (place.generation > 0).then_some(place.generation);
-        let said = self.ask(
-            cloud,
-            "vault_pull",
-            json!({ "generation": asked, "after": cursor, "most": PAGE }),
-        )?;
+        let met = spot.generation > 0;
+        let asked = json!({ "generation": met.then_some(spot.generation), "step": spot.step, "after": cursor, "most": PAGE });
+        let said = self.ask(cloud, "vault_pull", asked)?;
         let text = |name: &str| said[name].as_str().map(str::to_owned);
-        let about = About {
+        let there = Spot {
             generation: number(&said, "generation")?,
             key: text("key_id"),
-            sealed_terms: text("terms"),
-            rotate: said["rotate"] == true,
-            deleting: text("deleting"),
+            step: text("step").ok_or(SyncError::Nonsense)?,
         };
         if said["stale"] == true {
-            return self.steps(ring, place, about.generation, said["steps"].as_array());
+            return self.relate(
+                ring,
+                spot,
+                there,
+                said["steps"].as_array().ok_or(SyncError::Nonsense)?,
+            );
         }
-        if place.generation > 0 && about.generation != place.generation {
+        if met && (there.generation != spot.generation || there.step != spot.step) {
             return Err(SyncError::Nonsense);
         }
         // A key is changed by a step and never by the server's word. A first one may appear.
-        if place.key.is_some() && place.key != about.key {
+        if spot.key.is_some() && spot.key != there.key {
             return Err(SyncError::StepNotProven);
         }
         ring.catch_up(&said["wraps"]);
-        let key = about.key.as_deref().and_then(|id| ring.find(id));
-        if key.is_none() && (P::ALL_PRIVATE || (about.key.is_some() && ring.key().is_some())) {
-            return Err(KeyError::KeyChanged.into());
+        let key = there.key.as_deref().and_then(|id| ring.find(id));
+        if key.is_none() && (P::ALL_PRIVATE || (there.key.is_some() && ring.key().is_some())) {
+            return Err(SyncError::Locked);
         }
         if said["at"] != link {
             // At the start both are empty, whatever the server holds.
@@ -764,10 +870,16 @@ impl<P: Product> Account<P> {
             good: Vec::new(),
             bad: Vec::new(),
             locked: Vec::new(),
+            newer: Vec::new(),
             cursor,
             link: link.to_owned(),
             more: false,
-            about,
+            about: About {
+                spot: there,
+                sealed_terms: text("terms"),
+                rotate: said["rotate"] == true,
+                deleting: text("deleting"),
+            },
         };
         for change in changes {
             let (seq, name) = (
@@ -780,9 +892,10 @@ impl<P: Product> Account<P> {
             }
             page.cursor = seq;
             page.link = chain(&page.link, name);
-            match self.read(key, page.about.generation, name, change)? {
+            match self.read(key, page.about.spot.generation, name, change)? {
                 Read::Good(content) => page.good.push(content),
                 Read::Locked => page.locked.push(seq),
+                Read::Newer => page.newer.push(seq),
                 Read::Bad => page.bad.push((seq, name.to_owned())),
             }
         }
@@ -793,41 +906,84 @@ impl<P: Product> Account<P> {
         Ok(Page::Changes(page))
     }
 
-    /// Follows the steps from this device's generation to the server's. Each is signed with the key of
+    /// Finds out how the server's history and this device's belong together, from the steps each took. They
+    /// share a way up to some generation. If the server is there, it was put back and this device is ahead.
+    /// If not, the server's steps from there on are followed, each checked: it is signed with the key of
     /// the one before, and a new key comes sealed to this device by a device that had the old one.
-    fn steps(
-        &self,
-        ring: &mut Ring,
-        place: &Place,
-        now: i64,
-        steps: Option<&Vec<Value>>,
-    ) -> Result<Page, SyncError> {
-        if now < place.generation {
-            return Ok(Page::Behind);
+    fn relate(&self, ring: &mut Ring, spot: &Spot, there: Spot, steps: &[Value]) -> Result<Page, SyncError> {
+        let mut statement = self.db.prepare("SELECT generation, step FROM steps")?;
+        let rows = statement.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut own: HashMap<i64, Value> = HashMap::new();
+        for row in rows {
+            let (generation, step) = row?;
+            own.insert(
+                generation,
+                serde_json::from_str(&step).map_err(|_| SyncError::Nonsense)?,
+            );
         }
-        let (mut from, mut key, mut cleared) = (place.generation, place.key.clone(), false);
-        let steps = steps.ok_or(SyncError::StepNotProven)?;
-        for step in steps {
+        let theirs: HashMap<i64, &Value> = steps
+            .iter()
+            .filter_map(|s| Some((s["generation"].as_i64()?, s)))
+            .collect();
+        let shared = (1..=spot.generation.min(there.generation)).rev().find(|g| {
+            // The first history of an account came by no step.
+            let at = theirs
+                .get(g)
+                .map_or("", |s| s["step_id"].as_str().unwrap_or_default());
+            own.get(g).is_some_and(|mine| mine["step_id"] == at) && (*g == 1 || !at.is_empty())
+        });
+        // A key the person themself let this device have, for a history it cannot follow step by step.
+        let let_in = there
+            .key
+            .as_deref()
+            .is_some_and(|id| spot.key.as_deref() != Some(id) && ring.find(id).is_some());
+        let anew = |parted| {
+            Ok(Page::Moved(Moved {
+                to: there.clone(),
+                cleared: true,
+                parted,
+                steps: steps.to_vec(),
+            }))
+        };
+        let Some(shared) = shared else {
+            return if let_in {
+                anew(Some(0))
+            } else {
+                Err(SyncError::StepNotProven)
+            };
+        };
+        let mut key = own
+            .get(&shared)
+            .and_then(|s| s["key_id"].as_str())
+            .map(str::to_owned);
+        if shared == there.generation {
+            let cleared = own.iter().any(|(g, s)| *g > shared && s["kind"] == "clear");
+            return Ok(Page::Behind(Behind {
+                spot: Spot { key, ..there },
+                cleared,
+            }));
+        }
+        let mut cleared = false;
+        for generation in shared + 1..=there.generation {
+            let step = theirs.get(&generation).ok_or(SyncError::StepNotProven)?;
             let text = |name: &str| step[name].as_str().unwrap_or_default();
-            if number(step, "generation")? != from + 1 {
-                return Err(SyncError::StepNotProven);
-            }
             let next = step["key_id"].as_str().map(str::to_owned);
             match key.as_deref().and_then(|id| ring.find(id)) {
                 Some(old) => {
-                    let proof = old.step_proof(
-                        from,
-                        text("kind"),
-                        text("step_id"),
-                        next.as_deref().unwrap_or_default(),
-                    );
                     let next = next.as_deref().ok_or(SyncError::StepNotProven)?;
-                    if text("proof") != proof {
+                    if text("proof") != old.step_proof(generation - 1, text("kind"), text("step_id"), next) {
                         return Err(SyncError::StepNotProven);
                     }
                     if ring.find(next).is_none() {
-                        // This device was not given the new key, so it has to be let in again.
-                        let sealed = step["wrap"].as_str().ok_or(SyncError::Locked)?;
+                        // This device was not given the new key. It has to be let in again, and once it was
+                        // it starts anew.
+                        let Some(sealed) = step["wrap"].as_str() else {
+                            return if let_in {
+                                anew(Some(shared))
+                            } else {
+                                Err(SyncError::Locked)
+                            };
+                        };
                         ring.next(key.as_deref().unwrap_or_default(), sealed, next)?;
                     }
                 }
@@ -837,16 +993,20 @@ impl<P: Product> Account<P> {
             }
             cleared |= step["kind"] == "clear";
             key = next;
-            from += 1;
         }
-        if from != now {
+        if key != there.key
+            || theirs
+                .get(&there.generation)
+                .is_none_or(|s| s["step_id"] != there.step.as_str())
+        {
             return Err(SyncError::StepNotProven);
         }
+        let parted = (shared < spot.generation).then_some(shared);
         Ok(Page::Moved(Moved {
-            now,
+            to: there,
             cleared,
-            key,
-            steps: steps.clone(),
+            parted,
+            steps: steps.to_vec(),
         }))
     }
 
@@ -861,9 +1021,9 @@ impl<P: Product> Account<P> {
         if body
             .split_once(':')
             .and_then(|(v, _)| v.parse::<u32>().ok())
-            .is_some_and(|v| v > 1)
+            .is_some_and(|v| v > FORMAT)
         {
-            return Err(SyncError::NewerApp);
+            return Ok(Read::Newer);
         }
         let content = if change["sealed"] == true {
             let Some(key) = key else { return Ok(Read::Locked) };
@@ -889,25 +1049,17 @@ impl<P: Product> Account<P> {
         loop {
             let place = self.place()?;
             let clears = self.clears()?;
-            match self.page(cloud, ring, &place, place.cursor, &place.link)? {
-                Page::Moved(moved) if moved.cleared => {
-                    self.start_from(&moved, None, done)?;
-                    return Ok(None);
-                }
+            match self.page(cloud, ring, &place.spot(), place.cursor, &place.link)? {
                 Page::Moved(moved) => {
-                    self.move_on(&moved)?;
+                    if moved.cleared {
+                        self.start_from(&moved, None, done)?;
+                    } else {
+                        self.move_on(&moved)?;
+                    }
                     return Ok(None);
                 }
-                Page::Behind => {
-                    self.rewrite(
-                        cloud,
-                        ring,
-                        Rewrite {
-                            new_key: true,
-                            terms: None,
-                            behind: true,
-                        },
-                    )?;
+                Page::Behind(behind) => {
+                    self.bring_forward(cloud, ring, behind, done)?;
                     return Ok(None);
                 }
                 Page::Another => {
@@ -928,12 +1080,7 @@ impl<P: Product> Account<P> {
                         return Ok(None);
                     }
                     if page.cursor != place.cursor {
-                        self.confirm(
-                            &page.good,
-                            Some((page.cursor, &page.link)),
-                            &page.bad,
-                            &page.locked,
-                        )?;
+                        self.confirm(&page.good, Some((page.cursor, &page.link)), Some(&page))?;
                     }
                     done.received += page.good.len();
                     if !page.more {
@@ -944,8 +1091,8 @@ impl<P: Product> Account<P> {
         }
     }
 
-    /// Keeps what the server says beside the changes: which generation and key a device that is new here
-    /// starts with, and the terms, which only the key opens.
+    /// Keeps what the server says beside the changes: which history and key a device that is new here starts
+    /// with, and what the person agreed to, which only the key opens. A choice made here later stands.
     fn take_in(
         &mut self,
         ring: &Ring,
@@ -953,34 +1100,47 @@ impl<P: Product> Account<P> {
         clears: &[String],
         about: &About,
     ) -> Result<(), SyncError> {
-        if place.generation == 0 {
-            // A clear made before this device ever asked for the account was of what was on the device, and
-            // that is gone. It says nothing about days the person had not seen here.
-            for clear in clears {
-                self.db
-                    .execute("INSERT OR IGNORE INTO told VALUES (?1)", params![clear])?;
+        let (there, key) = (&about.spot, about.spot.key.as_deref());
+        if place.generation == 0 || place.key != there.key {
+            let tx = self.db.transaction()?;
+            if place.generation == 0 {
+                // A clear made before this device ever asked for the account was of what was on the device,
+                // and that is gone. It says nothing about days the person had not seen here.
+                for clear in clears {
+                    tx.execute("INSERT OR IGNORE INTO told VALUES (?1)", params![clear])?;
+                }
             }
-        }
-        if place.generation != about.generation || place.key != about.key {
-            self.db.execute(
-                "UPDATE place SET generation = ?1, key = ?2",
-                params![about.generation, about.key],
+            let step = json!({ "generation": there.generation, "step_id": there.step, "key_id": there.key });
+            tx.execute(
+                "INSERT OR REPLACE INTO steps VALUES (?1, ?2)",
+                params![there.generation, step.to_string()],
             )?;
+            tx.execute(
+                "UPDATE place SET generation = ?1, key = ?2, step = ?3",
+                params![there.generation, there.key, there.step],
+            )?;
+            tx.commit()?;
         }
-        let Some(key) = about.key.as_deref().and_then(|id| ring.find(id)) else {
+        let Some(key) = key.and_then(|id| ring.find(id)) else {
             return Ok(());
         };
-        if place.sealed_terms == about.sealed_terms && about.sealed_terms.is_some() {
-            return Ok(());
-        }
         let sealed = about.sealed_terms.as_deref().ok_or(SyncError::Nonsense)?;
-        let terms = key.open_terms(about.generation, sealed)?;
-        self.db.execute(
-            "UPDATE place SET sealed_terms = ?1, terms = ?2",
-            params![sealed, terms],
-        )?;
-        let agreed = self.place()?.agreed().to_owned();
-        self.product.set_terms(&agreed);
+        let theirs = key.open_terms(there.generation, &there.step, sealed)?;
+        let own = self.place()?.terms;
+        if theirs == own {
+            self.db
+                .execute("UPDATE place SET server_at_ms = ?1", params![own.at_ms])?;
+        } else if theirs.holds_over(&own) {
+            self.db.execute(
+                "UPDATE place SET terms = ?1, terms_at_ms = ?2, server_at_ms = ?2",
+                params![theirs.text, theirs.at_ms],
+            )?;
+            self.product.set_terms(&theirs.text);
+        } else {
+            // An older one, or one of the same moment that does not hold: the server is told.
+            self.db
+                .execute("UPDATE place SET server_at_ms = ?1", params![own.at_ms - 1])?;
+        }
         Ok(())
     }
 
@@ -1006,10 +1166,7 @@ impl<P: Product> Account<P> {
         }
         let tx = self.db.transaction()?;
         for item in items {
-            tx.execute(
-                "INSERT OR IGNORE INTO had VALUES (?1)",
-                params![digest(&item.content)],
-            )?;
+            now_had::<P>(&tx, &item.content)?;
         }
         tx.commit()?;
         let said = self.ask(
@@ -1026,24 +1183,24 @@ impl<P: Product> Account<P> {
         // Every one was new and nothing of anyone else's came in between, so there is no need to read
         // these back.
         let alone = number(&said, "added")? == sent && head == place.cursor + sent;
-        self.confirm(&contents, alone.then_some((head, link.as_str())), &[], &[])?;
+        self.confirm(&contents, alone.then_some((head, link.as_str())), None)?;
         done.sent += items.len();
         Ok(())
     }
 
-    /// The server has these. An item that has since become something else here still waits.
+    /// The server has these. An item that has since become something else here still waits. `page` is where
+    /// they were read, with what could not be.
     fn confirm(
         &mut self,
         contents: &[Vec<u8>],
         to: Option<(i64, &str)>,
-        bad: &[(i64, String)],
-        locked: &[i64],
+        page: Option<&Changes>,
     ) -> Result<(), SyncError> {
         let mark = self.new_mark()?;
         let tx = self.db.transaction()?;
         tx.execute("UPDATE place SET mark = ?1", params![mark])?;
         for content in contents {
-            tx.execute("INSERT OR IGNORE INTO had VALUES (?1)", params![digest(content)])?;
+            now_had::<P>(&tx, content)?;
             if let Some(key) = P::key_of(content) {
                 tx.execute(
                     "INSERT OR REPLACE INTO confirmed VALUES (?1, ?2)",
@@ -1051,14 +1208,19 @@ impl<P: Product> Account<P> {
                 )?;
             }
         }
-        for (seq, name) in bad {
-            tx.execute(
-                "INSERT OR IGNORE INTO damaged VALUES (?1, ?2)",
-                params![seq, name],
-            )?;
-        }
-        for seq in locked {
-            tx.execute("INSERT OR IGNORE INTO locked VALUES (?1)", params![seq])?;
+        if let Some(page) = page {
+            for (seq, name) in &page.bad {
+                tx.execute(
+                    "INSERT OR IGNORE INTO damaged VALUES (?1, ?2)",
+                    params![seq, name],
+                )?;
+            }
+            for seq in &page.locked {
+                tx.execute("INSERT OR IGNORE INTO locked VALUES (?1)", params![seq])?;
+            }
+            for seq in &page.newer {
+                tx.execute("INSERT OR IGNORE INTO newer VALUES (?1)", params![seq])?;
+            }
         }
         if let Some((cursor, link)) = to {
             tx.execute("UPDATE place SET cursor = ?1, link = ?2", params![cursor, link])?;
@@ -1081,7 +1243,9 @@ impl<P: Product> Account<P> {
         let mark = self.new_mark()?;
         let tx = self.db.transaction()?;
         tx.execute("UPDATE place SET cursor = 0, link = '', mark = ?1", params![mark])?;
-        tx.execute_batch("DELETE FROM confirmed; DELETE FROM damaged; DELETE FROM locked;")?;
+        tx.execute_batch(
+            "DELETE FROM confirmed; DELETE FROM damaged; DELETE FROM locked; DELETE FROM newer;",
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -1148,20 +1312,44 @@ impl<P: Product> Account<P> {
         Ok(fs::remove_file(&held.file)?)
     }
 
-    /// Takes this device's copy away. With something unsent it does nothing and says how much, unless
-    /// the person chose to lose it.
-    pub fn remove_this_copy(self, lose_unsent: bool) -> Result<(), usize> {
+    /// Takes this device's copy away. With something that is only here it does nothing and says how much,
+    /// what the person keeps off the server among it, unless they chose to lose it.
+    pub fn remove_this_copy(self, lose_it: bool) -> Result<(), usize> {
         let held = self
             .held()
             .map_or(1, |all| all.iter().map(|h| h.contents.len()).sum());
-        let waiting = self.waiting().unwrap_or(1) + held;
-        if waiting > 0 && !lose_unsent {
-            return Err(waiting);
+        let only_here =
+            self.only_here().map_or(1, |all| all.len()) + self.untold().map_or(1, |all| all.len());
+        if held + only_here > 0 && !lose_it {
+            return Err(held + only_here);
         }
         let folder = self.folder.clone();
         drop(self);
-        fs::remove_dir_all(folder).map_err(|_| waiting)
+        fs::remove_dir_all(folder).map_err(|_| held + only_here)
     }
+}
+
+/// The steps of the history this device is in from now on, in place of those of another it was in.
+fn keep_steps(tx: &rusqlite::Transaction<'_>, moved: &Moved) -> rusqlite::Result<()> {
+    if let Some(shared) = moved.parted {
+        tx.execute("DELETE FROM steps WHERE generation > ?1", params![shared])?;
+    }
+    for step in &moved.steps {
+        let generation = step["generation"].as_i64();
+        tx.execute(
+            "INSERT OR REPLACE INTO steps VALUES (?1, ?2)",
+            params![generation, step.to_string()],
+        )?;
+    }
+    Ok(())
+}
+
+/// This device has had a content, and with it the lesser one that other terms would have sent.
+fn now_had<P: Product>(tx: &rusqlite::Transaction<'_>, content: &[u8]) -> rusqlite::Result<()> {
+    for content in [Some(content.to_vec()), P::lesser(content)].into_iter().flatten() {
+        tx.execute("INSERT OR IGNORE INTO had VALUES (?1)", params![digest(&content)])?;
+    }
+    Ok(())
 }
 
 /// One change as the server gets it: sealed with a key, or open where the product says so.

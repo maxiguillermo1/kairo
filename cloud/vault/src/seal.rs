@@ -33,6 +33,10 @@ pub enum KeyError {
     /// The key offered is not the one the trusted device holds. It was thrown away.
     #[error("that code does not match; nothing was unlocked")]
     WrongCode,
+    /// A device was put out and a trusted one has not made the new key yet. Until then only the recovery
+    /// key lets a device in.
+    #[error("the account is getting a new key; open the app on a trusted device, or use the recovery key")]
+    NewKeyComing,
     #[error("this device could not keep the key; nothing changed")]
     NotSaved,
     #[error("this could not be opened")]
@@ -172,18 +176,34 @@ impl AccountKey {
         hex(&self.mac("vault/member/v1", &json!([device_id, public_key])))
     }
 
-    /// What the person agreed to have on the server, for one generation.
-    pub(crate) fn seal_terms(&self, generation: i64, terms: &str) -> Result<String, KeyError> {
-        let key = derive(self.secret.as_slice(), "vault/terms/v1");
-        let bound = self.scope.bound("terms/v1", &[&generation.to_string()]);
-        Ok(hex(&seal(&key, terms.as_bytes(), &bound)?))
+    fn terms_bound(&self, generation: i64, step: &str) -> Vec<u8> {
+        self.scope.bound("terms/v1", &[&generation.to_string(), step])
     }
 
-    pub(crate) fn open_terms(&self, generation: i64, sealed: &str) -> Result<String, KeyError> {
+    /// What the person agreed to have on the server, and when. It belongs to one step: words sealed for
+    /// one that never came to be are of no use for another.
+    pub(crate) fn seal_terms(&self, generation: i64, step: &str, terms: &Terms) -> Result<String, KeyError> {
         let key = derive(self.secret.as_slice(), "vault/terms/v1");
-        let bound = self.scope.bound("terms/v1", &[&generation.to_string()]);
+        let bound = self.terms_bound(generation, step);
+        Ok(hex(&seal(
+            &key,
+            json!([terms.at_ms, terms.text]).to_string().as_bytes(),
+            &bound,
+        )?))
+    }
+
+    pub(crate) fn open_terms(&self, generation: i64, step: &str, sealed: &str) -> Result<Terms, KeyError> {
+        let key = derive(self.secret.as_slice(), "vault/terms/v1");
+        let bound = self.terms_bound(generation, step);
         let words = open(&key, &unhex(sealed).ok_or(KeyError::CannotOpen)?, &bound)?;
-        String::from_utf8(words.to_vec()).map_err(|_| KeyError::CannotOpen)
+        let said: Value = serde_json::from_slice(&words).map_err(|_| KeyError::CannotOpen)?;
+        match (said[0].as_i64(), said[1].as_str()) {
+            (Some(at_ms), Some(text)) => Ok(Terms {
+                at_ms,
+                text: text.to_owned(),
+            }),
+            _ => Err(KeyError::CannotOpen),
+        }
     }
 
     /// What the trusted device shows and the new one is told. A server that offers a key of its own
@@ -296,6 +316,11 @@ fn unletters(text: &str) -> Option<Vec<u8>> {
     (held == 0).then_some(out)
 }
 
+/// Shows a server that whoever asks has the recovery key itself, which no device keeps.
+fn paper_word(recovery: &[u8]) -> String {
+    hex(derive(recovery, "vault/paper-proof/v1").as_slice())
+}
+
 fn read_recovery(text: &str) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     let all = Zeroizing::new(unletters(text).ok_or(KeyError::Mistyped)?);
     let (secret, check) = all.split_at_checked(32).ok_or(KeyError::Mistyped)?;
@@ -303,6 +328,20 @@ fn read_recovery(text: &str) -> Result<Zeroizing<Vec<u8>>, KeyError> {
         return Err(KeyError::Mistyped);
     }
     Ok(Zeroizing::new(secret.to_vec()))
+}
+
+/// What the person agreed to have on the server, in the product's own words, and when they said so.
+/// Of two, the later holds on every device. Said at one moment, the one that says less does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Terms {
+    pub at_ms: i64,
+    pub text: String,
+}
+
+impl Terms {
+    pub fn holds_over(&self, other: &Terms) -> bool {
+        (self.at_ms, other.text.len(), &other.text) > (other.at_ms, self.text.len(), &self.text)
+    }
 }
 
 /// The public half of a recovery key and a word only its holder and trusted devices know. With it a
@@ -433,12 +472,13 @@ impl NewKeys {
         }
         let (card, _) = Card::of(&secret);
         let asked = json!({ "key_id": self.key.id(), "recovery": card.wrap(&self.key)?, "card": card.seal(&self.key)?,
-            "proof_hash": hex(&Sha256::digest(self.key.proof())), "terms": self.key.seal_terms(1, terms)? });
+            "proof_hash": hex(&Sha256::digest(self.key.proof())), "paper_hash": hex(&Sha256::digest(paper_word(&secret))),
+            "terms": self.key.seal_terms(1, "", &Terms { at_ms: 1, text: terms.to_owned() })? });
         let stands = cloud.call("vault_set_keys", asked)?;
         if stands["key_id"] != self.key.id() {
             return Err(KeyError::AlreadySetUp);
         }
-        prove(cloud, &ring.device, &self.key)?;
+        prove(cloud, &ring.device, &self.key, &paper_word(&secret))?;
         ring.keep(self.key)
     }
 }
@@ -594,6 +634,11 @@ impl Device {
         })
     }
 
+    /// Only this device can make it, so its place on the account is nobody else's to take.
+    fn word(&self) -> String {
+        hex(derive(self.secret.to_bytes().as_slice(), "vault/device-word/v1").as_slice())
+    }
+
     pub fn public_key(&self) -> String {
         hex(&Kem::sk_to_pk(&self.secret).to_bytes())
     }
@@ -629,24 +674,30 @@ impl Offer {
         if unletters(typed).ok_or(KeyError::Mistyped)? != unletters(&self.code).ok_or(KeyError::Mistyped)? {
             return Err(KeyError::WrongCode);
         }
-        prove(cloud, &ring.device, &self.key)?;
+        prove(cloud, &ring.device, &self.key, "")?;
         ring.keep(self.key)
     }
 }
 
-fn prove(cloud: &mut dyn Cloud, device: &Device, key: &AccountKey) -> Result<(), KeyError> {
+fn prove(cloud: &mut dyn Cloud, device: &Device, key: &AccountKey, paper: &str) -> Result<(), KeyError> {
     let member = key.member(&device.id, &device.public_key());
-    let said = cloud.call("vault_prove", json!({ "proof": key.proof(), "member": member }))?;
+    let said = cloud.call(
+        "vault_prove",
+        json!({ "proof": key.proof(), "member": member, "paper": paper }),
+    )?;
     if said["proven"] == true {
         Ok(())
+    } else if said["rotate"] == true {
+        Err(KeyError::NewKeyComing)
     } else {
         Err(KeyError::KeyChanged)
     }
 }
 
-/// Puts this device on the account and finds out whether it can read it.
+/// Puts this device on the account, or finds its place again, and says whether it can read it.
 pub fn join(cloud: &mut dyn Cloud, scope: &Scope, ring: &mut Ring) -> Result<Joined, KeyError> {
-    let asked = json!({ "device_id": ring.device.id, "public_key": ring.device.public_key() });
+    let device = &ring.device;
+    let asked = json!({ "device_id": device.id, "public_key": device.public_key(), "word": device.word() });
     let said = cloud.call("vault_join", asked)?;
     let text = |name: &str| said.get(name).and_then(Value::as_str);
     let Some(key_id) = text("key_id") else {
@@ -657,20 +708,22 @@ pub fn join(cloud: &mut dyn Cloud, scope: &Scope, ring: &mut Ring) -> Result<Joi
             Ok(Joined::New)
         };
     };
-    if ring.key().is_some() {
-        ring.catch_up(&said["wraps"]);
-        let key = ring.find(key_id).ok_or(KeyError::KeyChanged)?.clone();
-        prove(cloud, &ring.device, &key)?;
+    ring.catch_up(&said["wraps"]);
+    if let Some(key) = ring.find(key_id).cloned() {
+        if said["proven"] != true {
+            prove(cloud, &ring.device, &key, "")?;
+        }
         return Ok(Joined::Unlocked);
     }
+    // One sealed with a key that has changed since is no use, and must not stand in the recovery key's way.
     if let Some(sealed) = text("sealed_key") {
         let bound = scope.bound("device/v1", &[&ring.device.id, key_id]);
-        let key = unwrap_from(&ring.device.secret, &OpModeR::Base, &bound, sealed, scope)?;
-        if key.id() != key_id {
-            return Err(KeyError::KeyChanged);
+        if let Ok(key) = unwrap_from(&ring.device.secret, &OpModeR::Base, &bound, sealed, scope)
+            && key.id() == key_id
+        {
+            let code = key.offer_code(&ring.device.id, &ring.device.public_key());
+            return Ok(Joined::Offered(Offer { key, code }));
         }
-        let code = key.offer_code(&ring.device.id, &ring.device.public_key());
-        return Ok(Joined::Offered(Offer { key, code }));
     }
     let recovery = text("recovery").unwrap_or_default().to_owned();
     Ok(Joined::Locked {
@@ -688,7 +741,8 @@ pub fn recover(
     key_id: &str,
     typed: &str,
 ) -> Result<(), KeyError> {
-    let (card, private) = Card::of(&read_recovery(typed)?);
+    let secret = read_recovery(typed)?;
+    let (card, private) = Card::of(&secret);
     let known = PskBundle::new(card.word.as_slice(), b"vault").map_err(|_| KeyError::CannotOpen)?;
     let bound = scope.bound("recovery/v2", &[key_id]);
     let key = unwrap_from(&private, &OpModeR::Psk(known), &bound, recovery, scope)
@@ -696,13 +750,14 @@ pub fn recover(
     if key.id() != key_id {
         return Err(KeyError::KeyChanged);
     }
-    prove(cloud, &ring.device, &key)?;
+    prove(cloud, &ring.device, &key, &paper_word(&secret))?;
     ring.keep(key)
 }
 
 /// Gives the account's key to another device, after the person compared `spoken_code` on both screens.
 /// `public_key` is the one that code was shown for. Gives back the code to type on the new device, which
-/// only this account's key makes, or none when the server no longer has that device waiting.
+/// only this account's key makes, or none when that device is no longer waiting or `key` is no longer the
+/// account's: then this device has to sync first.
 pub fn approve(
     cloud: &mut dyn Cloud,
     key: &AccountKey,
@@ -721,7 +776,8 @@ pub fn approve(
     )
     .map_err(|_| KeyError::CannotOpen)?;
     let sealed = hex(&[encapped.to_bytes().as_slice(), &words].concat());
-    let asked = json!({ "device_id": device_id, "public_key": public_key, "sealed_key": sealed });
+    let asked =
+        json!({ "device_id": device_id, "public_key": public_key, "sealed_key": sealed, "key_id": key.id() });
     let said = cloud.call("vault_approve", asked)?;
     Ok((said["approved"] == true).then(|| key.offer_code(device_id, public_key)))
 }

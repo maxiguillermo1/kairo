@@ -81,21 +81,33 @@ fn a_change_left_out_of_a_page_is_not_passed_over() {
 }
 
 #[test]
-fn a_change_from_a_newer_app_stops_the_reading_and_is_not_called_damage() {
+fn a_change_from_a_newer_app_stops_nothing_and_is_not_called_damage() {
     let (_p, mut a, mut b) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.store().set_mood(day(2), Mood::B, 1).unwrap();
     a.synced();
     let mut bent = Bends(&mut b.cloud, |said| {
         if said["changes"][0]["body"].is_string() {
             said["changes"][0]["body"] = json!("2:00");
         }
     });
-    assert!(matches!(
-        b.account.sync(&mut bent, &mut b.ring),
-        Err(SyncError::NewerApp)
-    ));
-    b.synced();
+    let done = b.account.sync(&mut bent, &mut b.ring).unwrap();
+    assert_eq!((done.newer, done.damaged, done.everything()), (1, 0, false));
     assert_eq!(b.days().len(), 1);
+    // The app that can read it begins again where the old one could not.
+    let file = fs::read_dir(b.home.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    rusqlite::Connection::open(file.join("sync.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 0)
+        .unwrap();
+    b.close_and_open();
+    b.synced();
+    assert_eq!(b.days().len(), 2);
 }
 
 #[test]
@@ -121,7 +133,7 @@ fn a_server_from_before_a_clear_empties_nothing() {
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.synced();
     db(&format!(
-        "update vault_private.accounts set generation = 1 where owner = '{}'",
+        "update vault_private.accounts set generation = 1 where owner = '{0}'; delete from vault_private.steps where owner = '{0}'",
         p.id
     ));
     a.synced();
@@ -151,7 +163,7 @@ fn a_devices_place_is_its_keys_and_a_revoked_one_is_not_approved_again() {
     let mut session = p.sign_in();
     let taken = session.cloud.call(
         "vault_join",
-        json!({ "device_id": a.ring.device.id, "public_key": another.public_key() }),
+        json!({ "device_id": a.ring.device.id, "public_key": another.public_key(), "word": "x" }),
     );
     assert_eq!(taken.unwrap_err(), CloudError::NotAllowed);
     a.cloud

@@ -49,7 +49,7 @@ fn a_key_a_lost_phone_knew_opens_nothing_written_since() {
 
     // What the lost phone could get from someone inside the server: the whole log and every sealed key.
     let everything = db(&format!(
-        "select jsonb_build_object('person', '{0}', 'generation', a.generation, 'stale', false, 'head', a.head, 'at', '', 'terms', a.terms, 'rotate', false,
+        "select jsonb_build_object('person', '{0}', 'generation', a.generation, 'step', (select step_id from vault_private.steps s where s.owner = a.owner and s.generation = a.generation), 'stale', false, 'head', a.head, 'at', '', 'terms', a.terms, 'rotate', false,
             'key_id', k.key_id, 'changes', (select jsonb_agg(jsonb_build_object('seq', seq, 'id', change_id, 'sealed', sealed, 'body', body) order by seq) from vault_private.changes where owner = '{0}'))
          from vault_private.accounts a join vault_private.keys k using (owner) where a.owner = '{0}'", person.id));
     let mut said: Value = serde_json::from_str(&everything).unwrap();
@@ -109,7 +109,7 @@ fn a_device_the_server_added_gets_no_new_key() {
     let spy = vault::Device::make().unwrap();
     a.synced();
     db(&format!(
-        "insert into vault_private.devices (owner, device_id, session_id, public_key, proven, member) values ('{}', '{}', gen_random_uuid(), '{}', true, repeat('0', 64))",
+        "insert into vault_private.devices (owner, device_id, session_id, public_key, word_hash, proven, member) values ('{}', '{}', gen_random_uuid(), '{}', repeat('0', 64), true, repeat('0', 64))",
         person.id,
         spy.id,
         spy.public_key()
@@ -180,7 +180,7 @@ fn notes_leave_the_server_when_the_person_no_longer_agrees() {
     b.store().set_mood(day(2), Mood::B, 3).unwrap();
     b.store().set_note(day(2), "late words", 4).unwrap();
 
-    a.account.agree_to("").unwrap();
+    a.account.agree_to("", 1).unwrap();
     assert_eq!(
         a.account.waiting().unwrap(),
         2,
@@ -213,7 +213,7 @@ fn notes_leave_the_server_when_the_person_no_longer_agrees() {
     assert_eq!(new.days(), [row(1, "A", ""), row(2, "B", "")]);
 
     // And back again, when they change their mind.
-    a.account.agree_to(NOTES).unwrap();
+    a.account.agree_to(NOTES, 1).unwrap();
     a.synced();
     b.synced();
     new.synced();
@@ -355,12 +355,15 @@ fn a_restored_backup_brings_back_no_revoked_phone_and_no_cleared_day() {
     assert!(!kept.contains("body"), "the ledger holds no content");
 
     let said = restore(&backup, &kept);
-    assert_eq!(said, json!({ "deleted": 0, "revoked": 1, "cleared": 1 }));
+    assert_eq!(
+        said,
+        json!({ "deleted": 0, "revoked": 1, "cleared": 1, "failed": [] })
+    );
     // The same ledger again changes nothing.
     let again = db(&format!("select vault_private.replay($kept${kept}$kept$)"));
     assert_eq!(
         serde_json::from_str::<Value>(&again).unwrap(),
-        json!({ "deleted": 0, "revoked": 0, "cleared": 0 })
+        json!({ "deleted": 0, "revoked": 0, "cleared": 0, "failed": [] })
     );
     assert_eq!(
         person.changes(),
@@ -401,7 +404,7 @@ fn a_phone_brings_a_restored_server_forward() {
     a.synced();
     away.synced();
     let backup = back_up(&[&person]);
-    a.account.agree_to("").unwrap();
+    a.account.agree_to("", 1).unwrap();
     a.synced();
     a.cloud
         .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))

@@ -236,3 +236,144 @@ fn a_students_words_are_never_taken_unsealed() {
     let done = mac.sync().unwrap();
     assert_eq!((done.damaged, mac.account.product.all().len()), (1, 0));
 }
+
+// From the second independent review.
+
+/// Someone with only the password, on an account that has results and no key yet.
+#[test]
+fn a_password_cannot_take_an_account_that_has_no_key_yet() {
+    let _open = Open::now();
+    let (person, _) = Person::new();
+    let (mut mac, _) = Student::on_a_new_device(&person);
+    mac.account.product.add("result 1 right");
+    mac.account.product.add("essay one");
+    mac.sync().unwrap();
+    db(&format!(
+        "update vault_private.devices set added_at = now() - interval '30 days' where owner='{}'",
+        person.id
+    ));
+    let (mut thief, joined) = Student::on_a_new_device(&person);
+    assert!(matches!(joined, Joined::New));
+    let said = thief.cloud.call("vault_delete_account", json!({})).unwrap();
+    assert_eq!(said["deleted"], false);
+    let new = NewKeys::make(thief.scope.clone()).unwrap();
+    let paper = new.recovery_key().to_owned();
+    assert!(new.set_up(&mut thief.cloud, &mut thief.ring, &paper, "").is_err());
+    // The student's own Mac stops it, makes the keys, and can still delete the account at once.
+    mac.cloud.call("vault_keep_account", json!({})).unwrap();
+    let own = NewKeys::make(mac.scope.clone()).unwrap();
+    let paper = own.recovery_key().to_owned();
+    own.set_up(&mut mac.cloud, &mut mac.ring, &paper, "").unwrap();
+    let out = json!({ "device_id": mac.ring.device.id });
+    assert_eq!(
+        thief.cloud.call("vault_revoke", out).unwrap_err(),
+        CloudError::NotAllowed
+    );
+    let said = thief.cloud.call("vault_delete_account", json!({})).unwrap();
+    assert_eq!(said["deleted"], false);
+    let said = mac.cloud.call("vault_delete_account", json!({})).unwrap();
+    assert_eq!(said["deleted"], true);
+}
+/// Without a key, everyone who is signed in counts as trusted.
+#[test]
+fn a_password_cannot_put_devices_out_or_clear_an_account_without_a_key() {
+    let _open = Open::now();
+    let (person, _) = Person::new();
+    let (mut mac, _) = Student::on_a_new_device(&person);
+    mac.account.product.add("result 1 right");
+    mac.sync().unwrap();
+    let (mut thief, _) = Student::on_a_new_device(&person);
+    let r = thief.cloud.call("vault_reset", json!({ "generation": 1, "reset_id": "0".repeat(64), "seen": 1, "proof": "0".repeat(64), "terms": "x" }));
+    println!("clear: {r:?}; changes left {}", person.changes());
+    println!("mac: {:?}", mac.sync());
+    let v = thief
+        .cloud
+        .call("vault_revoke", json!({ "device_id": mac.ring.device.id }));
+    println!("revoke: {v:?}; mac: {:?}", mac.sync());
+    assert!(r.is_err() && v.is_err());
+}
+/// One change with a higher version number, from a device that is not unlocked.
+#[test]
+fn a_locked_device_cannot_stop_everyones_sync() {
+    let _open = Open::now();
+    let (person, _) = Person::new();
+    let (mut mac, _) = Student::on_a_new_device(&person);
+    let new = NewKeys::make(mac.scope.clone()).unwrap();
+    let paper = new.recovery_key().to_owned();
+    new.set_up(&mut mac.cloud, &mut mac.ring, &paper, "").unwrap();
+    mac.account.product.add("result 1 right");
+    mac.sync().unwrap();
+    let (mut thief, _) = Student::on_a_new_device(&person);
+    let sent = thief.cloud.call(
+        "vault_push",
+        json!({ "generation": 1, "changes": [{ "id": "0".repeat(64), "sealed": true, "body": "2:x" }] }),
+    );
+    println!("{sent:?}");
+    // Even once it is put out:
+    mac.cloud
+        .call("vault_revoke", json!({ "device_id": thief.ring.device.id }))
+        .unwrap();
+    mac.account.product.add("essay two");
+    let r = mac.sync();
+    println!(
+        "mac: {r:?}; again {:?}; waiting {}",
+        mac.sync().map(|_| ()),
+        mac.account.waiting().unwrap()
+    );
+    assert!(r.is_ok());
+}
+/// The student sets a key on one device while another, already on the account, has none.
+#[test]
+fn essays_written_before_the_key_reach_the_other_device() {
+    let _open = Open::now();
+    let (person, _) = Person::new();
+    let (mut mac, _) = Student::on_a_new_device(&person);
+    let (mut phone, _) = Student::on_a_new_device(&person);
+    for s in [&mut mac, &mut phone] {
+        s.sync().unwrap();
+    }
+    phone.account.product.add("essay phone");
+    phone.account.product.add("result phone");
+    let d = phone.sync().unwrap();
+    assert!(!d.everything() && d.locked == 1);
+    let new = NewKeys::make(mac.scope.clone()).unwrap();
+    let paper = new.recovery_key().to_owned();
+    new.set_up(&mut mac.cloud, &mut mac.ring, &paper, "").unwrap();
+    mac.account.product.add("essay mac");
+    assert!(mac.sync().unwrap().everything());
+    let d = phone.sync().unwrap();
+    println!("phone, not unlocked: {d:?}");
+    assert!(!d.everything());
+    // two new keys while it is locked
+    for _ in 0..2 {
+        let (lost, _) = Student::on_a_new_device(&person);
+        mac.cloud
+            .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))
+            .unwrap();
+        mac.sync().unwrap();
+    }
+    phone.account.product.add("result phone 2");
+    assert!(!phone.sync().unwrap().everything());
+    let Joined::Locked { recovery, key_id } = join(&mut phone.cloud, &phone.scope, &mut phone.ring).unwrap()
+    else {
+        panic!()
+    };
+    recover(
+        &mut phone.cloud,
+        &phone.scope,
+        &mut phone.ring,
+        &recovery,
+        &key_id,
+        &paper,
+    )
+    .unwrap();
+    assert!(phone.sync().unwrap().everything());
+    assert!(mac.sync().unwrap().everything());
+    assert_eq!(phone.account.product.all(), mac.account.product.all());
+    assert_eq!(mac.account.product.all().len(), 4);
+    let open = db(&format!(
+        "select count(*) from vault_private.changes where owner='{}' and (body like '%essay%' or not sealed and body not like '1:result%')",
+        person.id
+    ));
+    assert_eq!(open, "0");
+}

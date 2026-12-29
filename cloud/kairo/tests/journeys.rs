@@ -319,8 +319,10 @@ fn two_people_on_one_phone_see_nothing_of_each_other() {
     // Anna's sync, late, over Ben's sign in: her key is not on his account, and nothing of hers goes up.
     assert!(b.account.sync(&mut b.cloud, &mut a.ring).is_err());
     let before = ben.changes();
+    let own = a.key().id();
     let held = join(&mut b.cloud, &anna.scope(), &mut a.ring);
-    assert_eq!(held.unwrap_err(), KeyError::KeyChanged);
+    assert!(matches!(held.unwrap(), Joined::Locked { .. }));
+    assert_eq!(a.key().id(), own);
     assert_eq!(ben.changes(), before);
 
     a.synced();
@@ -350,38 +352,41 @@ fn every_door_is_shut_to_everyone_else() {
         vec![
             (
                 "vault_join",
-                json!({ "device_id": theirs, "public_key": a.ring.device.public_key() }),
+                json!({ "device_id": theirs, "public_key": a.ring.device.public_key(), "word": "x" }),
             ),
             (
                 "vault_set_keys",
-                json!({ "key_id": "0".repeat(32), "recovery": "x", "card": "x", "proof_hash": "0".repeat(64), "terms": "x" }),
+                json!({ "key_id": "0".repeat(32), "recovery": "x", "card": "x", "proof_hash": "0".repeat(64), "paper_hash": "0".repeat(64), "terms": "x" }),
             ),
             (
                 "vault_prove",
-                json!({ "proof": "0".repeat(64), "member": "0".repeat(64) }),
+                json!({ "proof": "0".repeat(64), "member": "0".repeat(64), "paper": "x" }),
             ),
             ("vault_card", json!({})),
             ("vault_keep_account", json!({})),
             (
                 "vault_draft",
-                json!({ "draft_id": theirs, "first": 1, "changes": [] }),
+                json!({ "generation": 1, "draft_id": theirs, "first": 1, "changes": [] }),
             ),
             (
                 "vault_rewrite",
-                json!({ "generation": 1, "seen": 0, "step_id": "1".repeat(64), "draft_id": theirs, "many": 0,
+                json!({ "generation": 1, "seen": 0, "next": 2, "step_id": "1".repeat(64), "draft_id": theirs, "many": 0,
                     "proof": "0".repeat(64), "terms": "x", "key": null, "lost": null }),
             ),
             ("vault_devices", json!({})),
             (
                 "vault_approve",
-                json!({ "device_id": theirs, "public_key": a.ring.device.public_key(), "sealed_key": "x" }),
+                json!({ "device_id": theirs, "public_key": a.ring.device.public_key(), "sealed_key": "x", "key_id": a.key().id() }),
             ),
             ("vault_revoke", json!({ "device_id": theirs })),
             (
                 "vault_push",
                 json!({ "generation": 1, "changes": [{ "id": "0".repeat(64), "sealed": true, "body": "1:00" }] }),
             ),
-            ("vault_pull", json!({ "generation": 1, "after": 0, "most": 10 })),
+            (
+                "vault_pull",
+                json!({ "generation": 1, "step": "", "after": 0, "most": 10 }),
+            ),
             (
                 "vault_reset",
                 json!({ "generation": 1, "reset_id": "0".repeat(64), "seen": 0, "proof": "0".repeat(64), "terms": "x" }),
@@ -509,7 +514,10 @@ fn a_revoked_phone_is_out_at_once_and_cannot_return_under_another_name() {
     assert!(
         signed_out
             .cloud
-            .call("vault_pull", json!({ "generation": 1, "after": 0, "most": 1 }))
+            .call(
+                "vault_pull",
+                json!({ "generation": 1, "step": "", "after": 0, "most": 1 })
+            )
             .is_ok()
     );
     let (status, _) = signed_out.cloud.post("/auth/v1/logout", &json!({})).unwrap();
@@ -517,7 +525,10 @@ fn a_revoked_phone_is_out_at_once_and_cannot_return_under_another_name() {
     assert_eq!(
         signed_out
             .cloud
-            .call("vault_pull", json!({ "generation": 1, "after": 0, "most": 1 }))
+            .call(
+                "vault_pull",
+                json!({ "generation": 1, "step": "", "after": 0, "most": 1 })
+            )
             .unwrap_err(),
         CloudError::SignedOut
     );
@@ -606,7 +617,7 @@ fn a_deleted_account_is_gone_and_the_same_email_starts_clean() {
 #[test]
 fn a_phone_with_the_key_never_takes_a_server_without_it_for_a_new_account() {
     let (person, session) = Person::new();
-    let (mut a, _) = Phone::first(&person, session);
+    let (mut a, own) = Phone::first(&person, session);
     db(&format!(
         "delete from vault_private.keys where owner = '{}'",
         person.id
@@ -618,8 +629,17 @@ fn a_phone_with_the_key_never_takes_a_server_without_it_for_a_new_account() {
             // Another key set, put there under a session of this account.
             let _ = new.set_up(&mut a.cloud, &mut ring(), &typed, "");
         }
-        let joined = a.joins();
-        assert_eq!(joined.unwrap_err(), KeyError::KeyChanged);
+        // Never "a new account", which would have it make keys. With another key there it asks for the
+        // recovery key, and this person's does not open what someone else put there.
+        match a.joins() {
+            Err(KeyError::KeyChanged) => assert!(!key_there),
+            Ok(Joined::Locked { .. }) => {
+                assert!(key_there);
+                assert_eq!(a.recovers(&own).unwrap_err(), KeyError::WrongRecoveryKey);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(a.sync().is_err());
     }
 }
 

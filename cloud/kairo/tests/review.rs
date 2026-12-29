@@ -198,7 +198,7 @@ fn a_revoke_stops_a_push_and_a_pull_already_waiting() {
             "vault_push" => {
                 json!({"generation":1,"changes":[{"id":"a".repeat(64),"sealed":true,"body":"1:00"}]})
             }
-            "vault_pull" => json!({"generation":1,"after":0,"most":5}),
+            "vault_pull" => json!({"generation":1,"step":"","after":0,"most":5}),
             _ => {
                 json!({"generation":1,"reset_id":"d".repeat(64),"seen":1,"proof":"d".repeat(64),"terms":"x"})
             }
@@ -611,7 +611,10 @@ fn hostile_arguments() {
         json!(i64::MAX),
     ] {
         tries.push(("vault_push", json!({"generation":g,"changes":[good]})));
-        tries.push(("vault_pull", json!({"generation":g,"after":0,"most":1})));
+        tries.push((
+            "vault_pull",
+            json!({"generation":g,"step": "", "after":0,"most":1}),
+        ));
         tries.push((
             "vault_reset",
             json!({"generation":g,"reset_id":"c".repeat(64),"seen":0,"proof":"c".repeat(64),"terms":"x"}),
@@ -642,7 +645,10 @@ fn hostile_arguments() {
         (json!(0), json!(2147483647)),
         (json!(i64::MIN), json!(0)),
     ] {
-        tries.push(("vault_pull", json!({"generation":1,"after":af,"most":m})));
+        tries.push((
+            "vault_pull",
+            json!({"generation":1,"step": "", "after":af,"most":m}),
+        ));
     }
     for f in ["vault_revoke", "vault_approve", "vault_join"] {
         for d in [json!(null), json!("x"), json!(z.ring.device.id)] {
@@ -652,6 +658,10 @@ fn hostile_arguments() {
             }
             if f == "vault_approve" {
                 v["sealed_key"] = json!("00");
+                v["key_id"] = json!(z.key().id());
+            }
+            if f == "vault_join" {
+                v["word"] = json!("x");
             }
             if f == "vault_join" && v["device_id"] == json!(z.ring.device.id) {
                 continue;
@@ -661,11 +671,11 @@ fn hostile_arguments() {
     }
     tries.push((
         "vault_set_keys",
-        json!({"key_id":null,"recovery":null,"card":null,"proof_hash":null,"terms":null}),
+        json!({"key_id":null,"recovery":null,"card":null,"proof_hash":null,"paper_hash":null,"terms":null}),
     ));
     tries.push((
         "vault_set_keys",
-        json!({"key_id":"f".repeat(32),"recovery":"x","card":"x","proof_hash":"x","terms":"x"}),
+        json!({"key_id":"f".repeat(32),"recovery":"x","card":"x","proof_hash":"x","paper_hash":"x","terms":"x"}),
     ));
     tries.push((
         "vault_reset",
@@ -692,38 +702,25 @@ fn hostile_arguments() {
     assert_eq!(z.days().len(), 1);
 }
 
-/// Someone with the password who also learned a phone's number and public key can put themselves in its
-/// place. It gets them nothing, and the phone takes its place back when it next joins.
+/// Someone with the password who also learned a phone's number and public key does not get its place: that
+/// takes a word only the phone can make.
 #[test]
 fn a_thief_in_a_phones_place_gets_nothing() {
     let (p, mut a, _b, _r) = two();
     let mut s = p.sign_in();
-    s.cloud
-        .call(
-            "vault_join",
-            json!({"device_id": a.ring.device.id, "public_key": a.ring.device.public_key()}),
-        )
-        .unwrap();
-    assert_eq!(
-        s.cloud.call("vault_devices", json!({})).unwrap_err(),
-        CloudError::NotAllowed
-    );
-    assert_eq!(
-        s.cloud
-            .call("vault_pull", json!({"generation":1,"after":0,"most":1}))
-            .unwrap_err(),
-        CloudError::NotAllowed
-    );
-    assert_eq!(
-        s.cloud
-            .call(
-                "vault_prove",
-                json!({"proof":"0".repeat(64),"member":"0".repeat(64)})
-            )
-            .unwrap()["proven"],
-        false
-    );
-    assert!(matches!(a.sync(), Err(SyncError::Cloud(CloudError::NotAllowed))));
+    let place = json!({"device_id": a.ring.device.id, "public_key": a.ring.device.public_key(), "word": "x"});
+    for (f, v) in [
+        ("vault_join", place),
+        ("vault_devices", json!({})),
+        ("vault_pull", json!({"generation":1,"step":"","after":0,"most":1})),
+        (
+            "vault_prove",
+            json!({"proof":"0".repeat(64),"member":"0".repeat(64),"paper":"x"}),
+        ),
+    ] {
+        assert_eq!(s.cloud.call(f, v).unwrap_err(), CloudError::NotAllowed, "{f}");
+    }
+    a.synced();
     a.joins().unwrap();
     a.synced();
 }
