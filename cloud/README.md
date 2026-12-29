@@ -6,9 +6,9 @@ Nothing here is in the app, and nothing here is deployed. It is where decision 3
 |---|---|
 | `supabase/` | The lab's own project: one migration, linked to nothing. The live project is `../supabase` and is not touched |
 | `vault/` | Keys, sealing, and the exchange with the server. It knows no product |
-| `kairo/` | What of Kairo travels (a day: grade, note, removal), and the journeys |
+| `kairo/` | What of Kairo travels (a day: grade, note, removal), and the tests: whole `journeys`, the faults an independent `review` found, small `edges`, a `model` of random lives, and a phone `kill`ed mid-sync |
 | `gateway/` | A stand-in for Supabase's sign-in and API servers, for a machine that cannot run them |
 | `lab.sh` | Starts a server, runs every journey, removes the server |
-| `planted.py` | Puts one fault at a time into a copy and fails if the journeys miss one |
+| `planted.py` | Puts one fault at a time into a copy and fails if the tests miss one |
 
 `PRIVACY_REVIEW.md` says what would leave the phone, and `DESIGN.md` how it works and what is not done.

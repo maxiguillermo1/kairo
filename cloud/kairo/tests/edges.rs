@@ -1,0 +1,184 @@
+//! Smaller promises, one at a time. Each was a fault an independent reviewer planted and no journey saw.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod people;
+
+use std::fs;
+
+use kairo_core::Mood;
+use people::*;
+use serde_json::{Value, json};
+use vault::{Cloud, CloudError, Device, Http, KeyError, SyncError, approve, join, spoken_code};
+
+fn two() -> (Person, Phone, Phone) {
+    let (person, session) = Person::new();
+    let (a, recovery) = Phone::first(&person, session);
+    let b = Phone::recovered(&person, &recovery);
+    (person, a, b)
+}
+
+fn folder(phone: &Phone) -> std::path::PathBuf {
+    fs::read_dir(phone.home.path())
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap()
+        .path()
+}
+
+/// Changes what one kind of request answers.
+struct Bends<'a>(&'a mut Http, fn(&mut Value));
+impl Cloud for Bends<'_> {
+    fn call(&mut self, function: &str, arguments: Value) -> Result<Value, CloudError> {
+        let mut said = self.0.call(function, arguments)?;
+        if function == "vault_pull" {
+            (self.1)(&mut said);
+        }
+        Ok(said)
+    }
+}
+
+#[test]
+fn a_page_the_phone_could_not_save_is_read_again() {
+    let (_p, mut a, mut b) = two();
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.synced();
+    // The phone's store refuses, as a full phone's does.
+    let db = rusqlite::Connection::open(folder(&b).join("history-1/kairo.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER no BEFORE INSERT ON mood_entries BEGIN SELECT raise(ABORT, 'no room'); END",
+    )
+    .unwrap();
+    assert!(matches!(b.sync(), Err(SyncError::Disk(_))));
+    db.execute_batch("DROP TRIGGER no").unwrap();
+    b.synced();
+    assert_eq!(b.days().len(), 1);
+}
+
+#[test]
+fn a_change_left_out_of_a_page_is_not_passed_over() {
+    let (_p, mut a, mut b) = two();
+    for n in 1..=3 {
+        a.store().set_mood(day(n), Mood::A, i64::from(n)).unwrap();
+    }
+    a.synced();
+    let mut bent = Bends(&mut b.cloud, |said| {
+        if let Some(changes) = said["changes"].as_array_mut().filter(|c| c.len() > 1) {
+            changes.remove(1);
+        }
+    });
+    assert!(matches!(
+        b.account.sync(&mut bent, b.key.as_ref()),
+        Err(SyncError::Nonsense)
+    ));
+    let mut none = Bends(&mut b.cloud, |said| said["changes"] = json!([]));
+    assert!(matches!(
+        b.account.sync(&mut none, b.key.as_ref()),
+        Err(SyncError::Nonsense)
+    ));
+    b.synced();
+    assert_eq!(b.days().len(), 3);
+}
+
+#[test]
+fn a_change_from_a_newer_app_stops_the_reading_and_is_not_called_damage() {
+    let (_p, mut a, mut b) = two();
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.synced();
+    let mut bent = Bends(&mut b.cloud, |said| {
+        if said["changes"][0]["body"].is_string() {
+            said["changes"][0]["body"] = json!("2:00");
+        }
+    });
+    assert!(matches!(
+        b.account.sync(&mut bent, b.key.as_ref()),
+        Err(SyncError::NewerApp)
+    ));
+    b.synced();
+    assert_eq!(b.days().len(), 1);
+}
+
+#[test]
+fn everything_unsent_is_put_aside_at_a_clear_elsewhere() {
+    let (_p, mut a, mut b) = two();
+    a.synced();
+    b.synced();
+    for n in 1..=3 {
+        b.store().set_mood(day(n), Mood::B, i64::from(n)).unwrap();
+    }
+    a.store().clear_all().unwrap();
+    a.synced();
+    assert_eq!(b.sync().unwrap().set_aside, 3);
+    let held = b.account.held().unwrap();
+    assert_eq!(held.iter().map(|h| h.contents.len()).sum::<usize>(), 3);
+}
+
+#[test]
+fn a_server_from_before_a_clear_empties_nothing() {
+    let (p, mut a, _b) = two();
+    a.store().clear_all().unwrap();
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.synced();
+    db(&format!(
+        "update vault_private.accounts set generation = 1 where owner = '{}'",
+        p.id
+    ));
+    assert!(matches!(a.sync(), Err(SyncError::ServerBehind)));
+    assert_eq!(a.days().len(), 1);
+}
+
+#[test]
+fn what_a_kill_left_behind_is_gone_at_the_next_open() {
+    let (_p, mut a, _b) = two();
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    let at = folder(&a);
+    fs::create_dir(at.join("history-7")).unwrap();
+    fs::write(at.join("held-x.coming"), "private").unwrap();
+    a.close_and_open();
+    assert!(!at.join("history-7").exists() && !at.join("held-x.coming").exists());
+    assert_eq!(a.days().len(), 1);
+}
+
+#[test]
+fn a_devices_place_is_its_keys_and_a_revoked_one_is_not_approved_again() {
+    let (p, mut a, b) = two();
+    let another = Device::make().unwrap();
+    let mut session = p.sign_in();
+    let taken = session.cloud.call(
+        "vault_join",
+        json!({ "device_id": a.device.id, "public_key": another.public_key() }),
+    );
+    assert_eq!(taken.unwrap_err(), CloudError::NotAllowed);
+    a.cloud
+        .call("vault_revoke", json!({ "device_id": b.device.id }))
+        .unwrap();
+    let key = a.key.clone().unwrap();
+    assert_eq!(
+        approve(&mut a.cloud, &key, &b.device.id, &b.device.public_key()).unwrap(),
+        None
+    );
+    let mut lost = b;
+    let back = join(&mut lost.cloud, &p.scope(), &lost.device, lost.key.clone());
+    assert_eq!(back.unwrap_err(), KeyError::Cloud(CloudError::NotAllowed));
+}
+
+#[test]
+fn a_request_has_a_most_and_a_code_has_eighty_bits() {
+    let (p, mut a, _b) = two();
+    let many: Vec<Value> = (0..501)
+        .map(|n| json!({ "id": format!("{n:064}"), "sealed": true, "body": "1:00" }))
+        .collect();
+    let said = a
+        .cloud
+        .call("vault_push", json!({ "generation": 1, "changes": many }));
+    assert!(matches!(said, Err(CloudError::Refused(_))));
+    assert_eq!(p.changes(), 0);
+    let key = a.key.clone().unwrap();
+    let new = Phone::locked(&p);
+    let code = approve(&mut a.cloud, &key, &new.device.id, &new.device.public_key())
+        .unwrap()
+        .unwrap();
+    for shown in [code, spoken_code(&new.device.public_key())] {
+        assert_eq!(shown.chars().filter(|c| *c != '-').count(), 16);
+    }
+}

@@ -6,13 +6,14 @@
 //! larger value, and it can be done twice, late or in any order: a phone holding more than what it was
 //! sent has something to send back, and that is what brings every phone to the same day.
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::clock::LATEST_SEEN_MS;
 use crate::store::{normalize_note, observe, read_entry};
 use crate::{CoreError, Day, Mood, Store};
 
-pub(crate) const CLEARS_KEY: &str = "clears";
+const CLEARS_KEY: &str = "clears";
+const SYNC_MARK_KEY: &str = "sync_mark";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CarriedGrade {
@@ -85,42 +86,67 @@ impl Store {
 
     /// Merges days from another phone, all of them or none. A day with a time no phone could have
     /// given it is refused with the rest: this phone's clock must not follow it.
-    pub fn merge_carried(&mut self, days: &[CarriedDay]) -> Result<(), CoreError> {
+    ///
+    /// `clears` is what `clears()` said when these days were asked for. False, and nothing changed,
+    /// when there has been another since: days on their way at that moment do not come in after it.
+    pub fn merge_carried(&mut self, days: &[CarriedDay], clears: &[String]) -> Result<bool, CoreError> {
         if let Some(bad) = days.iter().find(|day| !day.times_can_be_real()) {
             return Err(CoreError::Corrupt(bad.day.key()));
         }
         let tx = self.conn.transaction()?;
+        if read_clears(&tx)? != clears {
+            return Ok(false);
+        }
         for day in days {
             merge(&tx, day)?;
         }
         observe(&tx, days.iter().map(CarriedDay::newest_ms).max().unwrap_or(0))?;
         tx.commit()?;
-        Ok(())
+        Ok(true)
     }
 
-    /// How many times everything here was cleared. It is counted in the clear's own transaction, so
-    /// whoever has to tell another phone or a server about a clear can ask the store whether there was
-    /// one, and there is no note beside the store that can outlive its clear.
-    pub fn clears(&self) -> Result<u64, CoreError> {
-        let held: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT value FROM kairo_meta WHERE key = ?1",
-                params![CLEARS_KEY],
-                |row| row.get(0),
-            )
-            .optional()?;
-        held.map_or(Ok(0), |text| {
-            text.parse()
-                .map_err(|_| CoreError::Corrupt(CLEARS_KEY.to_owned()))
-        })
+    /// One name for each time everything here was cleared, oldest first. It is written in the clear's
+    /// own transaction, so whoever has to tell another phone or a server of a clear asks the store, and
+    /// there is no note beside the store that can outlive its clear. The names are random: a store put
+    /// back from an older copy and cleared again does not use one twice.
+    pub fn clears(&self) -> Result<Vec<String>, CoreError> {
+        read_clears(&self.conn)
+    }
+
+    /// A word an exchange with other phones leaves in the store, so that it can tell this file from an
+    /// older copy of it put in its place.
+    pub fn sync_mark(&self) -> Result<Option<String>, CoreError> {
+        read_meta(&self.conn, SYNC_MARK_KEY)
+    }
+
+    pub fn set_sync_mark(&mut self, mark: &str) -> Result<(), CoreError> {
+        self.conn.execute(
+            "INSERT INTO kairo_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![SYNC_MARK_KEY, mark],
+        )?;
+        Ok(())
     }
 }
 
-pub(crate) fn count_a_clear(tx: &Transaction<'_>) -> Result<(), CoreError> {
+fn read_meta(conn: &Connection, key: &str) -> Result<Option<String>, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM kairo_meta WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+fn read_clears(conn: &Connection) -> Result<Vec<String>, CoreError> {
+    let held = read_meta(conn, CLEARS_KEY)?.unwrap_or_default();
+    Ok(held.lines().map(str::to_owned).collect())
+}
+
+pub(crate) fn name_a_clear(tx: &Transaction<'_>) -> Result<(), CoreError> {
     tx.execute(
-        "INSERT INTO kairo_meta (key, value) VALUES (?1, '1')
-         ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
+        "INSERT INTO kairo_meta (key, value) VALUES (?1, lower(hex(randomblob(16))))
+         ON CONFLICT(key) DO UPDATE SET value = value || char(10) || excluded.value",
         params![CLEARS_KEY],
     )?;
     Ok(())

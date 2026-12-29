@@ -8,7 +8,7 @@ fn day(n: u32) -> Day {
 }
 
 fn send(from: &Store, to: &mut Store) {
-    to.merge_carried(&from.carried_days().unwrap()).unwrap();
+    assert!(to.merge_carried(&from.carried_days().unwrap(), &[]).unwrap());
 }
 
 #[test]
@@ -22,8 +22,8 @@ fn a_day_removed_on_one_phone_goes_from_the_other_and_does_not_come_back() {
     a.delete_day(day(1), 200).unwrap();
     send(&a, &mut b);
     assert_eq!(b.entry(day(1)).unwrap(), None);
-    b.merge_carried(&old).unwrap();
-    a.merge_carried(&old).unwrap();
+    b.merge_carried(&old, &[]).unwrap();
+    a.merge_carried(&old, &[]).unwrap();
     assert_eq!((a.count().unwrap(), b.count().unwrap()), (0, 0));
 }
 
@@ -52,12 +52,15 @@ fn a_sender_who_keeps_notes_to_itself_leaves_the_note_here_alone() {
         at_ms: 500,
         created_at_ms: 100,
     };
-    a.merge_carried(&[CarriedDay {
-        day: day(1),
-        removed_at_ms: 0,
-        grade: Some(grade),
-        note: None,
-    }])
+    a.merge_carried(
+        &[CarriedDay {
+            day: day(1),
+            removed_at_ms: 0,
+            grade: Some(grade),
+            note: None,
+        }],
+        &[],
+    )
     .unwrap();
     let held = a.entry(day(1)).unwrap().unwrap();
     assert_eq!((held.mood, held.note.as_str()), (Mood::A, "mine"));
@@ -77,19 +80,34 @@ fn an_impossible_time_changes_nothing_at_all() {
         note: None,
     };
     for bad in [-1, i64::MAX] {
-        assert!(a.merge_carried(&[with(1, 5), with(2, bad)]).is_err());
+        assert!(a.merge_carried(&[with(1, 5), with(2, bad)], &[]).is_err());
         assert_eq!(a.count().unwrap(), 0);
     }
 }
 
 #[test]
-fn a_clear_is_counted_and_a_store_never_cleared_counts_none() {
+fn a_change_made_after_a_merge_orders_after_it_whatever_the_clock_says() {
+    let (mut ahead, mut behind) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    ahead.set_mood(day(1), Mood::B, 9_000).unwrap();
+    send(&ahead, &mut behind);
+    behind.set_mood(day(1), Mood::F, 5).unwrap();
+    send(&behind, &mut ahead);
+    assert_eq!(ahead.entry(day(1)).unwrap().unwrap().mood, Mood::F);
+}
+
+#[test]
+fn each_clear_has_a_name_and_days_asked_for_before_it_do_not_come_in_after() {
     let mut a = Store::open_in_memory().unwrap();
-    assert_eq!(a.clears().unwrap(), 0);
-    a.clear_all().unwrap();
+    assert!(a.clears().unwrap().is_empty());
     a.set_mood(day(1), Mood::B, 100).unwrap();
+    let on_their_way = a.carried_days().unwrap();
     a.clear_all().unwrap();
-    assert_eq!(a.clears().unwrap(), 2);
+    assert!(!a.merge_carried(&on_their_way, &[]).unwrap());
+    assert_eq!(a.count().unwrap(), 0);
+    a.clear_all().unwrap();
+    let names = a.clears().unwrap();
+    assert!(names.len() == 2 && names[0] != names[1] && names.iter().all(|n| n.len() == 32));
+    assert!(a.merge_carried(&on_their_way, &names).unwrap());
 }
 
 proptest! {
@@ -108,15 +126,15 @@ proptest! {
                 3 => { phones[who].delete_day(day(on), wall).unwrap(); }
                 _ => {
                     let sent = phones[who].carried_days().unwrap();
-                    phones[value % 3].merge_carried(&sent).unwrap();
-                    phones[value % 3].merge_carried(&sent).unwrap();
+                    phones[value % 3].merge_carried(&sent, &[]).unwrap();
+                    phones[value % 3].merge_carried(&sent, &[]).unwrap();
                 }
             }
         }
         for _ in 0..3 {
             for from in 0..3 {
                 let sent = phones[from].carried_days().unwrap();
-                for phone in &mut phones { phone.merge_carried(&sent).unwrap(); }
+                for phone in &mut phones { phone.merge_carried(&sent, &[]).unwrap(); }
             }
         }
         let first = phones[0].carried_days().unwrap();

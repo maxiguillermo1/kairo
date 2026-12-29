@@ -13,8 +13,7 @@ pub const APP: &str = "kairo";
 
 pub struct Days {
     pub store: Store,
-    /// Off until the person turns it on (decision 20). Off, a day says nothing about its note.
-    pub notes: bool,
+    notes: bool,
 }
 
 fn write(day: &CarriedDay, notes: bool) -> Vec<u8> {
@@ -68,20 +67,31 @@ pub fn items_of(store: &Store, notes: bool) -> Result<Vec<Item>, String> {
         .collect())
 }
 
+/// Whether the person chose to have notes travel (decision 20). Off unless they did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Notes(pub bool);
+
 impl Product for Days {
-    fn open(folder: &Path) -> Result<Days, String> {
-        let store = Store::open(&folder.join("kairo.db")).map_err(|e| e.to_string())?;
-        Ok(Days { store, notes: false })
+    type Settings = Notes;
+
+    fn open(folder: &Path, notes: &Notes) -> Result<Days, String> {
+        // As the app opens it: a damaged file is replaced by its safety copy. The mark in the store then
+        // says it is an older one, and what it lost is read again.
+        let (store, _) = Store::open_or_rescue(&folder.join("kairo.db")).map_err(|e| e.to_string())?;
+        Ok(Days {
+            store,
+            notes: notes.0,
+        })
     }
 
     fn items(&self) -> Result<Vec<Item>, String> {
         items_of(&self.store, self.notes)
     }
 
-    fn apply(&mut self, contents: &[Vec<u8>]) -> Result<(), String> {
+    fn apply(&mut self, contents: &[Vec<u8>], clears: &[String]) -> Result<bool, String> {
         let days: Option<Vec<CarriedDay>> = contents.iter().map(|c| read(c)).collect();
         self.store
-            .merge_carried(&days.ok_or("a change that is not a day")?)
+            .merge_carried(&days.ok_or("a change that is not a day")?, clears)
             .map_err(|e| e.to_string())
     }
 
@@ -89,7 +99,15 @@ impl Product for Days {
         read(content).map(|day| day.day.key())
     }
 
-    fn clears(&self) -> Result<u64, String> {
+    fn clears(&self) -> Result<Vec<String>, String> {
         self.store.clears().map_err(|e| e.to_string())
+    }
+
+    fn mark(&self) -> Result<Option<String>, String> {
+        self.store.sync_mark().map_err(|e| e.to_string())
+    }
+
+    fn set_mark(&mut self, mark: &str) -> Result<(), String> {
+        self.store.set_sync_mark(mark).map_err(|e| e.to_string())
     }
 }

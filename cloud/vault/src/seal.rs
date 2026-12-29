@@ -30,6 +30,9 @@ pub enum KeyError {
     AlreadySetUp,
     #[error("the account's key changed; nothing was sent or read")]
     KeyChanged,
+    /// The key offered is not the one the trusted device holds. It was thrown away.
+    #[error("that code does not match; nothing was unlocked")]
+    WrongCode,
     #[error("this could not be opened")]
     CannotOpen,
     #[error("this device could not make a key")]
@@ -135,6 +138,39 @@ impl AccountKey {
 
     pub fn scope(&self) -> &Scope {
         &self.scope
+    }
+
+    fn mac(&self, purpose: &str, parts: &Value) -> Vec<u8> {
+        let key = derive(self.secret.as_slice(), purpose);
+        // Any length of key will do for HMAC.
+        let Ok(mut mac) = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key.as_slice()) else {
+            return Vec::new();
+        };
+        mac.update(parts.to_string().as_bytes());
+        mac.finalize().into_bytes().to_vec()
+    }
+
+    /// Shows a server that this device holds the key.
+    fn proof(&self) -> String {
+        hex(&self.mac(
+            "vault/device-proof/v1",
+            &json!([self.scope.app, self.scope.person]),
+        ))
+    }
+
+    /// Signs one clear, from one generation to the next. Only a device with the key can make a clear
+    /// that others follow.
+    pub(crate) fn clear_proof(&self, from: i64, name: &str) -> String {
+        hex(&self.mac(
+            "vault/clear/v1",
+            &json!([self.scope.app, self.scope.person, from, name]),
+        ))
+    }
+
+    /// What the trusted device shows and the new one is told. A server that offers a key of its own
+    /// cannot know it.
+    fn offer_code(&self, device_id: &str, public_key: &str) -> String {
+        letters(&self.mac("vault/offer/v1", &json!([device_id, public_key]))[..10])
     }
 
     /// For the device's own keychain.
@@ -285,11 +321,12 @@ impl NewKeys {
         let recovery = hex(&seal(&wrap, self.key.secret.as_slice(), &bound)?);
         let stands = cloud.call(
             "vault_set_keys",
-            json!({ "key_id": self.key.id(), "recovery": recovery }),
+            json!({ "key_id": self.key.id(), "recovery": recovery, "proof_hash": hex(&Sha256::digest(self.key.proof())) }),
         )?;
         if stands["key_id"] != self.key.id() {
             return Err(KeyError::AlreadySetUp);
         }
+        prove(cloud, &self.key)?;
         Ok(self.key)
     }
 }
@@ -333,10 +370,10 @@ impl Device {
     }
 }
 
-/// What both screens show while one device approves another. 60 bits: a server that puts its own key
-/// in between cannot find one that reads the same.
+/// What both screens show while one device approves another. 80 bits: a server that puts its own key
+/// in between would have to try about a septillion of them to find one that reads the same.
 pub fn spoken_code(public_key: &str) -> String {
-    letters(&Sha256::digest(format!("vault/code/v1 {public_key}"))[..8])[..14].to_owned()
+    letters(&Sha256::digest(format!("vault/code/v1 {public_key}"))[..10])
 }
 
 #[derive(Debug)]
@@ -348,7 +385,35 @@ pub enum Joined {
         recovery: String,
         key_id: String,
     },
+    /// A trusted device approved this one. The key is not used until the person typed that device's code.
+    Offered(Offer),
     Unlocked(AccountKey),
+}
+
+/// A key that came through the server and may be the server's own.
+#[derive(Debug)]
+pub struct Offer {
+    key: AccountKey,
+    code: String,
+}
+
+impl Offer {
+    pub fn accept(self, cloud: &mut dyn Cloud, typed: &str) -> Result<AccountKey, KeyError> {
+        if unletters(typed).ok_or(KeyError::Mistyped)? != unletters(&self.code).ok_or(KeyError::Mistyped)? {
+            return Err(KeyError::WrongCode);
+        }
+        prove(cloud, &self.key)?;
+        Ok(self.key)
+    }
+}
+
+fn prove(cloud: &mut dyn Cloud, key: &AccountKey) -> Result<(), KeyError> {
+    let said = cloud.call("vault_prove", json!({ "proof": key.proof() }))?;
+    if said["proven"] == true {
+        Ok(())
+    } else {
+        Err(KeyError::KeyChanged)
+    }
 }
 
 /// Puts this device on the account and finds out whether it can read it. `held` is the key this
@@ -373,11 +438,11 @@ pub fn join(
         };
     };
     if let Some(held) = held {
-        return if held.id() == key_id {
-            Ok(Joined::Unlocked(held))
-        } else {
-            Err(KeyError::KeyChanged)
-        };
+        if held.id() != key_id {
+            return Err(KeyError::KeyChanged);
+        }
+        prove(cloud, &held)?;
+        return Ok(Joined::Unlocked(held));
     }
     if let Some(sealed) = text("sealed_key") {
         let bytes = unhex(sealed).ok_or(KeyError::CannotOpen)?;
@@ -396,7 +461,8 @@ pub fn join(
         .map_err(|_| KeyError::CannotOpen)?;
         let key = AccountKey::from_keychain(&secret, scope.clone()).ok_or(KeyError::CannotOpen)?;
         return if key.id() == key_id {
-            Ok(Joined::Unlocked(key))
+            let code = key.offer_code(&device.id, &device.public_key());
+            Ok(Joined::Offered(Offer { key, code }))
         } else {
             Err(KeyError::KeyChanged)
         };
@@ -408,27 +474,34 @@ pub fn join(
 }
 
 /// Opens a locked account with the recovery key alone.
-pub fn recover(scope: &Scope, recovery: &str, key_id: &str, typed: &str) -> Result<AccountKey, KeyError> {
+pub fn recover(
+    cloud: &mut dyn Cloud,
+    scope: &Scope,
+    recovery: &str,
+    key_id: &str,
+    typed: &str,
+) -> Result<AccountKey, KeyError> {
     let wrap = derive(&read_recovery(typed)?, "vault/recovery/v1");
     let sealed = unhex(recovery).ok_or(KeyError::CannotOpen)?;
     let secret = open(&wrap, &sealed, &scope.bound("recovery/v1", &[key_id]))
         .map_err(|_| KeyError::WrongRecoveryKey)?;
     let key = AccountKey::from_keychain(&secret, scope.clone()).ok_or(KeyError::CannotOpen)?;
-    if key.id() == key_id {
-        Ok(key)
-    } else {
-        Err(KeyError::KeyChanged)
+    if key.id() != key_id {
+        return Err(KeyError::KeyChanged);
     }
+    prove(cloud, &key)?;
+    Ok(key)
 }
 
 /// Gives the account's key to another device, after the person compared `spoken_code` on both screens.
-/// `public_key` is the one that code was shown for.
+/// `public_key` is the one that code was shown for. Gives back the code to type on the new device, which
+/// only this account's key makes, or none when the server no longer has that device waiting.
 pub fn approve(
     cloud: &mut dyn Cloud,
     key: &AccountKey,
     device_id: &str,
     public_key: &str,
-) -> Result<bool, KeyError> {
+) -> Result<Option<String>, KeyError> {
     let to = unhex(public_key).ok_or(KeyError::CannotOpen)?;
     let to = <Kem as hpke::Kem>::PublicKey::from_bytes(&to).map_err(|_| KeyError::CannotOpen)?;
     let bound = key.scope.bound("device/v1", &[device_id, &key.id()]);
@@ -445,7 +518,7 @@ pub fn approve(
         "vault_approve",
         json!({ "device_id": device_id, "public_key": public_key, "sealed_key": sealed }),
     )?;
-    Ok(said["approved"] == true)
+    Ok((said["approved"] == true).then(|| key.offer_code(device_id, public_key)))
 }
 
 #[cfg(test)]

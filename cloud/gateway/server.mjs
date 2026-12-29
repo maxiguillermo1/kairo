@@ -55,7 +55,7 @@ async function handle(path, query, headers, body) {
     await db.query(`set local role ${who ? 'authenticated' : 'anon'}`);
     await db.query("select set_config('request.jwt.claims', $1, true)", [who ? JSON.stringify(who) : '']);
     const keys = Object.keys(body);
-    const { rows } = await db.query(`select public.${name}(${keys.map((k, i) => `"${k.replaceAll('"', '')}" => $${i + 1}`).join(', ')}) as out`, keys.map((k) => (typeof body[k] === 'object' ? JSON.stringify(body[k]) : body[k])));
+    const { rows } = await db.query(`select public.${name}(${keys.map((k, i) => `"${k.replaceAll('"', '')}" => $${i + 1}`).join(', ')}) as out`, keys.map((k) => (body[k] !== null && typeof body[k] === 'object' ? JSON.stringify(body[k]) : body[k])));
     await db.query('commit');
     return rows[0].out;
   } catch (error) {
@@ -68,7 +68,8 @@ async function handle(path, query, headers, body) {
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   let text = '';
-  for await (const chunk of req) text += chunk;
+  // A client killed halfway through asking.
+  try { for await (const chunk of req) text += chunk; } catch { return res.destroy(); }
   let status = 200, out;
   try { out = await handle(url.pathname, url.searchParams, req.headers, text ? JSON.parse(text) : {}); }
   catch (error) { status = error.status ?? 400; out = { code: error.code, message: error.message }; }
