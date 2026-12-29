@@ -116,6 +116,7 @@ fn everything_unsent_is_put_aside_at_a_clear_elsewhere() {
 #[test]
 fn a_server_from_before_a_clear_empties_nothing() {
     let (p, mut a, _b) = two();
+    a.synced();
     a.store().clear_all().unwrap();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.synced();

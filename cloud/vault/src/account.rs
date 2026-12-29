@@ -470,6 +470,7 @@ impl<P: Product> Account<P> {
         ));
         let (mut cursor, mut link, mut unseen) = (place.cursor, place.link.clone(), Vec::new());
         let to = place.generation + 1;
+        let mut aside = 0;
         loop {
             let moved = match self.page(cloud, ring, &place, cursor, &link)? {
                 // Perhaps by this very clear, whose answer was lost. Asking says.
@@ -500,7 +501,9 @@ impl<P: Product> Account<P> {
                         continue;
                     }
                     if !unseen.is_empty() {
-                        done.set_aside += self.hold(clear, &unseen)?;
+                        // Read again, the same ones are not counted again.
+                        done.set_aside += self.hold(clear, &unseen)? - aside;
+                        aside = unseen.len();
                     }
                     None
                 }
@@ -528,9 +531,10 @@ impl<P: Product> Account<P> {
                 tx.commit()?;
                 return Ok(());
             }
-            // Another device moved the history on. After a clear of theirs this one is overtaken. After a
-            // rewrite it is still to be told, of the history as it is now.
-            let moved = moved.ok_or(SyncError::Nonsense)?;
+            // Another device moved the history on. If that was since the page above, reading once more says
+            // how. After a clear of theirs this one is overtaken. After a rewrite it is still to be told, of
+            // the history as it is now.
+            let Some(moved) = moved else { continue };
             let overtaken = moved.cleared || said["made"].is_i64();
             return if overtaken {
                 self.start_from(&moved, Some(clear), done)
@@ -915,7 +919,7 @@ impl<P: Product> Account<P> {
                     tx.commit()?;
                 }
                 Page::Changes(page) => {
-                    self.take_in(ring, &place, &page.about)?;
+                    self.take_in(ring, &place, &clears, &page.about)?;
                     // The history first, then the place in it: killed in between, the same page is read
                     // again.
                     if !page.good.is_empty()
@@ -942,11 +946,17 @@ impl<P: Product> Account<P> {
 
     /// Keeps what the server says beside the changes: which generation and key a device that is new here
     /// starts with, and the terms, which only the key opens.
-    fn take_in(&mut self, ring: &Ring, place: &Place, about: &About) -> Result<(), SyncError> {
+    fn take_in(
+        &mut self,
+        ring: &Ring,
+        place: &Place,
+        clears: &[String],
+        about: &About,
+    ) -> Result<(), SyncError> {
         if place.generation == 0 {
-            // A clear made before this device ever saw the account was of what was on the device, and
+            // A clear made before this device ever asked for the account was of what was on the device, and
             // that is gone. It says nothing about days the person had not seen here.
-            for clear in self.clears()? {
+            for clear in clears {
                 self.db
                     .execute("INSERT OR IGNORE INTO told VALUES (?1)", params![clear])?;
             }

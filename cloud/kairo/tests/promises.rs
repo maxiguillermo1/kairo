@@ -537,3 +537,42 @@ fn a_clear_on_a_phone_that_never_saw_the_account_is_of_that_phone() {
         "0"
     );
 }
+
+#[test]
+fn a_clear_meets_a_new_key_made_at_the_same_moment() {
+    /// Another phone makes a new key after this one read and before its clear arrives.
+    struct Between<'a>(&'a mut Http, Option<Box<dyn FnOnce() + 'a>>);
+    impl Cloud for Between<'_> {
+        fn call(&mut self, function: &str, arguments: Value) -> Result<Value, CloudError> {
+            if function == "vault_reset"
+                && let Some(act) = self.1.take()
+            {
+                act();
+            }
+            self.0.call(function, arguments)
+        }
+    }
+    let (person, mut a, mut b, recovery) = two();
+    a.store().set_mood(day(1), Mood::A, 1).unwrap();
+    a.synced();
+    b.synced();
+    let lost = Phone::recovered(&person, &recovery);
+    a.store().clear_all().unwrap();
+    let mut cloud = Between(
+        &mut a.cloud,
+        Some(Box::new(|| {
+            b.cloud
+                .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))
+                .unwrap();
+            b.synced();
+        })),
+    );
+    let done = a.account.sync(&mut cloud, &mut a.ring);
+    drop(cloud);
+    assert!(done.unwrap().everything());
+    b.synced();
+    assert_eq!(
+        (a.days(), b.days(), a.account.held().unwrap().len()),
+        (vec![], vec![], 0)
+    );
+}
