@@ -8,20 +8,27 @@ here="$(cd "$(dirname "$0")" && pwd)"
 [[ -n "${LAB_DB_URL:-}" && "$LAB_DB_URL" != *@127.0.0.1:* && "$LAB_DB_URL" != *@localhost:* ]] && { echo "only a server on this machine" >&2; exit 1; }
 if [[ -z "${LAB_URL:-}" ]]; then
   bin="$(dirname "$(ls /usr/lib/postgresql/*/bin/initdb "$(command -v initdb || true)" 2>/dev/null | tail -1)")"
-  work="$(mktemp -d)"; port=$((20000 + RANDOM % 20000))
+  work="$(mktemp -d)"
   as=(); if [[ $(id -u) == 0 ]]; then chown postgres "$work"; as=(setpriv --reuid=postgres --regid=postgres --clear-groups); fi
   gateway=""
   stop() { [[ -n "$gateway" ]] && kill "$gateway" 2>/dev/null; "${as[@]}" "$bin/pg_ctl" -D "$work/db" -m immediate stop >/dev/null 2>&1; rm -rf "$work"; }
   trap 'status=$?; stop || true; exit $status' EXIT
   "${as[@]}" "$bin/initdb" -D "$work/db" -U postgres -A trust >/dev/null
-  "${as[@]}" "$bin/pg_ctl" -D "$work/db" -o "-p $port -k $work -c listen_addresses=127.0.0.1" -l "$work/log" -w start >/dev/null
+  # Another lab may be running: a port that is taken is passed over.
+  for _ in 1 2 3 4 5; do
+    port=$((20000 + RANDOM % 20000))
+    "${as[@]}" "$bin/pg_ctl" -D "$work/db" -o "-p $port -k $work -c listen_addresses=127.0.0.1" -l "$work/log" -w start >/dev/null 2>&1 && break
+    port=""
+  done
+  [[ -n "$port" ]] || { echo "THE SERVER DID NOT START" >&2; exit 3; }
   export LAB_DB_URL="postgresql://postgres@127.0.0.1:$port/postgres" LAB_URL="http://127.0.0.1:$((port + 1))" LAB_API_KEY=none
   psql "$LAB_DB_URL" -Xq -v ON_ERROR_STOP=1 -f "$here/gateway/local-auth.sql" -f "$here"/supabase/migrations/*.sql
   [[ -n "${LAB_OPEN:-}" ]] && psql "$LAB_DB_URL" -Xqc 'update vault_private.settings set sealed_only = false'
   [[ -d "$here/gateway/node_modules" ]] || (cd "$here/gateway" && npm install --silent --no-audit --no-fund)
   node "$here/gateway/server.mjs" $((port + 1)) "$LAB_DB_URL" "$(head -c 32 /dev/urandom | base64)" >"$work/gateway.log" &
   gateway=$!
-  for _ in $(seq 50); do grep -qs ready "$work/gateway.log" && break; sleep 0.1; done
+  for _ in $(seq 300); do grep -qs ready "$work/gateway.log" && break; sleep 0.1; done
+  grep -qs ready "$work/gateway.log" || { echo "THE SERVER DID NOT START" >&2; exit 3; }
   echo "server: a stand-in on Postgres $(psql "$LAB_DB_URL" -XAtc 'show server_version'). Supabase's own servers are run in CI."
 fi
 cd "${LAB_IN:-$here}"

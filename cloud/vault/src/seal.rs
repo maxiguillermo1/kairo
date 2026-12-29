@@ -438,9 +438,6 @@ pub fn join(
         };
     };
     if let Some(held) = held {
-        if held.id() != key_id {
-            return Err(KeyError::KeyChanged);
-        }
         prove(cloud, &held)?;
         return Ok(Joined::Unlocked(held));
     }

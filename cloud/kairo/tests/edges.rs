@@ -182,3 +182,58 @@ fn a_request_has_a_most_and_a_code_has_eighty_bits() {
         assert_eq!(shown.chars().filter(|c| *c != '-').count(), 16);
     }
 }
+
+/// Does something once, just before or just after the first request of one kind. After, the answer is lost.
+struct Once<'a>(&'a mut Http, &'static str, bool, Option<Box<dyn FnOnce() + 'a>>);
+impl Cloud for Once<'_> {
+    fn call(&mut self, function: &str, arguments: Value) -> Result<Value, CloudError> {
+        let act = if function == self.1 { self.3.take() } else { None };
+        let Some(act) = act else {
+            return self.0.call(function, arguments);
+        };
+        if self.2 {
+            self.0.call(function, arguments)?;
+            act();
+            return Err(CloudError::NoAnswer);
+        }
+        act();
+        self.0.call(function, arguments)
+    }
+}
+
+#[test]
+fn a_day_saved_while_a_clear_is_on_its_way_is_put_aside() {
+    let (_p, mut a, mut b) = two();
+    a.store().set_mood(day(1), Mood::D, 1).unwrap();
+    a.synced();
+    b.synced();
+    a.store().clear_all().unwrap();
+    let mut other = Once(
+        &mut a.cloud,
+        "vault_reset",
+        false,
+        Some(Box::new(|| {
+            b.store().set_mood(day(9), Mood::A, 50).unwrap();
+            b.synced();
+        })),
+    );
+    let done = a.account.sync(&mut other, a.key.as_ref()).unwrap();
+    drop(other);
+    assert_eq!((done.set_aside, a.days().len()), (1, 0));
+    let held = a.account.held().unwrap();
+    assert!(String::from_utf8_lossy(&held[0].contents[0]).contains("2026-05-09"));
+}
+
+#[test]
+fn what_was_cleared_on_purpose_is_not_offered_back() {
+    let (_p, mut a, _b) = two();
+    a.store().set_mood(day(1), Mood::D, 1).unwrap();
+    // The server has the day and this phone never heard so.
+    let mut lost = Once(&mut a.cloud, "vault_push", true, Some(Box::new(|| ())));
+    assert!(a.account.sync(&mut lost, a.key.as_ref()).is_err());
+    drop(lost);
+    a.store().clear_all().unwrap();
+    a.synced();
+    assert_eq!(a.account.held().unwrap(), []);
+    assert_eq!(a.days(), []);
+}

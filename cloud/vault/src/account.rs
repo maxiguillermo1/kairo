@@ -677,23 +677,14 @@ impl<P: Product> Account<P> {
         }
     }
 
-    /// Puts contents aside for `reason`, beside what was put aside for it before. How many are new.
+    /// Puts contents aside for `reason`. Asked again after a kill, it is given all of them again.
     fn hold(&self, reason: &str, contents: &[Vec<u8>]) -> Result<usize, SyncError> {
-        let file = self.folder.join(format!("held-{reason}.json"));
-        let mut all = if file.exists() {
-            read_held(&file)?
-        } else {
-            Vec::new()
-        };
-        let before = all.len();
-        for content in contents {
-            if !all.contains(content) {
-                all.push(content.clone());
-            }
-        }
-        let text: Vec<String> = all.iter().map(|c| hex(c)).collect();
-        write_whole(&file, json!(text).to_string().as_bytes())?;
-        Ok(all.len() - before)
+        let text: Vec<String> = contents.iter().map(|c| hex(c)).collect();
+        write_whole(
+            &self.folder.join(format!("held-{reason}.json")),
+            json!(text).to_string().as_bytes(),
+        )?;
+        Ok(contents.len())
     }
 
     /// Clear All Data takes what was put aside too, except what is put aside for that very clear.

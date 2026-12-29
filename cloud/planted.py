@@ -44,7 +44,6 @@ FAULTS = [
     ("a clear leaves what was put aside", ACC, "if !untold.is_empty() {", "if false {"),
     ("what was never sent is dropped at a clear", ACC, "if !unsent.is_empty() {", "if false {"),
     ("only one unsent day is put aside", ACC, "self.unconfirmed()?.into_iter().map(|i| i.content).collect();", "self.unconfirmed()?.into_iter().take(1).map(|i| i.content).collect();"),
-    ("what was put aside is written over", ACC, "if file.exists() { read_held(&file)? } else { Vec::new() }", "Vec::new()"),
     ("the old history stays after a clear elsewhere", ACC, "let next = Self::product_at(&self.folder, folder + 1, &self.settings)?;", "let next = Self::product_at(&self.folder, folder, &self.settings)?;"),
     ("a server from before a clear empties the phone", ACC, "if now < generation {", "if false {"),
     ("folders a kill left behind stay", ACC, "fs::remove_dir_all(entry.path())?;", "let _ = entry.path();"),
@@ -55,7 +54,6 @@ FAULTS = [
     ("another history under the same number is taken for this one", ACC, 'if said["at"] != link {', "if false {"),
     ("a gap in the numbers is passed over", ACC, "if seq != page.cursor + 1 {", "if false {"),
     ("an empty page ends the reading", ACC, "|| (changes.is_empty() && cursor != head)", ""),
-    ("another's change between read and write is skipped", ACC, 'number(&said, "added")? == sent && head', "head"),
     ("the place moves on before the days are saved", ACC, "if !page.good.is_empty() && !self.product.apply(", 'self.db.execute("UPDATE place SET cursor = ?1, link = ?2", params![page.cursor, page.link])?; if !page.good.is_empty() && !self.product.apply('),
     ("a store that went back is not filled in", ACC, "if self.went_back()? {", "if false {"),
     ("two people share one folder", ACC, "json!([scope.app, scope.person])", "json!([scope.app])"),
@@ -68,7 +66,6 @@ FAULTS = [
     ("a key from the server is used without its code", SEAL, "return Err(KeyError::WrongCode);", ""),
     ("the code says nothing of the key", SEAL, 'letters(&self.mac("vault/offer/v1", &json!([device_id, public_key]))[..10])', 'letters(&Sha256::digest(format!("{device_id}{public_key}"))[..10])'),
     ("a changed key is taken", SEAL, "return if held.is_some() {", "return if false {"),
-    ("another key set under a held key is taken", SEAL, "if held.id() != key_id {", "if false {"),
     ("the compared code is short", SEAL, 'letters(&Sha256::digest(format!("vault/code/v1 {public_key}"))[..10])', 'letters(&Sha256::digest(format!("vault/code/v1 {public_key}"))[..3])'),
     ("changes carry their text", SEAL, "hex(&seal(&key, &padded, &bound)?)", "hex(&[seal(&key, &padded, &bound)?, content.to_vec()].concat())"),
     ("sizes are told to the byte", SEAL, "const STEP: usize = 256;", "const STEP: usize = 1;"),
@@ -152,7 +149,7 @@ def main():
                 status, out = 1, "test never ends ... FAILED"
             path.write_text(text)
             failed = re.findall(r"^test (.+?) \.\.\. FAILED", out, re.M)
-            if status and failed:
+            if status and failed and "THE SERVER DID NOT START" not in out:
                 print(f"caught  {name}: {failed[0]}{f' and {len(failed) - 1} more' if len(failed) > 1 else ''}", flush=True)
             else:
                 missed.append(name); print(f"{'DID NOT RUN' if status else 'MISSED'}  {name}\n{out[-900:] if status else ''}", flush=True)

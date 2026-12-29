@@ -391,3 +391,44 @@ fn m3_and_another_phone_between_requests() {
 fn m4_all_of_it() {
     many(true, true)
 }
+
+/// Not a check but a measurement, and only when asked for:
+/// `TEN_YEARS=1 RUST_TEST_NOCAPTURE=1 bash cloud/lab.sh --release -p kairo-cloud --test model`
+#[test]
+fn ten_years() {
+    if std::env::var("TEN_YEARS").is_err() {
+        return;
+    }
+    let (person, session) = Person::new();
+    let (mut a, recovery) = Phone::first(&person, session);
+    let mut wall = 1;
+    for year in 2017..2027 {
+        for month in 1..=12 {
+            for on in 1..=28 {
+                let day = kairo_core::Day::from_ymd(year, month, on).unwrap();
+                wall += 2;
+                a.store().set_mood(day, Mood::B, wall).unwrap();
+                a.store().set_note(day, "a made-up note of about a hundred letters, as people write when the day was an ordinary one, more or less", wall).unwrap();
+            }
+        }
+    }
+    let time = |what: &str, act: &mut dyn FnMut()| {
+        let at = std::time::Instant::now();
+        act();
+        println!("{what}: {} ms", at.elapsed().as_millis());
+    };
+    time("first upload of 3,360 days", &mut || a.synced());
+    a.store().set_mood(day(1), Mood::F, wall + 9).unwrap();
+    time("one change on top", &mut || a.synced());
+    time("nothing new", &mut || a.synced());
+    let mut b = Phone::recovered(&person, &recovery);
+    time("all of it on a new phone", &mut || b.synced());
+    assert_eq!(b.days(), a.days());
+    println!(
+        "stored: {} bytes",
+        db(&format!(
+            "select bytes from vault_private.accounts where owner = '{}'",
+            person.id
+        ))
+    );
+}
