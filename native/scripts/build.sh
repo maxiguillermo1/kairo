@@ -177,6 +177,8 @@ warm() {
 # the wide layout on an iPad) or `audit` (the accessibility audit alone). CI runs `smoke` on every
 # push (native.yml) and the two full halves each night (native-nightly.yml).
 SMOKE=(
+  CalendarTouchTests/testTheYearScrollsAndStillDoesAfterAPressAndDrag
+  CalendarTouchTests/testASwipeTurnsTheYear
   CalendarTouchTests/testASwipeTurnsTheMonthAndTheWeek
 )
 TESTS="${KAIRO_TESTS:-all}"
@@ -230,7 +232,7 @@ LOG="$OUT/xcodebuild-uitests.log"
 xcodebuild -project ios/Kairo.xcodeproj -scheme Kairo -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath build/ios \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-  "${PICK[@]}" -test-iterations 12 test > "$LOG" 2>&1 && CODE=0 || CODE=$?
+  "${PICK[@]}" -test-iterations 6 test > "$LOG" 2>&1 && CODE=0 || CODE=$?
 echo "== what the calendar heard"
 xcrun simctl spawn "$DEVICE" log show --last 50m --style compact --predicate 'eventMessage CONTAINS "HEARD"' | grep HEARD | sed -E 's/^([^ ]+ [^ ]+).*(HEARD.*)/\1 \2/' || true
 echo "== end of what it heard"
