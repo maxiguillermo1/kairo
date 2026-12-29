@@ -200,7 +200,7 @@ esac
 heard() {
   echo "== every touch the calendar heard"
   xcrun simctl spawn "$1" log show --last 60m --style compact --predicate 'eventMessage CONTAINS "HEARD"' 2>/dev/null \
-    | sed -n -E 's/^([^ ]+ [^ ]+).*(HEARD.*)/\1 \2/p' | tail -600 || true
+    | sed -n -E 's/^([^ ]+ [^ ]+).*(HEARD.*)/\1 \2/p' | awk -f scripts/heard.awk || true
 }
 
 if [ "$TESTS" != audit ] && [ "$TESTS" != smoke ]; then
