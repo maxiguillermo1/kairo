@@ -18,7 +18,7 @@ final class CalendarTouchTests: XCTestCase {
 
     private func open(_ look: Look, _ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-pagesLook", look == .pages ? "YES" : "NO", "-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoTab", "year", "-KairoStore", "touch-\(UUID().uuidString).db"] + arguments
+        app.launchArguments = ["-pagesLook", look == .pages ? "YES" : "NO", "-KairoDemo", "YES", "-KairoDemoYears", "2", "-KairoTab", "year", "-KairoStore", "touch-\(UUID().uuidString).db", "-KairoHears", "YES"] + arguments
         app.launch()
         // The look on the screen is the one this test is of: only the new one has its own title.
         XCTAssertTrue(app.buttons["Previous \(arguments.contains("month") ? "month" : arguments.contains("week") ? "week" : "year")"].firstMatch.waitForExistence(timeout: 40), "the calendar never opened")

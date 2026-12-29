@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Reads a finger over what it is the background of, with UIKit's own recognizers, beside scrolling
 /// and taps and never instead of them.
@@ -49,6 +50,9 @@ struct TouchReader: UIViewRepresentable {
                     swipe.direction = direction
                     return swipe
                 }
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "KairoHears") { recognizers.append(Ear(target: nil, action: nil)) }
+                #endif
             case .press:
                 let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
                 press.minimumPressDuration = 0.3
@@ -66,6 +70,11 @@ struct TouchReader: UIViewRepresentable {
         }
 
         @objc private func swiped(_ swipe: UISwipeGestureRecognizer) {
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "KairoHears") {
+                NSLog("HEARD a swipe %d now %.3f", swipe.direction == .left ? 1 : -1, ProcessInfo.processInfo.systemUptime)
+            }
+            #endif
             if case .swipes(let turn) = reads { turn(swipe.direction == .left ? 1 : -1) }
         }
 
@@ -86,3 +95,28 @@ struct TouchReader: UIViewRepresentable {
         }
     }
 }
+
+#if DEBUG
+/// For the touch tests only (`-KairoHears YES`): writes down every touch the calendar is given, when it
+/// was made and when it came, and recognizes nothing. A first swipe has gone unanswered on GitHub's Macs
+/// and never in 90 recorded ones, so the next time it happens the log has to say what the calendar was
+/// given (`build.sh` prints it when a test fails).
+private final class Ear: UIGestureRecognizer {
+    private func say(_ what: String, _ touches: Set<UITouch>) {
+        guard let touch = touches.first else { return }
+        let at = touch.location(in: nil)
+        NSLog("HEARD %@ made %.3f now %.3f x %.0f y %.0f", what, touch.timestamp, ProcessInfo.processInfo.systemUptime, at.x, at.y)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { say("began", touches) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { say("moved", touches) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        say("ended", touches)
+        state = .failed
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        say("cancelled", touches)
+        state = .failed
+    }
+}
+#endif

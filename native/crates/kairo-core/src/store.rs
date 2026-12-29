@@ -982,6 +982,7 @@ mod tests {
         store.set_mood(d, Mood::B, 1_000).unwrap();
         store.set_note(d, "first", 2_000).unwrap();
         let regraded = store.set_mood(d, Mood::A, 3_000).unwrap();
+        assert_eq!(regraded.mood, Mood::A);
         assert_eq!(
             (regraded.mood_at_ms, regraded.note_at_ms, regraded.updated_at_ms),
             (3_000, 2_000, 3_000)

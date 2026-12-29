@@ -196,6 +196,13 @@ case "$TESTS" in
   *) fail "KAIRO_TESTS is all, smoke, screens or audit, not $TESTS" ;;
 esac
 
+# What the calendar was given by the touch tests (`Ear` in TouchReader.swift), when one of them failed.
+heard() {
+  echo "== every touch the calendar heard"
+  xcrun simctl spawn "$1" log show --last 60m --style compact --predicate 'eventMessage CONTAINS "HEARD"' 2>/dev/null \
+    | sed -n -E 's/^([^ ]+ [^ ]+).*(HEARD.*)/\1 \2/p' | tail -600 || true
+}
+
 if [ "$TESTS" != audit ] && [ "$TESTS" != smoke ]; then
 step "The calendar under a finger, in the wide layout"
 # An iPad stands in for the opened Duo: the same two halves, and a test can drive it. The iPhone
@@ -209,6 +216,7 @@ if [ -n "$PAD" ]; then
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
     -only-testing:KairoUITests/CalendarTouchTests -only-testing:KairoUITests/FoldTests test > "$LOG" 2>&1 && CODE=0 || CODE=$?
   grep -E "error:|Test Case .*(passed|failed)|\*\* TEST (SUCCEEDED|FAILED)" "$LOG" | cut -c1-400 | head -40 || true
+  grep -q "TEST SUCCEEDED" "$LOG" || heard "$PAD"
   xcrun simctl shutdown "$PAD" 2>/dev/null || true
   if ! grep -q "TEST SUCCEEDED" "$LOG"; then
     sed -n -E '/^SHOT-BEGIN (fold|fail)-/,/^SHOT-END/p' "$LOG" || true
@@ -257,6 +265,7 @@ echo "FLAKY: ${AGAIN:-0} taps or swipes did not work the first time in this run"
 # The screens those are on, and any the tests lost their way on.
 sed -n -E '/^SHOT-BEGIN (audit|fail)-/,/^SHOT-END/p' "$LOG" || true
 if ! grep -q "TEST SUCCEEDED" "$LOG"; then
+  heard "$DEVICE"
   # Each failed test, step by step, with what was on the screen when it gave up.
   awk '/^Test Case .* started\.$/ { block = "" }
        { block = block $0 "\n" }
