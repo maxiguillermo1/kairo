@@ -340,11 +340,21 @@ fn every_door_is_shut_to_everyone_else() {
     a.synced();
     let (ben, mut bens) = Person::new();
     let mut bens_ring = ring();
+    let old = db(&format!(
+        "insert into vault_private.olds (owner, generation, cleared) values ('{0}', 1, false) returning old_id",
+        anna.id
+    ));
+    db(&format!(
+        "insert into vault_private.old_changes values ('{}', '{old}', 1, 'x', true, 'x')",
+        anna.id
+    ));
     let whole = || {
         db(&format!(
             "select md5(coalesce(string_agg(t, '' order by t), '')) from (select row_to_json(c)::text t from vault_private.changes c where owner = '{0}'
              union all select row_to_json(c)::text from vault_private.accounts c where owner = '{0}'
              union all select row_to_json(c)::text from vault_private.keys c where owner = '{0}'
+             union all select row_to_json(c)::text from vault_private.olds c where owner = '{0}'
+             union all select row_to_json(c)::text from vault_private.old_changes c where owner = '{0}'
              union all select row_to_json(c)::text from vault_private.devices c where owner = '{0}') x",
             anna.id
         ))
@@ -394,6 +404,9 @@ fn every_door_is_shut_to_everyone_else() {
                 "vault_reset",
                 json!({ "generation": 1, "reset_id": "0".repeat(64), "seen": 0, "proof": "0".repeat(64), "terms": "x" }),
             ),
+            ("vault_olds", json!({})),
+            ("vault_old", json!({ "old_id": old, "after": 0, "most": 10 })),
+            ("vault_old_done", json!({ "old_id": old })),
             ("vault_delete_account", json!({})),
         ]
     };

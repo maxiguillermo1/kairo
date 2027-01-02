@@ -47,7 +47,16 @@ impl Cloud for At<'_> {
 struct Backup(Vec<(String, String)>, String);
 fn back_up(p: &Person) -> Backup {
     let mut t = vec![];
-    for table in ["accounts", "devices", "keys", "changes", "steps", "step_keys"] {
+    for table in [
+        "accounts",
+        "devices",
+        "keys",
+        "changes",
+        "steps",
+        "step_keys",
+        "olds",
+        "old_changes",
+    ] {
         t.push((
             table.to_owned(),
             one(
@@ -107,7 +116,7 @@ fn a_clear_by_the_phone_that_is_ahead_of_a_restored_server_stays() {
     a.synced();
     c.synced();
     let backup = back_up(&person);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     println!("replay {}", restore(&backup, &ledger(&person)));
     a.store().clear_all().unwrap();
@@ -131,13 +140,12 @@ fn a_clear_by_the_phone_that_is_ahead_of_a_restored_server_stays() {
 }
 /// The person's only phone joined after a rewrite; the backup is older than that.
 #[test]
-#[ignore = "OPEN, blocks a release: after a restore"]
 fn a_phone_that_joined_after_a_rewrite_keeps_its_days_after_a_restore() {
     let (person, mut a, _b, recovery) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.synced();
     let backup = back_up(&person);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     let mut n = Phone::recovered(&person, &recovery);
     n.synced();
@@ -206,17 +214,16 @@ fn a_backup_from_before_the_key_loses_no_day() {
 }
 /// Two restores of one backup, honest phones, one clear in the end.
 #[test]
-#[ignore = "OPEN, blocks a release: after a restore"]
 fn two_restores_do_not_close_an_account() {
     let (person, mut a, mut c, _r) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.synced();
     c.synced();
     let backup = back_up(&person);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     println!("first {}", restore(&backup, &ledger(&person)));
-    c.account.agree_to("", now()).unwrap(); // C is first to arrive and makes its own step
+    c.account.agree_to("").unwrap(); // C is first to arrive and makes its own step
     c.synced();
     a.synced();
     a.store().clear_all().unwrap();
@@ -243,10 +250,6 @@ fn two_restores_do_not_close_an_account() {
             &person
         )
     );
-    println!(
-        "A deletes the account: {:?}",
-        a.cloud.call("vault_delete_account", json!({}))
-    );
     assert!(a.sync().is_ok());
 }
 fn newer(person: &Person) {
@@ -256,9 +259,22 @@ fn newer(person: &Person) {
         person,
     );
 }
+/// The newer app's change is there beside the history, and this phone gets the app that reads it.
+fn can_read_it_now(person: &Person) {
+    assert_eq!(
+        one(
+            "select count(*) from vault_private.old_changes where owner='$' and body like '2:%'",
+            person
+        ),
+        "1"
+    );
+    one(
+        "update vault_private.old_changes set body = '1:'||substr(body,3) where owner='$'",
+        person,
+    );
+}
 /// DESIGN 18: a newer app's change, then an older phone withdraws notes. The newer phone is then lost.
 #[test]
-#[ignore = "OPEN, blocks a release: a newer app's change goes unsaid"]
 fn a_rewrite_does_not_drop_what_a_newer_app_wrote() {
     let (person, mut old, mut new, recovery) = two();
     old.synced();
@@ -268,7 +284,7 @@ fn a_rewrite_does_not_drop_what_a_newer_app_wrote() {
     newer(&person);
     let said = old.sync().unwrap();
     println!("before {said:?}, server {}", person.changes());
-    old.account.agree_to("", now()).unwrap();
+    old.account.agree_to("").unwrap();
     let said = old.sync().unwrap();
     println!(
         "after {said:?}, server {}, old {:?}",
@@ -278,13 +294,14 @@ fn a_rewrite_does_not_drop_what_a_newer_app_wrote() {
     drop(new); // lost, after it said Synced
     let mut next = Phone::recovered(&person, &recovery);
     println!("a clean phone {:?} {:?}", next.sync(), next.days());
-    assert!(
-        person.changes() > 0,
-        "the newer app's day is gone from the server and nobody was told"
-    );
+    assert!(!old.sync().unwrap().everything());
+    can_read_it_now(&person);
+    next.synced();
+    assert_eq!((next.days(), person.changes()), (vec![row(4, "C", "")], 1));
+    old.synced();
+    assert_eq!(old.days(), next.days());
 }
 #[test]
-#[ignore = "OPEN, blocks a release: a newer app's change goes unsaid"]
 fn a_clear_says_that_it_took_what_a_newer_app_wrote() {
     let (person, mut old, mut new, _r) = two();
     old.synced();
@@ -295,20 +312,25 @@ fn a_clear_says_that_it_took_what_a_newer_app_wrote() {
     old.store().clear_all().unwrap(); // has not seen day 4
     let said = old.sync().unwrap();
     println!("{said:?} held {:?} server {}", text(&old), person.changes());
-    new.synced();
-    println!("the newer phone {:?} held {:?}", new.days(), text(&new));
-    assert!(said.set_aside > 0 || person.changes() > 0 || !said.everything());
+    assert!(!said.everything());
+    can_read_it_now(&person);
+    old.synced();
+    // With the person, to decide on, and not back in the history by itself.
+    assert!(old.days().is_empty() && text(&old).contains("2026-05-04"));
+    assert_eq!(
+        one("select count(*) from vault_private.olds where owner='$'", &person),
+        "0"
+    );
 }
 /// Blocker 3 and 4: withdrawn notes and a restore.
 #[test]
-#[ignore = "OPEN, blocks a release: after a restore"]
 fn withdrawn_notes_do_not_come_back_with_a_backup() {
     let (person, mut a, _b, recovery) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.store().set_note(day(1), "private words", 2).unwrap();
     a.synced();
     let backup = back_up(&person);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     drop(a); // the only phone that knew
     println!("replay {}", restore(&backup, &ledger(&person)));
@@ -324,11 +346,15 @@ fn withdrawn_notes_do_not_come_back_with_a_backup() {
         m.account.terms(),
         m.days()
     );
-    assert!(m.days().iter().all(|d| d.2.is_empty()));
+    // The mood was only in the backup, and is back. The words are nowhere on the account.
+    assert_eq!(m.days(), [row(1, "A", ""), row(2, "A", "")]);
+    assert_eq!(
+        one("select count(*) from vault_private.olds where owner='$'", &person),
+        "0"
+    );
 }
 /// DESIGN 15. One phone's clock is a year ahead when it says yes; another then says no.
 #[test]
-#[ignore = "OPEN, blocks a release: a wrong clock"]
 fn a_no_said_after_a_yes_from_a_fast_clock_holds() {
     let (person, mut a, mut b, recovery) = two();
     let real = 1_798_000_000_000i64;
@@ -336,9 +362,9 @@ fn a_no_said_after_a_yes_from_a_fast_clock_holds() {
     a.store().set_note(day(1), "private words", real + 1).unwrap();
     a.synced();
     b.synced();
-    a.account.agree_to(NOTES, real + 365 * 86_400_000).unwrap(); // its clock is wrong
+    a.account.agree_to(NOTES).unwrap(); // its clock is wrong
     a.synced();
-    b.account.agree_to("", real + 60_000).unwrap(); // a minute later, truly; it has not synced yet
+    b.account.agree_to("").unwrap(); // a minute later, truly; it has not synced yet
     let r = b.sync().unwrap();
     println!(
         "B {r:?} everything {} waiting {} terms {:?}",
@@ -355,16 +381,15 @@ fn a_no_said_after_a_yes_from_a_fast_clock_holds() {
 fn a_choice_at_the_end_of_time_does_not_stop_the_next() {
     let (_p, mut a, _b, _r) = two();
     a.synced();
-    a.account.agree_to(NOTES, i64::MAX).unwrap();
+    a.account.agree_to(NOTES).unwrap();
     println!("{:?}", a.sync().map(|_| ()));
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     println!("{:?} {:?}", a.sync(), a.account.terms());
     assert_eq!(a.account.terms().unwrap(), "");
     a.synced();
 }
 /// Blocker 5 with one unreadable change in the log.
 #[test]
-#[ignore = "OPEN, blocks a release: a history still grows"]
 fn a_history_with_one_damaged_change_still_gets_short() {
     let (person, mut a, mut b, _r) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
@@ -385,7 +410,6 @@ fn a_history_with_one_damaged_change_still_gets_short() {
 }
 /// The same ledger laid over twice, and the person kept the account in between.
 #[test]
-#[ignore = "OPEN, blocks a release: after a restore"]
 fn a_ledger_laid_twice_does_not_undo_what_came_between() {
     let (person, mut a, _b, _r) = two();
     a.synced();
@@ -408,7 +432,6 @@ fn a_ledger_laid_twice_does_not_undo_what_came_between() {
 }
 /// A clear not told yet, when the person starts over.
 #[test]
-#[ignore = "OPEN, blocks a release: a clear not yet told"]
 fn starting_over_does_not_undo_a_clear() {
     let (person, mut a, _b, _r) = two();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
@@ -436,7 +459,6 @@ fn starting_over_after_a_restore_keeps_confirmed_days() {
 }
 /// Two restores that forgot a clear: what the first put aside is still there after the second.
 #[test]
-#[ignore = "OPEN, blocks a release: after a restore"]
 fn what_a_restore_put_aside_is_not_written_over() {
     let (person, mut a, mut c, _r) = two();
     a.synced();
@@ -461,7 +483,7 @@ fn others_days_are_put_aside_when_a_phone_ahead_clears() {
     a.synced();
     c.synced();
     let backup = back_up(&person);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     restore(&backup, &ledger(&person));
     c.store().set_mood(day(7), Mood::C, 7).unwrap();
@@ -512,7 +534,6 @@ fn a_revoked_phone_cannot_come_back_after_a_restore_by_its_old_session() {
 }
 /// Full by old versions of one day: the way out is a rewrite, and it has to be reached.
 #[test]
-#[ignore = "OPEN, blocks a release: a history still grows"]
 fn a_log_full_of_old_versions_gets_short_instead_of_stopping() {
     let (person, mut a, _b, _r) = two();
     a.synced();
@@ -580,18 +601,21 @@ fn the_server_alone_cannot_empty_a_phone() {
 }
 /// The storage limit and "history must not grow without bound": what is not counted.
 #[test]
-#[ignore = "OPEN, blocks a release: a history still grows"]
 fn steps_and_ledger_rows_count_towards_the_limit() {
     let (person, mut a, _b, _r) = two();
     a.synced();
-    let mut from = a.account.last_confirmed().unwrap().0;
-    for call in 0..3 {
-        let lost: Vec<Value> = (from + 1..from + 10_000).map(|g| json!({ "generation": g, "step_id": format!("{g:064}"), "kind": "rewrite", "key_id": "0".repeat(32), "proof": "0".repeat(64) })).collect();
-        let r = a.cloud.call("vault_rewrite", json!({ "generation": from, "seen": 0, "next": from + 10_000, "step_id": format!("{:064}", from + 10_000),
-            "draft_id": "00000000-0000-4000-8000-000000000000", "many": 0, "proof": "0".repeat(64), "terms": "00", "key": null, "lost": lost })).unwrap();
-        println!("call {call}: {r}");
-        from += 10_000;
+    let mut stopped = None;
+    for call in 0..5 {
+        let from = 1 + call * 1_000;
+        let lost: Vec<Value> = (from + 1..from + 1_000).map(|g| json!({ "generation": g, "step_id": format!("{g:064}"), "kind": "rewrite", "key_id": "0".repeat(32), "proof": "0".repeat(64) })).collect();
+        let asked = json!({ "generation": from, "seen": 0, "next": from + 1_000, "step_id": format!("{:064}", from + 1_000),
+            "draft_id": "00000000-0000-4000-8000-000000000000", "many": 0, "proof": "0".repeat(64), "terms": "00", "key": null, "lost": lost });
+        if let Err(e) = a.cloud.call("vault_rewrite", asked) {
+            stopped = Some(e);
+            break;
+        }
     }
+    assert!(format!("{stopped:?}").contains("too_often"), "{stopped:?}");
     let n: i64 = one(
         "select count(*) from vault_private.steps where owner='$'",
         &person,
@@ -605,16 +629,15 @@ fn steps_and_ledger_rows_count_towards_the_limit() {
             &person
         )
     );
-    assert!(n < 10_000);
+    assert!(n <= 1_000);
 }
 #[test]
-#[ignore = "OPEN, blocks a release: after a restore"]
 fn why_a_second_replay_fails() {
     let (person, mut a, mut c, _r) = two();
     a.synced();
     c.synced();
     let backup = back_up(&person);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     restore(&backup, &ledger(&person));
     c.store().clear_all().unwrap(); // the shorter way: one rewrite lost, one clear since

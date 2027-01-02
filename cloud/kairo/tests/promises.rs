@@ -9,7 +9,7 @@ use kairo_cloud::NOTES;
 use kairo_core::Mood;
 use people::*;
 use serde_json::{Value, json};
-use vault::{AccountKey, Cloud, CloudError, Http, Joined, KeyError, SyncError};
+use vault::{Cloud, CloudError, Http, Joined, KeyError, SyncError};
 
 fn two() -> (Person, Phone, Phone, String) {
     let (person, session) = Person::new();
@@ -228,7 +228,7 @@ fn notes_leave_the_server_when_the_person_no_longer_agrees() {
     b.store().set_mood(day(2), Mood::B, 3).unwrap();
     b.store().set_note(day(2), "late words", 4).unwrap();
 
-    a.account.agree_to("", 1).unwrap();
+    a.account.agree_to("").unwrap();
     assert_eq!(
         a.account.waiting().unwrap(),
         2,
@@ -261,7 +261,7 @@ fn notes_leave_the_server_when_the_person_no_longer_agrees() {
     assert_eq!(new.days(), [row(1, "A", ""), row(2, "B", "")]);
 
     // And back again, when they change their mind.
-    a.account.agree_to(NOTES, 1).unwrap();
+    a.account.agree_to(NOTES).unwrap();
     a.synced();
     b.synced();
     new.synced();
@@ -347,7 +347,15 @@ fn back_up(people: &[&Person]) -> Backup {
         (table.to_owned(), rows)
     };
     let mut tables = vec![of("vault_private.accounts", "owner")];
-    for table in ["devices", "keys", "changes", "steps", "step_keys"] {
+    for table in [
+        "devices",
+        "keys",
+        "changes",
+        "steps",
+        "step_keys",
+        "olds",
+        "old_changes",
+    ] {
         tables.push(of(&format!("vault_private.{table}"), "owner"));
     }
     Backup(ids, tables)
@@ -452,7 +460,7 @@ fn a_phone_brings_a_restored_server_forward() {
     a.synced();
     away.synced();
     let backup = back_up(&[&person]);
-    a.account.agree_to("", 1).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     a.cloud
         .call("vault_revoke", json!({ "device_id": lost.ring.device.id }))
@@ -469,7 +477,11 @@ fn a_phone_brings_a_restored_server_forward() {
     );
 
     a.synced();
-    assert!(a.account.last_confirmed().unwrap().0 > generation);
+    assert_eq!(
+        a.account.last_confirmed().unwrap().0,
+        generation,
+        "the replay went there"
+    );
     assert_ne!(one(LOG, &person), old_log);
     assert_eq!(
         a.account.terms().unwrap(),
@@ -479,21 +491,10 @@ fn a_phone_brings_a_restored_server_forward() {
     let mut new = Phone::recovered(&person, &recovery);
     new.synced();
     assert_eq!(new.days(), [row(1, "A", ""), row(2, "B", "")]);
-    // The steps it missed are there again, signed. The keys that came with them are not, since they were
-    // only ever on the server, so it is let in once more with the recovery key.
-    assert!(matches!(away.sync(), Err(SyncError::Locked)));
+    // The phone that was away all the while finds the steps, and the new key that was sealed to it.
     away.store().set_mood(day(3), Mood::C, 9).unwrap();
-    let mut again = Phone::with(&person, person.sign_in().cloud, ring());
-    again.recovers(&recovery).unwrap();
-    let key = AccountKey::from_keychain(&again.key().to_keychain(), person.scope()).unwrap();
-    away.ring = vault::Ring::new(again.ring.device, vec![key], Box::new(|_| Ok(())));
-    away.cloud = again.cloud;
-    // Both of its days: the server's word that it had one is from before the restore.
-    assert_eq!(away.account.start_over().unwrap(), 2);
     away.synced();
-    let held = away.account.held().unwrap();
-    away.account.put_back(&held[0]).unwrap();
-    away.synced();
+    assert_eq!(away.account.held().unwrap(), []);
     a.synced();
     assert_eq!((a.days().len(), a.days()[2].0.as_str()), (3, "2026-05-03"));
 }

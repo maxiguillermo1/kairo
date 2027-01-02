@@ -99,6 +99,14 @@ impl Product for Days {
         day.note.is_some().then(|| write(&day, false))
     }
 
+    fn as_agreed(&self, content: Vec<u8>) -> Vec<u8> {
+        if self.notes {
+            content
+        } else {
+            Self::lesser(&content).unwrap_or(content)
+        }
+    }
+
     fn apply(&mut self, contents: &[Vec<u8>], clears: &[String]) -> Result<bool, String> {
         let days: Option<Vec<CarriedDay>> = contents.iter().map(|c| read(c)).collect();
         self.store

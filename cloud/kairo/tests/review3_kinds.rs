@@ -118,7 +118,6 @@ impl Drop for Open {
 }
 /// Blocker 1, where the account has no key: a password, a week of waiting, and nothing said to anyone.
 #[test]
-#[ignore = "OPEN, blocks a release: a password and a week, with no key set"]
 fn a_password_and_a_silent_week_do_not_delete_at_once() {
     let _open = Open::now();
     let (person, _) = Person::new();
@@ -150,7 +149,6 @@ fn a_password_and_a_silent_week_do_not_delete_at_once() {
 }
 /// DESIGN 14: a locked device can read and add what is open, after a restore too.
 #[test]
-#[ignore = "OPEN, blocks a release: after a restore"]
 fn a_locked_device_still_adds_results_after_a_restore() {
     let _open = Open::now();
     let (person, _) = Person::new();
@@ -168,10 +166,19 @@ fn a_locked_device_still_adds_results_after_a_restore() {
             person.id
         ))
     };
-    let rows: Vec<(&str, String)> = ["accounts", "devices", "keys", "changes", "steps", "step_keys"]
-        .map(|t| (t, acc(t)))
-        .to_vec();
-    mac.account.agree_to("x", 10).unwrap();
+    let rows: Vec<(&str, String)> = [
+        "accounts",
+        "devices",
+        "keys",
+        "changes",
+        "steps",
+        "step_keys",
+        "olds",
+        "old_changes",
+    ]
+    .map(|t| (t, acc(t)))
+    .to_vec();
+    mac.account.agree_to("x").unwrap();
     mac.sync().unwrap();
     pad.sync().unwrap();
     let mut sql = format!(

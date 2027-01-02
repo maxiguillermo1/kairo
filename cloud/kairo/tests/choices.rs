@@ -99,6 +99,7 @@ struct Count {
     choices: u64,
     revokes: u64,
     opens: u64,
+    restores: u64,
     syncs: u64,
     lost: u64,
     requests: u64,
@@ -112,6 +113,8 @@ struct World {
     seen: Vec<usize>,
     out: HashSet<String>,
     revoked_open: bool,
+    /// Phones that were not in step since the server was put back from a backup.
+    behind: HashSet<usize>,
     /// Phones whose last attempt was cut off: some of theirs may be on the server already.
     half: HashSet<usize>,
     c: Count,
@@ -188,6 +191,7 @@ impl World {
             return Ok(false);
         };
         self.half.remove(&i);
+        self.behind.remove(&i);
         if !done.everything() {
             return Err(format!("phone {i}: {done:?}"));
         }
@@ -201,7 +205,7 @@ impl World {
         if self.out.contains(&now) {
             return Err("sealed with a key a revoked phone knew, after a sync".into());
         }
-        if !self.half.is_empty() {
+        if !self.half.is_empty() || !self.behind.is_empty() {
             return Ok(true);
         }
         // What this phone shows now is all that was delivered.
@@ -216,6 +220,44 @@ impl World {
         }
         Ok(true)
     }
+}
+fn back_up(id: &str) -> Vec<(&'static str, String)> {
+    [
+        "accounts",
+        "devices",
+        "keys",
+        "changes",
+        "steps",
+        "step_keys",
+        "olds",
+        "old_changes",
+        "drafts",
+        "ledger",
+    ]
+    .map(|t| {
+        (
+            t,
+            db(&format!(
+                "select coalesce(json_agg(t),'[]') from vault_private.{t} t where owner='{id}'"
+            )),
+        )
+    })
+    .to_vec()
+}
+/// The backup's own ledger with it, and the one that was kept apart laid over that.
+fn put_back(id: &str, backup: &[(&'static str, String)]) -> String {
+    let kept = db(&format!(
+        "select coalesce(jsonb_agg(l order by n),'[]') from vault_private.ledger l where owner='{id}'"
+    ));
+    let mut sql = format!(
+        "begin; delete from vault_private.accounts where owner='{id}'; delete from vault_private.ledger where owner='{id}';"
+    );
+    for (t, rows) in backup {
+        sql += &format!(
+            "insert into vault_private.{t} overriding system value select r.* from json_populate_recordset(null::vault_private.{t}, $r${rows}$r$) r;"
+        );
+    }
+    db(&(sql + &format!("select vault_private.replay($k${kept}$k$); commit;")))
 }
 fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
     let mut rng = Rng(seed.wrapping_mul(0x5851_F42D_4C95_7F2D) + 99);
@@ -235,6 +277,7 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
         seen: vec![0; 3],
         out: HashSet::new(),
         revoked_open: false,
+        behind: HashSet::new(),
         half: HashSet::new(),
         c: Count::default(),
     };
@@ -242,9 +285,14 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
     for i in 0..3 {
         w.sync(i, &mut quiet, 0)?;
     }
-    let (mut terms, mut chosen) = (NOTES.to_owned(), 0i64);
-    let mut wait: Vec<Option<(i64, String)>> = vec![None; 3];
+    // The last choice made by anyone. A no always holds. A yes has to hold only when its phone was sure to
+    // have heard of every no before it.
+    let (mut terms, mut sure) = (NOTES.to_owned(), true);
+    // For each phone, whether it has a no the server may lack, and whether the server may have one it lacks.
+    let (mut says_no, mut unheard) = ([false; 3], [false; 3]);
     let mut now = 100_000;
+    let mut backups = vec![back_up(&w.id)];
+    let restores = std::env::var("RESTORES").map_or(true, |v| v != "0");
     let mut go = || -> Result<(), String> {
         for _ in 0..50 {
             now += 10;
@@ -295,6 +343,15 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
                         text,
                     });
                 }
+                60..64 => backups.push(back_up(&w.id)),
+                64..69 if restores => {
+                    w.c.restores += 1;
+                    let said = put_back(&w.id, &backups[rng.below(backups.len() as u64) as usize]);
+                    if !said.contains("\"failed\": []") {
+                        return Err(format!("an account was shut: {said}"));
+                    }
+                    w.behind = (0..3).collect();
+                }
                 42..46 => {
                     w.c.clears += 1;
                     w.phones[i].store().clear_all().unwrap();
@@ -307,8 +364,11 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
                     w.c.choices += 1;
                     let to = if rng.below(2) == 0 { "" } else { NOTES };
                     if loose {
-                        w.phones[i].account.agree_to(to, now).unwrap();
-                        wait[i] = Some((now, to.into()));
+                        w.phones[i].account.agree_to(to).unwrap();
+                        let others = (0..3).any(|j| j != i && says_no[j]);
+                        sure = to.is_empty() || (!others && !unheard[i]);
+                        says_no[i] = to.is_empty();
+                        terms = to.into();
                     } else {
                         // Every phone in step before and after: the plain case, which the known faults spare.
                         for j in 0..3 {
@@ -321,7 +381,7 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
                             ));
                         }
                         if terms != to {
-                            w.phones[i].account.agree_to(to, now).unwrap();
+                            w.phones[i].account.agree_to(to).unwrap();
                         }
                         w.sync(i, &mut rng, 0)?;
                         for j in 0..3 {
@@ -349,11 +409,12 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
                 }
                 _ => {
                     let lose = [0, 15, 30][rng.below(3) as usize];
-                    if w.sync(i, &mut rng, lose)?
-                        && let Some((at, t)) = wait[i].take()
-                        && at > chosen
-                    {
-                        (terms, chosen) = (t, at);
+                    let had_no = says_no[i];
+                    if had_no {
+                        (0..3).filter(|j| *j != i).for_each(|j| unheard[j] = true);
+                    }
+                    if w.sync(i, &mut rng, lose)? {
+                        (says_no[i], unheard[i]) = (false, false);
                     }
                 }
             }
@@ -361,16 +422,14 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
         for _ in 0..2 {
             for i in 0..3 {
                 w.sync(i, &mut rng, 0)?;
-                if let Some((at, t)) = wait[i].take()
-                    && at > chosen
-                {
-                    (terms, chosen) = (t, at);
-                }
             }
         }
         let mut f = Phone::recovered(&person, &paper);
         f.synced();
         let (want, got) = plain(fold(&w.hist), f.days());
+        if !sure && f.account.terms().unwrap().is_empty() {
+            terms.clear();
+        }
         if f.account.terms().unwrap() != terms {
             return Err(format!(
                 "the last choice was {terms:?}, the server has {:?}",
@@ -398,6 +457,7 @@ fn life(seed: u64, loose: bool, total: &mut Count) -> Result<(), String> {
         (&mut total.choices, c.choices),
         (&mut total.revokes, c.revokes),
         (&mut total.opens, c.opens),
+        (&mut total.restores, c.restores),
         (&mut total.syncs, c.syncs),
         (&mut total.lost, c.lost),
         (&mut total.requests, c.requests),
@@ -423,4 +483,5 @@ fn a_life() {
         bad.len()
     );
     assert!(bad.is_empty());
+    assert!(c.restores > 0 || std::env::var("RESTORES").is_ok());
 }

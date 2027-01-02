@@ -13,6 +13,7 @@ use hpke::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use zeroize::Zeroizing;
 
 use crate::{Cloud, CloudError};
@@ -187,7 +188,9 @@ impl AccountKey {
         let bound = self.terms_bound(generation, step);
         Ok(hex(&seal(
             &key,
-            json!([terms.at_ms, terms.text]).to_string().as_bytes(),
+            serde_json::to_string(terms)
+                .map_err(|_| KeyError::CannotOpen)?
+                .as_bytes(),
             &bound,
         )?))
     }
@@ -196,14 +199,7 @@ impl AccountKey {
         let key = derive(self.secret.as_slice(), "vault/terms/v1");
         let bound = self.terms_bound(generation, step);
         let words = open(&key, &unhex(sealed).ok_or(KeyError::CannotOpen)?, &bound)?;
-        let said: Value = serde_json::from_slice(&words).map_err(|_| KeyError::CannotOpen)?;
-        match (said[0].as_i64(), said[1].as_str()) {
-            (Some(at_ms), Some(text)) => Ok(Terms {
-                at_ms,
-                text: text.to_owned(),
-            }),
-            _ => Err(KeyError::CannotOpen),
-        }
+        serde_json::from_slice(&words).map_err(|_| KeyError::CannotOpen)
     }
 
     /// What the trusted device shows and the new one is told. A server that offers a key of its own
@@ -330,17 +326,83 @@ fn read_recovery(text: &str) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     Ok(Zeroizing::new(secret.to_vec()))
 }
 
-/// What the person agreed to have on the server, in the product's own words, and when they said so.
-/// Of two, the later holds on every device. Said at one moment, the one that says less does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the person agreed to have on the server, as the choices that stand. No clock is asked. A choice takes
+/// the place of every one its device knew of. Two made without knowing of each other both stand, and then
+/// the one that says less is what holds.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Terms {
-    pub at_ms: i64,
-    pub text: String,
+    stand: BTreeMap<Choice, String>,
+    /// Choices once made, the last few hundred. One that is in here and does not stand was replaced.
+    made: BTreeSet<Choice>,
 }
 
+/// Its place among the ones its device knew, then a random name. The place is only for forgetting the oldest.
+type Choice = String;
+const MOST_CHOICES: usize = 300;
+
 impl Terms {
-    pub fn holds_over(&self, other: &Terms) -> bool {
-        (self.at_ms, other.text.len(), &other.text) > (other.at_ms, self.text.len(), &self.text)
+    pub fn first(text: &str) -> Terms {
+        let mut terms = Terms::default();
+        terms.stand.insert(format!("{:016}", 1), text.to_owned());
+        terms.made.extend(terms.stand.keys().cloned());
+        terms
+    }
+
+    /// The product's own words for what holds.
+    pub fn text(&self) -> &str {
+        self.stand
+            .values()
+            .min_by_key(|t| (t.len(), *t))
+            .map_or("", String::as_str)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.made.is_empty()
+    }
+
+    /// With one more choice, made by someone who knows of all in here.
+    pub fn and_then(&self, text: &str) -> Result<Terms, KeyError> {
+        let last = self
+            .made
+            .last()
+            .and_then(|c| c.get(..16)?.parse::<u64>().ok())
+            .unwrap_or(0);
+        let choice = format!(
+            "{:016}{}",
+            last.saturating_add(1).min(9_999_999_999_999_999),
+            uuid()?
+        );
+        let mut made = self.made.clone();
+        made.insert(choice.clone());
+        Ok(Terms {
+            stand: BTreeMap::from([(choice, text.to_owned())]),
+            made,
+        }
+        .trimmed())
+    }
+
+    /// What is known when both are. The same whichever comes first, and however often.
+    pub fn with(&self, other: &Terms) -> Terms {
+        let mut stand = BTreeMap::new();
+        for (one, another) in [(self, other), (other, self)] {
+            for (choice, text) in &one.stand {
+                if another.stand.contains_key(choice) || !another.made.contains(choice) {
+                    stand.insert(choice.clone(), text.clone());
+                }
+            }
+        }
+        Terms {
+            stand,
+            made: self.made.union(&other.made).cloned().collect(),
+        }
+        .trimmed()
+    }
+
+    fn trimmed(mut self) -> Terms {
+        while self.made.len() > MOST_CHOICES {
+            self.made.pop_first();
+        }
+        self
     }
 }
 
@@ -473,7 +535,7 @@ impl NewKeys {
         let (card, _) = Card::of(&secret);
         let asked = json!({ "key_id": self.key.id(), "recovery": card.wrap(&self.key)?, "card": card.seal(&self.key)?,
             "proof_hash": hex(&Sha256::digest(self.key.proof())), "paper_hash": hex(&Sha256::digest(paper_word(&secret))),
-            "terms": self.key.seal_terms(1, "", &Terms { at_ms: 1, text: terms.to_owned() })? });
+            "terms": self.key.seal_terms(1, "", &Terms::first(terms))? });
         let stands = cloud.call("vault_set_keys", asked)?;
         if stands["key_id"] != self.key.id() {
             return Err(KeyError::AlreadySetUp);
@@ -492,7 +554,7 @@ pub struct Ring {
 }
 
 /// Puts a key in the device's keychain, for good, before anything depends on it.
-pub type Save = Box<dyn FnMut(&AccountKey) -> Result<(), String> + Send>;
+pub type Save = Box<dyn FnMut(&[AccountKey]) -> Result<(), String> + Send>;
 
 impl Ring {
     pub fn new(device: Device, keys: Vec<AccountKey>, save: Save) -> Ring {
@@ -508,9 +570,25 @@ impl Ring {
     }
 
     pub(crate) fn keep(&mut self, key: AccountKey) -> Result<(), KeyError> {
-        (self.save)(&key).map_err(|_| KeyError::NotSaved)?;
-        self.keys.retain(|k| k.id() != key.id());
-        self.keys.push(key);
+        let mut keys = self.keys.clone();
+        keys.retain(|k| k.id() != key.id());
+        keys.push(key);
+        self.have(keys)
+    }
+
+    /// One from before the present key, for what was sealed with it.
+    fn keep_older(&mut self, key: AccountKey) -> Result<(), KeyError> {
+        if self.find(&key.id()).is_some() {
+            return Ok(());
+        }
+        let mut keys = self.keys.clone();
+        keys.insert(0, key);
+        self.have(keys)
+    }
+
+    fn have(&mut self, keys: Vec<AccountKey>) -> Result<(), KeyError> {
+        (self.save)(&keys).map_err(|_| KeyError::NotSaved)?;
+        self.keys = keys;
         Ok(())
     }
 
@@ -750,14 +828,32 @@ pub fn recover(
 ) -> Result<(), KeyError> {
     let secret = read_recovery(typed)?;
     let (card, private) = Card::of(&secret);
-    let known = PskBundle::new(card.word.as_slice(), b"vault").map_err(|_| KeyError::CannotOpen)?;
-    let bound = scope.bound("recovery/v2", &[key_id]);
-    let key = unwrap_from(&private, &OpModeR::Psk(known), &bound, recovery, scope)
-        .map_err(|_| KeyError::WrongRecoveryKey)?;
-    if key.id() != key_id {
-        return Err(KeyError::KeyChanged);
-    }
+    let open = |key_id: &str, sealed: &str| {
+        let known = PskBundle::new(card.word.as_slice(), b"vault").map_err(|_| KeyError::CannotOpen)?;
+        let bound = scope.bound("recovery/v2", &[key_id]);
+        let key = unwrap_from(&private, &OpModeR::Psk(known), &bound, sealed, scope)
+            .map_err(|_| KeyError::WrongRecoveryKey)?;
+        if key.id() == key_id {
+            Ok(key)
+        } else {
+            Err(KeyError::KeyChanged)
+        }
+    };
+    let key = open(key_id, recovery)?;
     prove(cloud, &ring.device, &key, &paper_word(&secret))?;
+    // What is kept beside the history may be sealed with an older key, which only this paper opens here.
+    for old in cloud.call("vault_olds", json!({}))?["olds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if let (Some(id), Some(sealed)) = (old["key_id"].as_str(), old["recovery"].as_str())
+            && id != key_id
+            && let Ok(older) = open(id, sealed)
+        {
+            ring.keep_older(older)?;
+        }
+    }
     ring.keep(key)
 }
 
@@ -816,14 +912,39 @@ mod tests {
         ] {
             assert_ne!(proof, other);
         }
-        let terms = Terms {
-            at_ms: 7,
-            text: "notes".into(),
-        };
+        let terms = Terms::first("notes");
         let sealed = key.seal_terms(3, "s", &terms).unwrap();
         assert_eq!(key.open_terms(3, "s", &sealed), Ok(terms));
         assert_eq!(key.open_terms(3, "t", &sealed), Err(KeyError::CannotOpen));
         assert_eq!(key.open_terms(4, "s", &sealed), Err(KeyError::CannotOpen));
+    }
+
+    /// A later no is undone only by a yes that knew of it, however many yeses there were.
+    #[test]
+    fn a_no_stands_until_a_yes_that_knows_of_it() {
+        let start = Terms::first("notes");
+        let yes = start
+            .and_then("notes")
+            .unwrap()
+            .and_then("")
+            .unwrap()
+            .and_then("notes")
+            .unwrap();
+        let no = start.and_then("").unwrap();
+        let both = yes.with(&no);
+        assert_eq!((yes.text(), both.text()), ("notes", ""));
+        assert_eq!(
+            (&no.with(&yes), &both.with(&yes), &both.with(&both)),
+            (&both, &both, &both)
+        );
+        let after = both.and_then("notes").unwrap();
+        assert_eq!(after.with(&no).with(&yes), after);
+        assert_eq!(after.text(), "notes");
+        let mut many = after;
+        for _ in 0..400 {
+            many = many.and_then("notes").unwrap();
+        }
+        assert_eq!((many.made.len(), many.with(&no).text()), (MOST_CHOICES, ""));
     }
 
     #[test]

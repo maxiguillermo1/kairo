@@ -280,7 +280,7 @@ fn a_step_the_server_leaves_out_is_noticed() {
     b.synced();
     a.store().clear_all().unwrap();
     a.synced();
-    a.account.agree_to("", 1).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     let mut bent = Bends(&mut b.cloud, |said| {
         if let Some(steps) = said["steps"].as_array_mut() {

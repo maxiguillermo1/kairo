@@ -32,17 +32,17 @@ FAULTS = [
     ("a clear takes what the clearer had not seen", SQL, "if seen is distinct from acc.head then return", "if false then return"),
     ("a rewrite takes what the writer had not seen", SQL, "or seen is distinct from acc.head then", "then"),
     ("half a rewrite takes the log's place", SQL, "raise exception 'not_whole' using errcode = '22023';", "null;"),
-    ("the old log stays beside a rewrite", SQL, "into step; delete from vault_private.changes c where c.owner = acc.owner; for one in", "into step; update vault_private.changes c set seq = -c.seq where c.owner = acc.owner; for one in"),
+    ("the old log stays beside a rewrite", SQL, "delete from vault_private.changes c where c.owner = acc.owner; for one in", "update vault_private.changes c set seq = -c.seq where c.owner = acc.owner; for one in"),
     ("a revoke does not ask for a new key", SQL, "update vault_private.accounts a set rotate = true where a.owner = acc.owner and exists", "update vault_private.accounts a set rotate = false where a.owner = acc.owner and exists"),
     ("a rewrite with the old key settles a revoke", SQL, "if acc.rotate and key is null then", "if false then"),
-    ("a password alone deletes at once", SQL, "or dev.proven or (not has_key and vault_private.settled(dev)) then", "or true then"),
+    ("a password alone deletes at once", SQL, "or dev.proven or (not has_key and dev.device_id is not null and not exists", "or true or (not has_key and dev.device_id is not null and not exists"),
     ("asking again moves the day", SQL, "coalesce(a.delete_after, now() + interval '7 days')", "now() + interval '8 days'"),
     ("the day comes and nothing happens", SQL, "where a.delete_after <= now() for update", "where false for update"),
     ("anyone can keep an account from being deleted", SQL, "declare acc vault_private.accounts := vault_private.caller(true, 'trusted'); begin if acc.delete_after is not null then", "declare acc vault_private.accounts := vault_private.caller(true, 'joined'); begin if acc.delete_after is not null then"),
     ("an old sign-in may delete the account", SQL, "extract(epoch from now()) - 600", "extract(epoch from now()) - 600000"),
     ("a deletion leaves the rest of the ledger", SQL, "delete from vault_private.ledger l where l.owner = who;", ""),
     ("a restore brings back a revoked phone", SQL, "do update set revoked_at = excluded.revoked_at, sealed_key = null, proven = false", "do update set sealed_key = null, proven = false"),
-    ("a restore brings back cleared days", SQL, "delete from vault_private.changes c where c.owner = who; delete from vault_private.drafts c where c.owner = who; update vault_private.accounts a set generation = (d", "delete from vault_private.drafts c where c.owner = who; update vault_private.accounts a set generation = (d"),
+    ("a restore brings back cleared days", SQL, "if cleared then delete from vault_private.olds o where o.owner = who; else", "if false then else"),
     ("a restore brings back a deleted account", SQL, "delete from auth.users u where u.id = who; get diagnostics here", "perform 1; get diagnostics here"),
     # The exchange
     ("a step nobody can prove is followed", ACC, 'if text("proof") != old.step_proof(generation - 1, text("kind"), text("step_id"), next) {', "if false {"),
@@ -62,12 +62,12 @@ FAULTS = [
     ("sync before the key opens an empty journal", ACC, "if P::ALL_PRIVATE && ring.key().is_none() { return Err(SyncError::Locked);", "if P::ALL_PRIVATE && ring.key().is_none() { return Ok(Synced::default());"),
     ("the new key waits until something was sent with the old", ACC, "if unlocked && (about.rotate || place.has_news()) {", "if unlocked && self.unconfirmed()?.is_empty() && (about.rotate || place.has_news()) {"),
     ("a new key is asked for and the old one kept", ACC, "let (key, new) = if new_key {", "let (key, new) = if false {"),
-    ("a choice about notes is not told", ACC, "self.server_at_ms.is_some_and(|at| at < self.terms.at_ms)", "false"),
-    ("a choice about notes is not kept", ACC, '"UPDATE place SET terms = ?1, terms_at_ms = ?2", params![terms, at_ms],', '"UPDATE place SET terms = terms WHERE ?1 = ?2", params![terms, at_ms],'),
-    ("a phone goes on under the old terms", ACC, "self.product.set_terms(&theirs.text);", ""),
+    ("a choice about notes is not told", ACC, "self.server_terms.as_ref().is_some_and(|there| *there != self.terms)", "false"),
+    ("a choice about notes is not kept", ACC, 'self.db.execute("UPDATE place SET terms = ?1", params![in_words(&all)?])?;', "in_words(&all)?;"),
+    ("a phone goes on under the old terms", ACC, "self.product.set_terms(all.text());", ""),
     ("a history grows for ever", ACC, "place.cursor > now * 2 + SLACK", "false"),
     ("what a clear had not seen is dropped", ACC, "if !unseen.is_empty() {", "if false {"),
-    ("what was cleared on purpose is offered back", ACC, "if !self.known_here(&content)? { unseen.push", "if true { unseen.push"),
+    ("what was cleared on purpose is offered back", ACC, "for content in page.good { if !self.known_here(&content)? { unseen.push", "for content in page.good { if true { unseen.push"),
     ("what was never sent is dropped at a clear", ACC, "if !unsent.is_empty() {", "if false {"),
     ("only one unsent day is put aside", ACC, "left.push(item.content);", "if left.is_empty() { left.push(item.content); }"),
     ("folders a kill left behind stay", ACC, "fs::remove_dir_all(entry.path())?;", "let _ = entry.path();"),
@@ -100,7 +100,7 @@ FAULTS = [
     ("one session is two devices", SQL, "delete from vault_private.devices d where d.owner = who and d.session_id = sess and d.device_id <> dev.device_id;", ""),
     ("an old key is passed on", SQL, "and not acc.rotate and exists (select 1 from vault_private.keys k where k.owner = acc.owner and k.key_id = vault_approve.key_id)", ""),
     ("whoever comes first makes the keys", SQL, "acc := vault_private.caller(true, 'trusted'); end if; insert into vault_private.keys", "end if; insert into vault_private.keys"),
-    ("anyone is settled", SQL, "and (d.added_at, d.device_id) < (dev.added_at, dev.device_id)", "and false"),
+    ("anyone is settled", SQL, "and (d.added_at, d.device_id) < (dev.added_at, dev.device_id) and", "and false and"),
     ("a late page of a rewrite is kept", SQL, "if generation is distinct from acc.generation then return jsonb_build_object('person', acc.owner, 'stale', true);", "if false then return jsonb_build_object('person', acc.owner, 'stale', true);"),
     ("a rewrite may name a revoked phone and trust it", SQL, "where d.owner = acc.owner and d.device_id = one.device::uuid and d.revoked_at is null; if found", "where d.owner = acc.owner and d.device_id = one.device::uuid; if found"),
     ("a replayed revoke asks for no new key", SQL, "where a.owner = who and here = 1 and exists", "where a.owner = who and here = 99 and exists"),
@@ -114,8 +114,8 @@ FAULTS = [
     ("a step does not say which key it brings", SEAL, "json!([self.scope.app, self.scope.person, from, kind, name, key_id])", "json!([self.scope.app, self.scope.person, from, kind, name, key_id.len()])"),
     ("a member's word leaves out the public key", SEAL, '&self.mac("vault/member/v1", &json!([device_id, public_key]))', '&self.mac("vault/member/v1", &json!([device_id, public_key.len()]))'),
     ("a choice about notes fits any step", SEAL, 'self.scope.bound("terms/v1", &[&generation.to_string(), step])', 'self.scope.bound("terms/v1", &[&generation.to_string()[..0], &step[..0]])'),
-    ("a keychain that refuses is not noticed", SEAL, "(self.save)(&key).map_err(|_| KeyError::NotSaved)?;", "let _ = (self.save)(&key);"),
-    ("an older choice about notes undoes a later one", ACC, "} else if theirs.holds_over(&own) {", "} else if true {"),
+    ("a keychain that refuses is not noticed", SEAL, "(self.save)(&keys).map_err(|_| KeyError::NotSaved)?;", "let _ = (self.save)(&keys);"),
+    ("an older choice about notes undoes a later one", ACC, "let all = self.place()?.terms.with(&theirs);", "let all = theirs.clone();"),
     ("a clear carries the choice this phone knew", ACC, "self.take_in(ring, &place, &[], &page.about)?;", ""),
     ("notes kept at home go with the copy", ACC, "let whole = self.product.whole_items().map_err(SyncError::Disk)?; Ok(whole", "let whole = self.items()?; Ok(whole"),
     ("a day is put aside without its note", ACC, "for item in self.product.whole_items().map_err(SyncError::Disk)? {", "for item in self.items()? {"),
@@ -125,9 +125,39 @@ FAULTS = [
     ("starting over believes what a restored server confirmed", ACC, "let aside: Vec<Vec<u8>> = whole.into_iter().map(|i| i.content).collect();", "drop(whole); let aside = self.only_here()?;"),
     ("a restored server is written over unread", ACC, "} else if !page.good.is_empty() && !self.product.apply(&page.good, &clears).map_err(SyncError::Disk)? { return Ok(()); } (cursor, link)", "} (cursor, link)"),
     ("days from before a clear come back with a restore", ACC, "if behind.cleared {", "if false {"),
-    ("after a restore the key a lost phone knew goes on", ACC, "self.rewrite(cloud, ring, true, Some((&behind.spot, cursor)))", "self.rewrite(cloud, ring, false, Some((&behind.spot, cursor)))"),
+    ("after a restore the key a lost phone knew goes on", ACC, "self.rewrite(cloud, ring, true, Some((&behind.spot, cursor, unread)))", "self.rewrite(cloud, ring, false, Some((&behind.spot, cursor, unread)))"),
     ("what a newer app wrote is not told", ACC, "&& self.newer == 0", ""),
     ("what a newer app wrote is never read again", ACC, "if read_by < FORMAT {", "if false {"),
+    # The redesign after the third review
+    ("a backup is served as the history", SQL, "if cardinality(path) > 0 then", "if false then"),
+    ("the ledger's last step is not the one it goes to", SQL, "order by (x.value ->> 'n')::bigint desc limit 1;", "order by (x.value ->> 'n')::bigint limit 1;"),
+    ("a deletion the ledger already has is not done again", SQL, "where x.value ->> 'what' = 'delete' or not exists", "where not exists"),
+    ("a ledger laid twice is done twice", SQL, "where x.value ->> 'what' = 'delete' or not exists", "where true or not exists"),
+    ("the first key is not in the ledger", SQL, "elsif one.what = 'keys' then", "elsif one.what = 'no keys' then"),
+    ("a backup is dropped and nobody told", SQL, "else perform vault_private.set_aside(who, null, false); end if;", "end if;"),
+    ("what is beside the history is not counted", SQL, "elsif seqs is not null and (select sum", "elsif false and (select sum"),
+    ("steps without end", SQL, ">= 500 then", ">= 500000 then"),
+    ("old steps stay", SQL, "and t.generation <= a.generation - 1000", "and false"),
+    ("a change lands in another history of the same number", SQL, "or (step is not null and step <> vault_private.here(acc.owner))", ""),
+    ("a device in use loses its say to a new one", SQL, "or d.seen_at > now() - interval '30 days'", ""),
+    ("the only device's rule is not kept at a deletion", SQL, "and coalesce(d.revoked_at, now()) > now() - interval '7 days'", "and false"),
+    ("a clear takes what a newer app wrote", ACC, '"keep": { "seqs": unread, "olds": kept }', '"keep": null'),
+    ("a rewrite takes what a newer app wrote", ACC, '"lost": lost, "keep": unread', '"lost": lost, "keep": null'),
+    ("what was cleared comes back by itself", ACC, "if old.cleared { done", "if false { done"),
+    ("notes come back out of a backup", ACC, ".map(|c| self.product.as_agreed(c))", ""),
+    ("a backup nobody could open is not told", ACC, "&& !self.older", ""),
+    ("what a phone cannot open is thrown away", ACC, "done.older = true; continue;", "taken.push(old.id); continue;"),
+    ("a backup goes before its days are sent", ACC, "looked, taken) = (true, all); continue;", "looked, taken) = (true, all); while let Some(old) = taken.pop() { self.ask(cloud, \"vault_old_done\", json!({ \"old_id\": old }))?; } self.unconfirmed()?; return Ok(done);"),
+    ("the paper key opens only the present key", SEAL, "ring.keep_older(older)?;", "drop(older);"),
+    ("an older key is taken for the newest", SEAL, "keys.insert(0, key);", "keys.push(key);"),
+    ("a yes undoes a no it never heard of", SEAL, "if another.stand.contains_key(choice) || !another.made.contains(choice) {", "if another.stand.contains_key(choice) || another.made.len() < one.made.len() {"),
+    ("of two choices the one that says more holds", SEAL, ".min_by_key(|t| (t.len(), *t))", ".max_by_key(|t| (t.len(), *t))"),
+    ("starting over forgets a clear", ACC, 'tx.execute("INSERT OR IGNORE INTO owed VALUES (?1)", params![clear])?;', "let _ = clear;"),
+    ("what was put aside is written over", ACC, "let mut all = if file.exists() { read_held(&file)? } else { Vec::new() };", "let mut all = Vec::new();"),
+    ("a full log stays full", ACC, "if unlocked && !made_room && place.cursor", "if false && !made_room && place.cursor"),
+    ("keys are made for ever", ACC, "if new_keys > MOST_NEW_KEYS {", "if false {"),
+    ("a locked device stops at a restored server", ACC, "if !P::ALL_PRIVATE && !has_key && !behind.cleared {", "if false {"),
+    ("a late phone does not learn the way", ACC, "for step in &about.steps {", "for step in about.steps.iter().take(0) {"),
 ]
 
 def run_whole(command, **how):
@@ -185,11 +215,11 @@ def main():
                 p = run_whole(["cargo", "test", "-p", "kairo-core", "--lib", "carry"], cwd=copy / "native", **both)
                 if p.returncode:
                     return p.returncode, p.stdout
-            p = run_whole(["bash", str(copy / "cloud/lab.sh"), "-p", "vault", "-p", "kairo-cloud", "--lib", "--test", "edges", "--test", "promises", "--test", "two_kinds", "--test", "review", "--test", "journeys", "--test", "review2", "--test", "review3"], **both)
+            p = run_whole(["bash", str(copy / "cloud/lab.sh"), "-p", "vault", "-p", "kairo-cloud", "--lib", "--test", "edges", "--test", "promises", "--test", "two_kinds", "--test", "review", "--test", "journeys", "--test", "review2", "--test", "review3", "--test", "review3_kinds", "--test", "after_a_restore"], **both)
             return p.returncode, p.stdout
         run(True)
         status, out = run(True)
-        if status or len(re.findall(r"^test .* ok$", out, re.M)) < 90:
+        if status or len(re.findall(r"^test .* ok$", out, re.M)) < 130:
             sys.exit("the tests do not pass as they are:\n" + out[-3000:])
         for name, file, old, new in chosen:
             path = copy / file

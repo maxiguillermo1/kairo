@@ -507,7 +507,7 @@ fn a_clear_nobody_with_the_key_made_empties_no_phone() {
     let id = &p.id;
     for plant in [
         "update vault_private.accounts set generation = 2 where owner = '$'",
-        "insert into vault_private.steps (owner, step_id, generation, kind, key_id, proof) select '$', repeat('a', 64), 2, 'clear', key_id, repeat('b', 64) from vault_private.keys where owner = '$'",
+        "insert into vault_private.steps (owner, step_id, generation, kind, key_id, proof, parent) select '$', repeat('a', 64), 2, 'clear', key_id, repeat('b', 64), '' from vault_private.keys where owner = '$'",
     ] {
         db(&plant.replace('$', id));
         for phone in [&mut a, &mut b] {

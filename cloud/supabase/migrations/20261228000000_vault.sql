@@ -26,7 +26,7 @@ create table vault_private.accounts (
   link text not null default '',
   bytes bigint not null default 0,
   -- What the person agreed to have here, sealed like everything else. It belongs to one generation.
-  terms text check (length(terms) <= 4000),
+  terms text check (length(terms) <= 200000),
   -- A device was revoked and the key it knew is still in use.
   rotate boolean not null default false,
   -- Asked for by someone who could not show they are trusted, and not stopped since.
@@ -50,6 +50,7 @@ create table vault_private.devices (
   -- device of its own to the ones a new key is given to.
   member text check (length(member) = 64),
   added_at timestamptz not null default now(),
+  seen_at timestamptz not null default now(),
   revoked_at timestamptz,
   primary key (owner, device_id)
 );
@@ -91,6 +92,9 @@ create table vault_private.steps (
   key_id text check (length(key_id) = 32),
   -- Made with the key of the generation before. A device empties itself for a clear only when it holds.
   proof text not null check (length(proof) = 64),
+  -- The step it was made after, or '' for the history an account begins with. After a restore two devices
+  -- can each make a step of the same number, and this tells which of them the account went on from.
+  parent text not null,
   primary key (owner, generation),
   unique (owner, step_id)
 );
@@ -116,14 +120,38 @@ create table vault_private.drafts (
   primary key (owner, draft_id, seq)
 );
 
--- What a restored backup must not undo: accounts deleted, set to be deleted or kept, devices revoked and
--- histories cleared since. It holds numbers, signatures and sealed keys, never content, and it has to be kept apart from
+-- Changes that are on the account and not in its history: what a backup held when the account was further
+-- than that, and what a device could not read and so could not carry into a rewrite. A trusted device that
+-- can open them takes them in, as the person agrees now, and then they go. `cleared` ones were there when
+-- the person cleared and the device that did could not read them: those are put aside, for the person.
+create table vault_private.olds (
+  owner uuid not null references vault_private.accounts (owner) on delete cascade,
+  old_id uuid not null default gen_random_uuid(),
+  generation bigint not null,
+  key_id text,
+  recovery text,
+  cleared boolean not null,
+  primary key (owner, old_id)
+);
+create table vault_private.old_changes (
+  owner uuid not null,
+  old_id uuid not null,
+  seq bigint not null,
+  change_id text not null,
+  sealed boolean not null,
+  body text not null,
+  primary key (owner, old_id, seq),
+  foreign key (owner, old_id) references vault_private.olds (owner, old_id) on delete cascade
+);
+
+-- What a restored backup must not undo: the first key, accounts deleted, set to be deleted or kept, devices
+-- revoked, and every step a history took. It holds numbers, signatures and sealed keys, never content, and it has to be kept apart from
 -- the backups it corrects. Nothing refers to an account here, so it outlives one.
 create table vault_private.ledger (
   n bigint generated always as identity primary key,
   at timestamptz not null default now(),
   owner uuid not null,
-  what text not null check (what in ('delete', 'deleting', 'kept', 'revoke', 'step')),
+  what text not null check (what in ('delete', 'deleting', 'kept', 'keys', 'revoke', 'step')),
   detail jsonb not null default '{}'
 );
 create index ledger_by_owner on vault_private.ledger (owner);
@@ -131,7 +159,7 @@ create index ledger_by_owner on vault_private.ledger (owner);
 do $$
 declare t text;
 begin
-  foreach t in array array['settings', 'accounts', 'devices', 'keys', 'changes', 'steps', 'step_keys', 'drafts', 'ledger'] loop
+  foreach t in array array['settings', 'accounts', 'devices', 'keys', 'changes', 'steps', 'step_keys', 'olds', 'old_changes', 'drafts', 'ledger'] loop
     execute format('alter table vault_private.%I enable row level security', t);
     execute format('revoke all on vault_private.%I from public, anon, authenticated', t);
   end loop;
@@ -153,13 +181,15 @@ begin
   return who;
 end $$;
 
--- Whether a device has been on the account long enough to speak for it where there is no key to show:
--- the first that is still on it, or any after a week.
+-- Whether a device may speak for an account that has no key to show: the first that is still on it, or
+-- one that was there for a week when none before it was seen for a month. A password is then all there is
+-- to tell a person by, so a device they use keeps its say, and one that is lost does not hold them out.
 create function vault_private.settled(dev vault_private.devices) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select dev.device_id is not null and dev.revoked_at is null and (dev.added_at <= now() - interval '7 days'
-    or not exists (select 1 from vault_private.devices d where d.owner = dev.owner and d.revoked_at is null
-                   and (d.added_at, d.device_id) < (dev.added_at, dev.device_id)))
+  select dev.device_id is not null and dev.revoked_at is null and not exists (
+    select 1 from vault_private.devices d where d.owner = dev.owner and d.revoked_at is null
+      and (d.added_at, d.device_id) < (dev.added_at, dev.device_id)
+      and (dev.added_at > now() - interval '7 days' or d.seen_at > now() - interval '30 days'))
 $$;
 
 -- The caller, from a device that is on the account and not revoked. `needs` is what the device must be:
@@ -212,6 +242,47 @@ language sql stable security definer set search_path = '' as $$
     where w.owner = who and w.device_id = device
 $$;
 
+-- The step that led to the history an account is in, or '' for its first.
+create function vault_private.here(who uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select t.step_id from vault_private.steps t join vault_private.accounts a on a.owner = t.owner
+                   where t.owner = who and t.generation = a.generation), '')
+$$;
+
+-- Keeps changes of the present log beside the history: the numbered ones, or all. Called before the log
+-- and the key change.
+create function vault_private.set_aside(who uuid, seqs jsonb, cleared boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare o uuid := gen_random_uuid(); held bigint;
+begin
+  insert into vault_private.olds (owner, old_id, generation, key_id, recovery, cleared)
+    select who, o, a.generation, k.key_id, k.recovery, set_aside.cleared
+    from vault_private.accounts a left join vault_private.keys k on k.owner = a.owner where a.owner = who;
+  insert into vault_private.old_changes (owner, old_id, seq, change_id, sealed, body)
+    select who, o, c.seq, c.change_id, c.sealed, c.body from vault_private.changes c
+    where c.owner = who and (seqs is null or seqs @> to_jsonb(c.seq));
+  get diagnostics held = row_count;
+  if held = 0 then
+    delete from vault_private.olds d where d.owner = who and d.old_id = o;
+  elsif seqs is not null and (select sum(octet_length(c.body)) from vault_private.old_changes c where c.owner = who)
+        > (select s.max_bytes from vault_private.settings s) then
+    raise exception 'full' using errcode = '53100';
+  end if;
+end $$;
+
+-- A person does not clear or change keys five hundred times in a day. Steps and their rows in the ledger
+-- are not counted in the account's size, so this is what bounds them, and a device that was away for a
+-- thousand steps starts over.
+create function vault_private.may_step(who uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if (select count(*) from vault_private.ledger l where l.owner = who and l.what = 'step' and l.at > now() - interval '1 day') >= 500 then
+    raise exception 'too_often' using errcode = '53400';
+  end if;
+  delete from vault_private.step_keys w using vault_private.accounts a where w.owner = who and a.owner = who and w.generation <= a.generation - 1000;
+  delete from vault_private.steps t using vault_private.accounts a where t.owner = who and a.owner = who and t.generation <= a.generation - 1000;
+end $$;
+
 -- Parameters share names with columns because the names are the API; where both fit, the column is meant,
 -- and a parameter is written with its function's name.
 
@@ -245,6 +316,9 @@ begin
   end if;
   delete from vault_private.devices d where d.owner = who and d.session_id = sess and d.device_id <> dev.device_id;
   select * into k from vault_private.keys q where q.owner = who;
+  -- Sign-ins that never showed a key and were never let in do not pile up.
+  delete from vault_private.devices d where d.owner = who and k.owner is not null and not d.proven and d.sealed_key is null
+    and d.member is null and d.revoked_at is null and d.seen_at < now() - interval '90 days' and d.device_id <> dev.device_id;
   return jsonb_build_object('generation', acc.generation, 'head', acc.head, 'key_id', k.key_id, 'proven', dev.proven,
     'recovery', k.recovery, 'sealed_key', dev.sealed_key, 'wraps', vault_private.wraps(who, dev.device_id));
 end $$;
@@ -266,6 +340,8 @@ begin
       values (acc.owner, vault_set_keys.key_id, vault_set_keys.recovery, vault_set_keys.card, vault_set_keys.proof_hash, vault_set_keys.paper_hash)
       returning * into k;
     update vault_private.accounts a set terms = vault_set_keys.terms where a.owner = acc.owner;
+    insert into vault_private.ledger (owner, what, detail)
+      values (acc.owner, 'keys', to_jsonb(k) - 'owner' || jsonb_build_object('terms', vault_set_keys.terms));
   end if;
   return jsonb_build_object('key_id', k.key_id, 'recovery', k.recovery);
 end $$;
@@ -338,8 +414,8 @@ begin
 end $$;
 
 -- Adds changes and says how many were new. The same change again adds nothing and is no error, so a lost
--- answer can be asked for again.
-create function public.vault_push(generation bigint, changes jsonb) returns jsonb
+-- answer can be asked for again. `step` is which history of that number the caller is in.
+create function public.vault_push(generation bigint, changes jsonb, step text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
@@ -350,7 +426,7 @@ declare
   added bigint := 0;
   next_link text;
 begin
-  if generation is distinct from acc.generation then
+  if generation is distinct from acc.generation or (step is not null and step <> vault_private.here(acc.owner)) then
     return jsonb_build_object('person', acc.owner, 'generation', acc.generation, 'stale', true);
   end if;
   if jsonb_typeof(changes) is distinct from 'array' or jsonb_array_length(changes) > 500 then
@@ -390,22 +466,26 @@ language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
   acc vault_private.accounts := vault_private.caller(false, 'reading');
-  here text := coalesce((select t.step_id from vault_private.steps t where t.owner = acc.owner and t.generation = acc.generation), '');
+  here text := vault_private.here(acc.owner);
   about jsonb;
 begin
+  update vault_private.devices d set seen_at = now()
+    where d.owner = acc.owner and d.device_id = vault_private.this_device(acc.owner) and d.seen_at < now() - interval '1 hour';
   about := jsonb_build_object('person', acc.owner, 'generation', acc.generation, 'step', here, 'terms', acc.terms,
     'rotate', acc.rotate, 'deleting', acc.delete_after,
+    'older', exists (select 1 from vault_private.olds o where o.owner = acc.owner),
     'key_id', (select k.key_id from vault_private.keys k where k.owner = acc.owner));
-  if generation is not null and (generation <> acc.generation or step is distinct from here) then
-    return about || jsonb_build_object('stale', true, 'steps',
+  if generation is null or generation <> acc.generation or step is distinct from here then
+    about := about || jsonb_build_object('steps',
       (select coalesce(jsonb_agg(jsonb_build_object('generation', t.generation, 'kind', t.kind, 'step_id', t.step_id,
           'key_id', t.key_id, 'proof', t.proof, 'wrap', w.sealed) order by t.generation), '[]')
        from vault_private.steps t
        left join vault_private.step_keys w on w.owner = t.owner and w.generation = t.generation
          and w.device_id = vault_private.this_device(acc.owner)
        where t.owner = acc.owner));
-  end if;
-  if generation is null then
+    if generation is not null then
+      return about || jsonb_build_object('stale', true);
+    end if;
     -- It may have been let in before the present key was made.
     about := about || jsonb_build_object('wraps', vault_private.wraps(acc.owner, vault_private.this_device(acc.owner)));
   end if;
@@ -417,10 +497,44 @@ begin
            order by x.seq limit least(greatest(vault_pull.most, 1), 500)) c));
 end $$;
 
+-- What is kept beside the history, and for each the key it was sealed with, sealed to the recovery key.
+create function public.vault_olds() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare acc vault_private.accounts := vault_private.caller(false, 'trusted');
+begin
+  return jsonb_build_object('person', acc.owner, 'olds',
+    (select coalesce(jsonb_agg(jsonb_build_object('old_id', o.old_id, 'generation', o.generation, 'key_id', o.key_id,
+        'recovery', o.recovery, 'cleared', o.cleared) order by o.generation, o.old_id), '[]')
+     from vault_private.olds o where o.owner = acc.owner));
+end $$;
+
+create function public.vault_old(old_id uuid, after bigint, most int) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare acc vault_private.accounts := vault_private.caller(false, 'trusted');
+begin
+  return jsonb_build_object('person', acc.owner, 'changes',
+    (select coalesce(jsonb_agg(jsonb_build_object('seq', c.seq, 'id', c.change_id, 'sealed', c.sealed, 'body', c.body) order by c.seq), '[]')
+     from (select * from vault_private.old_changes x where x.owner = acc.owner and x.old_id = vault_old.old_id and x.seq > vault_old.after
+           order by x.seq limit least(greatest(vault_old.most, 1), 500)) c));
+end $$;
+
+-- The caller has taken it in, and what it held is in the history or with the person.
+create function public.vault_old_done(old_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare acc vault_private.accounts := vault_private.caller(true, 'trusted');
+begin
+  delete from vault_private.olds o where o.owner = acc.owner and o.old_id = vault_old_done.old_id;
+  return jsonb_build_object('person', acc.owner);
+end $$;
+
 -- Clears the history of one generation, once, and only when the caller has seen all of it (`seen`), so
 -- nothing saved on another device goes unnoticed. The same clear again gives the same answer and clears
--- nothing; a clear of a generation already gone clears nothing either.
-create function public.vault_reset(generation bigint, reset_id text, seen bigint, proof text, terms text) returns jsonb
+-- nothing; a clear of a generation already gone clears nothing either. `keep` names what the caller could
+-- not read, {"seqs": of the log, "olds": of what is beside it}: that is kept for a device that can, and
+-- marked as cleared.
+create function public.vault_reset(generation bigint, reset_id text, seen bigint, proof text, terms text, keep jsonb default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
@@ -432,9 +546,15 @@ begin
     if seen is distinct from acc.head then
       return jsonb_build_object('person', acc.owner, 'generation', acc.generation, 'behind', true);
     end if;
-    insert into vault_private.steps (owner, generation, step_id, kind, key_id, proof)
+    perform vault_private.may_step(acc.owner);
+    delete from vault_private.olds o where o.owner = acc.owner and not coalesce(keep -> 'olds', '[]') @> to_jsonb(o.old_id::text);
+    update vault_private.olds o set cleared = true where o.owner = acc.owner;
+    if jsonb_array_length(coalesce(keep -> 'seqs', '[]')) > 0 then
+      perform vault_private.set_aside(acc.owner, keep -> 'seqs', true);
+    end if;
+    insert into vault_private.steps (owner, generation, step_id, kind, key_id, proof, parent)
       values (acc.owner, acc.generation + 1, vault_reset.reset_id, 'clear',
-        (select k.key_id from vault_private.keys k where k.owner = acc.owner), vault_reset.proof)
+        (select k.key_id from vault_private.keys k where k.owner = acc.owner), vault_reset.proof, vault_private.here(acc.owner))
       returning * into step;
     delete from vault_private.changes c where c.owner = acc.owner;
     delete from vault_private.drafts c where c.owner = acc.owner;
@@ -485,9 +605,10 @@ end $$;
 --
 -- `lost` is for a server put back from a backup, which is behind the caller: the steps it no longer has,
 -- from the caller's own copy, up to the one before `next`. The caller has still read all that the server
--- holds. Devices check the signatures as always.
+-- holds. Devices check the signatures as always. `keep` numbers changes of the log that the caller could not
+-- read and so has not written out: they are kept beside the history.
 create function public.vault_rewrite(generation bigint, seen bigint, next bigint, step_id text, draft_id uuid, many bigint,
-  proof text, terms text, key jsonb, lost jsonb) returns jsonb
+  proof text, terms text, key jsonb, lost jsonb, keep jsonb default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
@@ -495,6 +616,7 @@ declare
   step vault_private.steps;
   one record;
   last_link text := '';
+  came_from text := vault_private.here(acc.owner);
 begin
   select * into step from vault_private.steps t where t.owner = acc.owner and t.step_id = vault_rewrite.step_id;
   if step.owner is not null then
@@ -503,14 +625,26 @@ begin
   if generation is distinct from acc.generation or seen is distinct from acc.head then
     return jsonb_build_object('person', acc.owner, 'generation', acc.generation, 'behind', true);
   end if;
+  perform vault_private.may_step(acc.owner);
   if next is distinct from acc.generation + 1 then
-    if next is null or next <= acc.generation or next > acc.generation + 10000 or jsonb_typeof(lost) is distinct from 'array' then
+    if next is null or next <= acc.generation or next > acc.generation + 1000 or jsonb_typeof(lost) is distinct from 'array'
+       or jsonb_array_length(lost) <> next - acc.generation - 1 then
       raise exception 'not_next' using errcode = '22023';
     end if;
-    insert into vault_private.steps (owner, generation, step_id, kind, key_id, proof)
-      select acc.owner, (x.value ->> 'generation')::bigint, x.value ->> 'step_id', x.value ->> 'kind', x.value ->> 'key_id', x.value ->> 'proof'
-      from jsonb_array_elements(lost) x
-      where (x.value ->> 'generation')::bigint > acc.generation and (x.value ->> 'generation')::bigint < vault_rewrite.next;
+    for one in select (x.value ->> 'generation')::bigint as g, x.value as v, x.ordinality as n
+               from jsonb_array_elements(lost) with ordinality x order by x.ordinality loop
+      if one.g is distinct from acc.generation + one.n then
+        raise exception 'not_next' using errcode = '22023';
+      end if;
+      insert into vault_private.steps as t (owner, generation, step_id, kind, key_id, proof, parent)
+        values (acc.owner, one.g, one.v ->> 'step_id', one.v ->> 'kind', one.v ->> 'key_id', one.v ->> 'proof', came_from)
+        returning * into step;
+      came_from := step.step_id;
+      -- The ledger forgot it too, or it would have been there.
+      insert into vault_private.ledger (owner, what, detail)
+        select acc.owner, 'step', to_jsonb(step)
+        where not exists (select 1 from vault_private.ledger l where l.owner = acc.owner and l.what = 'step' and l.detail ->> 'step_id' = step.step_id);
+    end loop;
   end if;
   if (select count(*) from vault_private.drafts c where c.owner = acc.owner and c.draft_id = vault_rewrite.draft_id and c.seq <= many) is distinct from many
      or (select count(*) from vault_private.drafts c where c.owner = acc.owner and c.draft_id = vault_rewrite.draft_id) is distinct from many then
@@ -519,6 +653,9 @@ begin
   -- After a revoke only a new key will do.
   if acc.rotate and key is null then
     raise exception 'needs_a_new_key' using errcode = '22023';
+  end if;
+  if jsonb_array_length(coalesce(keep, '[]')) > 0 then
+    perform vault_private.set_aside(acc.owner, keep, false);
   end if;
   if key is not null then
     update vault_private.keys k set key_id = key ->> 'key_id', recovery = key ->> 'recovery', card = key ->> 'card', proof_hash = key ->> 'proof_hash'
@@ -533,9 +670,9 @@ begin
       end if;
     end loop;
   end if;
-  insert into vault_private.steps (owner, generation, step_id, kind, key_id, proof)
+  insert into vault_private.steps (owner, generation, step_id, kind, key_id, proof, parent)
     values (acc.owner, vault_rewrite.next, vault_rewrite.step_id, 'rewrite',
-      (select k.key_id from vault_private.keys k where k.owner = acc.owner), vault_rewrite.proof)
+      (select k.key_id from vault_private.keys k where k.owner = acc.owner), vault_rewrite.proof, came_from)
     returning * into step;
   delete from vault_private.changes c where c.owner = acc.owner;
   for one in select * from vault_private.drafts c where c.owner = acc.owner and c.draft_id = vault_rewrite.draft_id order by c.seq loop
@@ -548,7 +685,7 @@ begin
       rotate = false,
       bytes = (select coalesce(sum(octet_length(c.body)), 0) from vault_private.changes c where c.owner = acc.owner)
     where a.owner = acc.owner;
-  -- What the next clear needs to be replayed over an older backup.
+  -- What a replay over an older backup needs to take this step again.
   insert into vault_private.ledger (owner, what, detail)
     values (acc.owner, 'step', to_jsonb(step) || jsonb_build_object('terms', vault_rewrite.terms, 'key', case when key is not null then
       -- As it was put in, not as it was asked for.
@@ -578,7 +715,7 @@ begin
 end $$;
 
 -- Deletes the account and everything of it. At once from a device that is trusted: one that holds the
--- key, or, where the account has none, one that is settled on it. Anyone else who can sign in,
+-- key, or, where the account has none, the only one it has, for a week at least. Anyone else who can sign in,
 -- a person who lost every device or someone who learned a password, sets a day a week from now, and
 -- every trusted device is told and can stop it. Asking again does not move the day.
 create function public.vault_delete_account() returns jsonb
@@ -598,7 +735,8 @@ begin
   select * into dev from vault_private.devices d where d.owner = who and d.revoked_at is null
     and d.session_id = (auth.jwt() ->> 'session_id')::uuid;
   if acc.owner is null or (not has_key and not exists (select 1 from vault_private.changes c where c.owner = who))
-     or dev.proven or (not has_key and vault_private.settled(dev)) then
+     or dev.proven or (not has_key and dev.device_id is not null and not exists (select 1 from vault_private.devices d
+       where d.owner = who and d.device_id <> dev.device_id and coalesce(d.revoked_at, now()) > now() - interval '7 days')) then
     perform vault_private.delete_now(who);
     return jsonb_build_object('deleted', true);
   end if;
@@ -634,11 +772,17 @@ begin
   return done;
 end $$;
 
--- One account's part of a replay, in the order it happened.
+-- One account's part of a replay, in the order it happened. `kept` is what its own ledger does not have.
+--
+-- The account is taken to the history people were last in, by the steps that led there. What the backup
+-- holds is from before the last of them. It may have what the person took back since, so it is not served
+-- as the history. It is kept beside it, until a trusted device takes it in as the person agrees now. A
+-- clear on the way leaves nothing of it.
 create function vault_private.replay_one(who uuid, kept jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
-  one record; d jsonb; was bigint; upto bigint; here bigint; revoked bigint := 0; cleared boolean := false;
+  one record; d jsonb; was bigint; shared bigint; at_step text; path text[] := '{}';
+  here bigint; revoked bigint := 0; cleared boolean := false; moved boolean := false;
 begin
   if exists (select 1 from jsonb_array_elements(kept) x where x.value ->> 'what' = 'delete') then
     delete from auth.users u where u.id = who;
@@ -649,10 +793,33 @@ begin
   if was is null then
     return jsonb_build_object('deleted', 0, 'revoked', 0, 'cleared', 0);
   end if;
-  -- Every step up to the last clear since the backup is taken again. A rewrite after that cannot be: its
-  -- content was not in the backup, and a device that has the history brings the server forward.
-  select max((x.value #>> '{detail,generation}')::bigint) into upto from jsonb_array_elements(kept) x
-    where x.value ->> 'what' = 'step' and x.value #>> '{detail,kind}' = 'clear' and (x.value #>> '{detail,generation}')::bigint > was;
+  -- From the last step back to one the backup has. Steps that are not on the way were left by the account
+  -- at an earlier restore.
+  select x.value #>> '{detail,step_id}' into at_step from jsonb_array_elements(kept) x
+    where x.value ->> 'what' = 'step' order by (x.value ->> 'n')::bigint desc limit 1;
+  while at_step is not null loop
+    shared := case when at_step = '' then 1 else (select t.generation from vault_private.steps t where t.owner = who and t.step_id = at_step) end;
+    exit when shared is not null;
+    select x.value -> 'detail' into d from jsonb_array_elements(kept) x
+      where x.value ->> 'what' = 'step' and x.value #>> '{detail,step_id}' = at_step limit 1;
+    if d ->> 'parent' is null or at_step = any (path) then
+      raise exception 'the ledger has a gap';
+    end if;
+    path := at_step || path;
+    cleared := cleared or d ->> 'kind' = 'clear';
+    at_step := d ->> 'parent';
+  end loop;
+  if cardinality(path) > 0 then
+    if cleared then
+      delete from vault_private.olds o where o.owner = who;
+    else
+      perform vault_private.set_aside(who, null, false);
+    end if;
+    delete from vault_private.changes c where c.owner = who;
+    delete from vault_private.drafts c where c.owner = who;
+    delete from vault_private.step_keys w where w.owner = who and w.generation > shared;
+    delete from vault_private.steps t where t.owner = who and t.generation > shared;
+  end if;
   for one in select x.value ->> 'what' as what, x.value -> 'detail' as detail, (x.value ->> 'at')::timestamptz as at
              from jsonb_array_elements(kept) x order by (x.value ->> 'n')::bigint loop
     d := one.detail;
@@ -660,6 +827,11 @@ begin
       update vault_private.accounts a set delete_after = (d ->> 'after')::timestamptz where a.owner = who;
     elsif one.what = 'kept' then
       update vault_private.accounts a set delete_after = null where a.owner = who;
+    elsif one.what = 'keys' then
+      insert into vault_private.keys (owner, key_id, recovery, card, proof_hash, paper_hash)
+        values (who, d ->> 'key_id', d ->> 'recovery', d ->> 'card', d ->> 'proof_hash', d ->> 'paper_hash') on conflict do nothing;
+      get diagnostics here = row_count;
+      update vault_private.accounts a set terms = d ->> 'terms' where a.owner = who and here = 1;
     elsif one.what = 'revoke' then
       -- One that joined after the backup is not in it, and has to be known as put out all the same.
       insert into vault_private.devices as v (owner, device_id, session_id, public_key, word_hash, revoked_at)
@@ -670,9 +842,10 @@ begin
       revoked := revoked + here;
       update vault_private.accounts a set rotate = true
         where a.owner = who and here = 1 and exists (select 1 from vault_private.keys k where k.owner = who);
-    elsif one.what = 'step' and (d ->> 'generation')::bigint > was and (d ->> 'generation')::bigint <= upto then
-      insert into vault_private.steps (owner, generation, step_id, kind, key_id, proof)
-        values (who, (d ->> 'generation')::bigint, d ->> 'step_id', d ->> 'kind', d ->> 'key_id', d ->> 'proof');
+    elsif one.what = 'step' and d ->> 'step_id' = any (path) then
+      insert into vault_private.steps (owner, generation, step_id, kind, key_id, proof, parent)
+        values (who, (d ->> 'generation')::bigint, d ->> 'step_id', d ->> 'kind', d ->> 'key_id', d ->> 'proof', d ->> 'parent')
+        on conflict (owner, step_id) do nothing;
       if jsonb_typeof(d -> 'key') = 'object' then
         update vault_private.keys k set key_id = d #>> '{key,key_id}', recovery = d #>> '{key,recovery}',
           card = d #>> '{key,card}', proof_hash = d #>> '{key,proof_hash}' where k.owner = who;
@@ -680,20 +853,25 @@ begin
         update vault_private.devices v set proven = true, member = x.value ->> 'member'
           from jsonb_each(d #> '{key,devices}') x where v.owner = who and v.device_id = x.key::uuid and v.revoked_at is null;
         insert into vault_private.step_keys (owner, generation, device_id, sealed)
-          select who, (d ->> 'generation')::bigint, x.key::uuid, x.value ->> 'sealed' from jsonb_each(d #> '{key,devices}') x;
+          select who, (d ->> 'generation')::bigint, x.key::uuid, x.value ->> 'sealed' from jsonb_each(d #> '{key,devices}') x
+          on conflict do nothing;
         update vault_private.accounts a set rotate = false where a.owner = who;
       end if;
-      delete from vault_private.changes c where c.owner = who;
-      delete from vault_private.drafts c where c.owner = who;
       update vault_private.accounts a set generation = (d ->> 'generation')::bigint, head = 0, link = '', bytes = 0, terms = d ->> 'terms'
         where a.owner = who;
-      cleared := true;
+      moved := true;
     end if;
   end loop;
+  if moved and (select k.key_id from vault_private.keys k where k.owner = who) is distinct from
+       (select t.key_id from vault_private.steps t join vault_private.accounts a on a.owner = t.owner and a.generation = t.generation where t.owner = who) then
+    raise exception 'the key of the last step is not in the ledger';
+  end if;
   return jsonb_build_object('deleted', 0, 'revoked', revoked, 'cleared', cleared::int);
 end $$;
 
--- Run over a restored backup before it is opened, with the ledger that was kept apart from it. What was
+-- Run over a restored backup before it is opened, with the ledger that was kept apart from it. What the
+-- account's own ledger has was done already, so laying the same one again does nothing. A deletion is done
+-- whatever it has. What was
 -- deleted, kept, revoked or cleared since stays so. An account whose part of it fails is closed and
 -- named, and stops nobody else's.
 create function vault_private.replay(kept jsonb) returns jsonb
@@ -702,7 +880,10 @@ declare
   one record; said jsonb; deleted bigint := 0; revoked bigint := 0; cleared bigint := 0; failed jsonb := '[]';
 begin
   for one in select x.value ->> 'owner' as owner, jsonb_agg(x.value order by (x.value ->> 'n')::bigint) as rows
-             from jsonb_array_elements(kept) x group by 1 loop
+             from jsonb_array_elements(kept) x
+             where x.value ->> 'what' = 'delete' or not exists (select 1 from vault_private.ledger l where l.owner = (x.value ->> 'owner')::uuid and l.at = (x.value ->> 'at')::timestamptz
+                               and l.what = x.value ->> 'what' and l.detail = x.value -> 'detail')
+             group by 1 loop
     begin
       said := vault_private.replay_one(one.owner::uuid, one.rows);
       deleted := deleted + (said ->> 'deleted')::bigint;
@@ -711,8 +892,7 @@ begin
       insert into vault_private.ledger (at, owner, what, detail)
         select (x.value ->> 'at')::timestamptz, one.owner::uuid, x.value ->> 'what', x.value -> 'detail'
         from jsonb_array_elements(one.rows) x
-        where not exists (select 1 from vault_private.ledger l where l.owner = one.owner::uuid and l.at = (x.value ->> 'at')::timestamptz
-                          and l.what = x.value ->> 'what' and l.detail = x.value -> 'detail')
+        where not exists (select 1 from vault_private.ledger l where l.owner = one.owner::uuid and l.what = 'delete')
         order by (x.value ->> 'n')::bigint;
     exception when others then
       failed := failed || to_jsonb(one.owner);
@@ -720,6 +900,17 @@ begin
     end;
   end loop;
   return jsonb_build_object('deleted', deleted, 'revoked', revoked, 'cleared', cleared, 'failed', failed);
+end $$;
+
+-- Lets go of what no backup still held can need. `held` has to be longer than the oldest backup is kept.
+-- The service runs this, not a client.
+create function vault_private.forget_ledger(held interval) returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare gone bigint;
+begin
+  delete from vault_private.ledger l where l.at < now() - held;
+  get diagnostics gone = row_count;
+  return gone;
 end $$;
 
 do $$

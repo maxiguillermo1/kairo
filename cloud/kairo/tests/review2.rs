@@ -47,7 +47,16 @@ impl Cloud for At<'_> {
 struct Backup(Vec<(String, String)>, String);
 fn back_up(p: &Person) -> Backup {
     let mut t = vec![];
-    for table in ["accounts", "devices", "keys", "changes", "steps", "step_keys"] {
+    for table in [
+        "accounts",
+        "devices",
+        "keys",
+        "changes",
+        "steps",
+        "step_keys",
+        "olds",
+        "old_changes",
+    ] {
         t.push((
             table.to_owned(),
             one(
@@ -233,7 +242,7 @@ fn clear_after_restore(rewrites: usize) {
     c.synced();
     let backup = back_up(&person);
     for n in 0..rewrites {
-        a.account.agree_to(["", NOTES][n % 2], now()).unwrap();
+        a.account.agree_to(["", NOTES][n % 2]).unwrap();
         a.synced();
     }
     let kept = ledger(&person);
@@ -267,7 +276,7 @@ fn a_day_confirmed_after_a_restore_is_not_dropped() {
     a.synced();
     c.synced();
     let backup = back_up(&person);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     let kept = ledger(&person);
     restore(&backup, &kept);
@@ -305,7 +314,7 @@ fn no_note_is_left_in_a_draft_after_a_withdrawal() {
         cloud: &mut a.cloud,
         name: "vault_draft",
         before: Some(Box::new(|| {
-            b.account.agree_to("", now()).unwrap();
+            b.account.agree_to("").unwrap();
             b.synced();
         })),
         lose_answer: false,
@@ -335,11 +344,11 @@ fn an_older_yes_does_not_undo_a_later_no() {
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.store().set_note(day(1), "private words", 2).unwrap();
     a.synced();
-    a.account.agree_to(NOTES, now()).unwrap(); // already so
+    a.account.agree_to(NOTES).unwrap(); // already so
     a.synced();
     println!("A waits for {}", a.account.waiting().unwrap());
     b.synced();
-    b.account.agree_to("", now()).unwrap();
+    b.account.agree_to("").unwrap();
     b.synced();
     let mut mid = Phone::recovered(&person, &recovery);
     mid.synced();
@@ -363,9 +372,9 @@ fn a_yes_whose_answer_was_lost_does_not_undo_a_later_no() {
     a.store().set_note(day(1), "private words", 2).unwrap();
     a.synced();
     b.synced();
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
-    a.account.agree_to(NOTES, now()).unwrap();
+    a.account.agree_to(NOTES).unwrap();
     let mut c = At {
         cloud: &mut a.cloud,
         name: "vault_rewrite",
@@ -376,7 +385,7 @@ fn a_yes_whose_answer_was_lost_does_not_undo_a_later_no() {
     drop(c);
     a.synced();
     b.synced();
-    b.account.agree_to("", now()).unwrap();
+    b.account.agree_to("").unwrap();
     b.synced();
     a.synced();
     let mut new = Phone::recovered(&person, &recovery);
@@ -403,7 +412,7 @@ fn a_withdrawal_after_a_clear_whose_answer_was_lost_holds() {
     };
     assert!(a.account.sync(&mut c, &mut a.ring).is_err());
     drop(c);
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.store().set_mood(day(2), Mood::B, 5).unwrap();
     a.store().set_note(day(2), "words after the no", 6).unwrap();
     a.synced();
@@ -422,7 +431,7 @@ fn a_withdrawal_after_a_clear_whose_answer_was_lost_holds() {
 #[test]
 fn starting_over_keeps_or_counts_notes_that_were_never_sent() {
     let (_p, mut a, _b, _r) = two();
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.store().set_note(day(1), "only on this phone", 2).unwrap();
     a.synced();
@@ -438,7 +447,7 @@ fn starting_over_keeps_or_counts_notes_that_were_never_sent() {
 #[test]
 fn a_day_put_aside_keeps_its_note() {
     let (_p, mut a, mut b, _r) = two();
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     b.synced();
     b.store().set_mood(day(3), Mood::A, 1).unwrap();
@@ -461,7 +470,7 @@ fn a_day_put_aside_keeps_its_note() {
 #[test]
 fn taking_the_copy_away_says_that_notes_go_with_it() {
     let (_p, mut a, _b, _r) = two();
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.store().set_note(day(1), "only on this phone", 2).unwrap();
     a.synced();
@@ -646,7 +655,7 @@ fn a_page_that_arrives_after_a_withdrawal() {
         cloud: &mut a.cloud,
         name: "vault_draft",
         before: Some(Box::new(|| {
-            b.account.agree_to("", now()).unwrap();
+            b.account.agree_to("").unwrap();
             b.synced();
         })),
         lose_answer: false,
@@ -686,7 +695,7 @@ fn the_server_alone_cannot_turn_notes_back_on() {
     let mut c = Keeps(&mut a.cloud, None);
     assert!(a.account.sync(&mut c, &mut a.ring).is_err());
     let kept = c.1.unwrap();
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     a.store().set_mood(day(2), Mood::B, 5).unwrap();
     a.store().set_note(day(2), "words after the no", 6).unwrap();
@@ -853,7 +862,7 @@ fn a_waiting_clear_does_not_undo_a_withdrawal() {
     a.synced();
     b.synced();
     b.store().clear_all().unwrap(); // with no signal
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.synced();
     b.synced();
     let mut between = Phone::recovered(&person, &recovery);
@@ -881,7 +890,7 @@ fn a_waiting_clear_does_not_undo_a_withdrawal() {
 #[test]
 fn a_note_that_stays_home_outlives_a_removal_made_elsewhere() {
     let (person, mut a, mut b, _r) = two();
-    a.account.agree_to("", now()).unwrap();
+    a.account.agree_to("").unwrap();
     a.store().set_mood(day(1), Mood::A, 1).unwrap();
     a.synced();
     b.synced();
