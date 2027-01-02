@@ -9,7 +9,7 @@ use kairo_cloud::NOTES;
 use kairo_core::Mood;
 use people::*;
 use serde_json::{Value, json};
-use vault::{Cloud, CloudError, Http, Joined, KeyError, SyncError};
+use vault::{Cloud, CloudError, Http, Joined, SyncError};
 
 fn two() -> (Person, Phone, Phone, String) {
     let (person, session) = Person::new();
@@ -62,10 +62,8 @@ fn a_key_a_lost_phone_knew_opens_nothing_written_since() {
     said["key_id"] = json!(old.id());
     let mut thief = open(lost.home.path().join("elsewhere").as_path(), &person.scope());
     let read = thief.sync(&mut Says(said), &mut lost.ring);
-    assert!(
-        matches!(read, Err(SyncError::Key(KeyError::CannotOpen))),
-        "{read:?}"
-    );
+    let read = read.unwrap();
+    assert_eq!((read.received, read.damaged, read.everything()), (0, 2, false));
     assert_eq!(thief.product.store.count().unwrap(), 0);
     let given = one(
         "select count(*) from vault_private.step_keys where owner = '$'",

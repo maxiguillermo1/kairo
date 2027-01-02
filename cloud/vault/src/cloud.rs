@@ -12,6 +12,12 @@ pub enum CloudError {
     NotAllowed,
     #[error("the account's storage is full")]
     Full,
+    /// Something of the account could not be put right after a restore. A person at the service has to look.
+    #[error("the account is closed until it was looked at; what is here is kept")]
+    Closed,
+    /// More steps in a day than a person makes.
+    #[error("too many changes of the account today; try again tomorrow")]
+    TooOften,
     #[error("the server refused: {0}")]
     Refused(String),
 }
@@ -81,6 +87,8 @@ impl Cloud for Http {
             (_, "device_not_allowed") => CloudError::NotAllowed,
             (_, "signed_out" | "sign_in_again") | (401, _) => CloudError::SignedOut,
             (_, "full") => CloudError::Full,
+            (_, "account_closed") => CloudError::Closed,
+            (_, "too_often") => CloudError::TooOften,
             (500..=599 | 429, _) => CloudError::NoAnswer,
             // Its words only name a rule. What was sent is never repeated in an error.
             (_, said) => {

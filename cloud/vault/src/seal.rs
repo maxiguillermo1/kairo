@@ -38,6 +38,8 @@ pub enum KeyError {
     /// key lets a device in.
     #[error("the account is getting a new key; open the app on a trusted device, or use the recovery key")]
     NewKeyComing,
+    #[error("this was changed too many times")]
+    TooManyChoices,
     #[error("this device could not keep the key; nothing changed")]
     NotSaved,
     #[error("this could not be opened")]
@@ -332,18 +334,19 @@ fn read_recovery(text: &str) -> Result<Zeroizing<Vec<u8>>, KeyError> {
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Terms {
     stand: BTreeMap<Choice, String>,
-    /// Choices once made, the last few hundred. One that is in here and does not stand was replaced.
+    /// Every choice once made. One that is in here and does not stand was replaced. None is forgotten: a
+    /// device that still has it standing would bring it back.
     made: BTreeSet<Choice>,
 }
 
-/// Its place among the ones its device knew, then a random name. The place is only for forgetting the oldest.
 type Choice = String;
-const MOST_CHOICES: usize = 300;
+/// Nobody makes this many. Past it only a choice that says less is taken, so the list stays short.
+const MOST_CHOICES: usize = 100;
 
 impl Terms {
     pub fn first(text: &str) -> Terms {
         let mut terms = Terms::default();
-        terms.stand.insert(format!("{:016}", 1), text.to_owned());
+        terms.stand.insert("first".into(), text.to_owned());
         terms.made.extend(terms.stand.keys().cloned());
         terms
     }
@@ -360,25 +363,24 @@ impl Terms {
         self.made.is_empty()
     }
 
-    /// With one more choice, made by someone who knows of all in here.
+    /// With one more choice, made by someone who knows of all in here. A yes said again makes none.
     pub fn and_then(&self, text: &str) -> Result<Terms, KeyError> {
-        let last = self
-            .made
-            .last()
-            .and_then(|c| c.get(..16)?.parse::<u64>().ok())
-            .unwrap_or(0);
-        let choice = format!(
-            "{:016}{}",
-            last.saturating_add(1).min(9_999_999_999_999_999),
-            uuid()?
-        );
+        let full = self.made.len() >= MOST_CHOICES;
+        // A no said again is a new one: another device may have said yes to the last without this one
+        // having heard.
+        if self.stand.len() == 1 && self.text() == text && (full || !text.is_empty()) {
+            return Ok(self.clone());
+        }
+        if full && text.len() >= self.text().len() {
+            return Err(KeyError::TooManyChoices);
+        }
+        let choice = uuid()?;
         let mut made = self.made.clone();
         made.insert(choice.clone());
         Ok(Terms {
             stand: BTreeMap::from([(choice, text.to_owned())]),
             made,
-        }
-        .trimmed())
+        })
     }
 
     /// What is known when both are. The same whichever comes first, and however often.
@@ -395,14 +397,6 @@ impl Terms {
             stand,
             made: self.made.union(&other.made).cloned().collect(),
         }
-        .trimmed()
-    }
-
-    fn trimmed(mut self) -> Terms {
-        while self.made.len() > MOST_CHOICES {
-            self.made.pop_first();
-        }
-        self
     }
 }
 
@@ -817,6 +811,58 @@ pub fn join(cloud: &mut dyn Cloud, scope: &Scope, ring: &mut Ring) -> Result<Joi
     })
 }
 
+/// Reads, with the recovery key, older keys that something beside the history is sealed with. A device that
+/// was let in since has none of those, and `Synced::older` says so. How many it did not have.
+pub fn open_older(
+    cloud: &mut dyn Cloud,
+    scope: &Scope,
+    ring: &mut Ring,
+    typed: &str,
+) -> Result<usize, KeyError> {
+    let (card, private) = Card::of(&read_recovery(typed)?);
+    let (mut opened, mut wrong) = (0, false);
+    for old in cloud.call("vault_olds", json!({}))?["olds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if let (Some(id), Some(sealed)) = (old["key_id"].as_str(), old["recovery"].as_str())
+            && ring.find(id).is_none()
+        {
+            match from_paper(scope, &card, &private, id, sealed) {
+                Ok(older) => {
+                    ring.keep_older(older)?;
+                    opened += 1;
+                }
+                Err(_) => wrong = true,
+            }
+        }
+    }
+    if wrong && opened == 0 {
+        Err(KeyError::WrongRecoveryKey)
+    } else {
+        Ok(opened)
+    }
+}
+
+fn from_paper(
+    scope: &Scope,
+    card: &Card,
+    private: &<Kem as hpke::Kem>::PrivateKey,
+    key_id: &str,
+    sealed: &str,
+) -> Result<AccountKey, KeyError> {
+    let known = PskBundle::new(card.word.as_slice(), b"vault").map_err(|_| KeyError::CannotOpen)?;
+    let bound = scope.bound("recovery/v2", &[key_id]);
+    let key = unwrap_from(private, &OpModeR::Psk(known), &bound, sealed, scope)
+        .map_err(|_| KeyError::WrongRecoveryKey)?;
+    if key.id() == key_id {
+        Ok(key)
+    } else {
+        Err(KeyError::KeyChanged)
+    }
+}
+
 /// Opens a locked account with the recovery key alone.
 pub fn recover(
     cloud: &mut dyn Cloud,
@@ -828,33 +874,14 @@ pub fn recover(
 ) -> Result<(), KeyError> {
     let secret = read_recovery(typed)?;
     let (card, private) = Card::of(&secret);
-    let open = |key_id: &str, sealed: &str| {
-        let known = PskBundle::new(card.word.as_slice(), b"vault").map_err(|_| KeyError::CannotOpen)?;
-        let bound = scope.bound("recovery/v2", &[key_id]);
-        let key = unwrap_from(&private, &OpModeR::Psk(known), &bound, sealed, scope)
-            .map_err(|_| KeyError::WrongRecoveryKey)?;
-        if key.id() == key_id {
-            Ok(key)
-        } else {
-            Err(KeyError::KeyChanged)
-        }
-    };
-    let key = open(key_id, recovery)?;
+    let key = from_paper(scope, &card, &private, key_id, recovery)?;
     prove(cloud, &ring.device, &key, &paper_word(&secret))?;
-    // What is kept beside the history may be sealed with an older key, which only this paper opens here.
-    for old in cloud.call("vault_olds", json!({}))?["olds"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        if let (Some(id), Some(sealed)) = (old["key_id"].as_str(), old["recovery"].as_str())
-            && id != key_id
-            && let Ok(older) = open(id, sealed)
-        {
-            ring.keep_older(older)?;
-        }
+    ring.keep(key)?;
+    match open_older(cloud, scope, ring, typed) {
+        // Something beside the history that this paper does not open holds nobody up. A sync says so.
+        Ok(_) | Err(KeyError::WrongRecoveryKey) => Ok(()),
+        Err(other) => Err(other),
     }
-    ring.keep(key)
 }
 
 /// Gives the account's key to another device, after the person compared `spoken_code` on both screens.
@@ -940,11 +967,17 @@ mod tests {
         let after = both.and_then("notes").unwrap();
         assert_eq!(after.with(&no).with(&yes), after);
         assert_eq!(after.text(), "notes");
+        // An old no does not come back, however long ago it was replaced.
         let mut many = after;
-        for _ in 0..400 {
-            many = many.and_then("notes").unwrap();
-        }
-        assert_eq!((many.made.len(), many.with(&no).text()), (MOST_CHOICES, ""));
+        let end = loop {
+            match many.and_then(if many.text().is_empty() { "notes" } else { "" }) {
+                Ok(more) => many = more,
+                Err(e) => break e,
+            }
+        };
+        assert_eq!(end, KeyError::TooManyChoices);
+        assert_eq!((many.with(&no), many.text()), (many.clone(), ""));
+        assert!(many.and_then("").is_ok() && serde_json::to_string(&many).unwrap().len() < 7_000);
     }
 
     #[test]

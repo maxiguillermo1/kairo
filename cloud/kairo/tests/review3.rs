@@ -615,7 +615,7 @@ fn steps_and_ledger_rows_count_towards_the_limit() {
             break;
         }
     }
-    assert!(format!("{stopped:?}").contains("too_often"), "{stopped:?}");
+    assert!(format!("{stopped:?}").contains("TooOften"), "{stopped:?}");
     let n: i64 = one(
         "select count(*) from vault_private.steps where owner='$'",
         &person,

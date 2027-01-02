@@ -99,10 +99,22 @@ fn back_up(id: &str) -> Vec<(String, String)> {
     })
     .collect()
 }
-fn restore(id: &str, b: &[(String, String)]) -> String {
+fn restore(id: &str, b: &[(String, String)], cut: u64) -> String {
     let kept = db(&format!(
         "select coalesce(jsonb_agg(l order by n),'[]') from vault_private.ledger l where owner='{id}'"
     ));
+    // Sometimes the copy of the ledger lacks what was written last, a whole transaction or two of it.
+    let mut rows: Vec<Value> = serde_json::from_str(&kept).unwrap();
+    for _ in 0..cut {
+        if let Some(last) = rows
+            .last()
+            .filter(|r| r["what"] == "step")
+            .map(|r| r["at"].clone())
+        {
+            rows.retain(|r| r["at"] != last);
+        }
+    }
+    let kept = json!(rows).to_string();
     let mut sql = format!(
         "begin; delete from vault_private.accounts where owner='{id}'; delete from vault_private.ledger where owner='{id}';"
     );
@@ -127,6 +139,11 @@ fn sync(p: &mut Phone, paper: &str, rng: &mut Rng, lose: u64, log: &mut Vec<Stri
         }
         match r {
             Ok(d) if d.everything() && p.account.waiting().unwrap() == 0 => return Ok(true),
+            Ok(d) if d.older => {
+                log.push("beside the history: recovery key".into());
+                vault::open_older(&mut p.cloud, &p.person, &mut p.ring, paper)
+                    .map_err(|e| format!("older {e:?}"))?;
+            }
             Ok(d) => return Err(format!("not everything: {d:?}")),
             // What the app would do: ask for the recovery key.
             Err(SyncError::Locked | SyncError::Cloud(CloudError::NotAllowed)) => {
@@ -142,7 +159,7 @@ fn sync(p: &mut Phone, paper: &str, rng: &mut Rng, lose: u64, log: &mut Vec<Stri
     }
     Err("does not come loose".into())
 }
-fn life(seed: u64, clears: bool, most: u64) -> Result<u64, String> {
+fn life(seed: u64, clears: bool, most: u64, cuts: bool) -> Result<u64, String> {
     let mut rng = Rng(seed.wrapping_mul(0x5851_F42D_4C95_7F2D) + 7);
     let (person, session) = Person::new();
     let (a, paper) = Phone::first(&person, session);
@@ -228,7 +245,8 @@ fn life(seed: u64, clears: bool, most: u64) -> Result<u64, String> {
                 61..66 if restores < most => {
                     restores += 1;
                     let n = rng.below(backups.len() as u64) as usize;
-                    let said = restore(&person.id, &backups[n]);
+                    let cut = if cuts { rng.below(3) } else { 0 };
+                    let said = restore(&person.id, &backups[n], cut);
                     log.push(format!("t{now} RESTORE {n}: {said}"));
                     if !said.contains("\"failed\": []") {
                         return Err("the account was closed".into());
@@ -340,10 +358,16 @@ fn life(seed: u64, clears: bool, most: u64) -> Result<u64, String> {
         ph.push(f);
         for (j, p) in ph.iter().enumerate() {
             let got: Vec<_> = p.days().into_iter().filter(|d| !odd.contains(&d.0)).collect();
+            // A clear the ledger lost: what the backup held was put aside, and above everything put aside was
+            // put back. Then there may be more, and still nothing less.
+            let got: Vec<_> = got
+                .into_iter()
+                .filter(|g| !(cuts && clears) || want.iter().any(|w| w.0 == g.0))
+                .collect();
             let same = got.len() == want.len()
                 && got.iter().zip(&want).all(|(g, w)| {
                     g.0 == w.0
-                        && g.1 == w.1
+                        && (g.1 == w.1 || (cuts && clears && w.1.is_empty()))
                         && (j < 3 || g.2 == if terms == NOTES { w.2.as_str() } else { "" })
                 });
             if !same {
@@ -371,7 +395,14 @@ fn lives_with_restores() {
     let (n, from) = (get("LIVES", 30), get("FROM", 1));
     let (mut bad, mut done) = (vec![], 0);
     for seed in from..from + n {
-        match std::panic::catch_unwind(|| life(seed, get("CLEARS", 0) == 1, get("RESTORES", 3))) {
+        match std::panic::catch_unwind(|| {
+            life(
+                seed,
+                get("CLEARS", 0) == 1,
+                get("RESTORES", 3),
+                get("CUT", seed % 2) == 1,
+            )
+        }) {
             Ok(Ok(r)) => done += r,
             Ok(Err(e)) => {
                 println!("seed {seed}: {}", e.chars().take(700).collect::<String>());

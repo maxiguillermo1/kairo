@@ -60,7 +60,9 @@ async function handle(path, query, headers, body) {
     return rows[0].out;
   } catch (error) {
     await db.query('rollback');
-    throw Object.assign(error, { status: error.code === '28000' ? 403 : error.code === '42501' ? (who ? 403 : 401) : 400 });
+    throw Object.assign(error, { status: error.code === '28000' ? 403 : error.code === '42501' ? (who ? 403 : 401)
+      // As PostgREST answers them: to a phone, 500 and up is a server that may not have done it.
+      : /^(53)/.test(error.code) ? 503 : /^(54)/.test(error.code) ? 413 : /^(08|55|57|58|XX)/.test(error.code) ? 500 : 400 });
   } finally {
     db.release();
   }

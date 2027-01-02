@@ -13,6 +13,6 @@ mod seal;
 pub use account::{Account, Held, Item, Product, SyncError, Synced};
 pub use cloud::{Cloud, CloudError, Http};
 pub use seal::{
-    AccountKey, Device, Joined, KeyError, NewKeys, Offer, Ring, Save, Scope, approve, join, recover,
-    spoken_code,
+    AccountKey, Device, Joined, KeyError, NewKeys, Offer, Ring, Save, Scope, approve, join, open_older,
+    recover, spoken_code,
 };

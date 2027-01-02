@@ -105,8 +105,9 @@ pub struct Synced {
     pub locked: usize,
     /// Changes a newer version of the app wrote, which this one cannot read.
     pub newer: usize,
-    /// The server keeps changes beside the history that this device has no key for: the recovery key opens
-    /// them.
+    /// The server keeps changes beside the history that this device has no key for. `open_older` opens them
+    /// with the recovery key, and `let_go_of_older` gives them up. Until one of the two they stay there, also
+    /// after a clear or when notes are taken back, so the person is told.
     pub older: bool,
     /// Someone who was not on a trusted device asked to delete the account, which happens then unless a
     /// trusted device keeps it. The person is always told.
@@ -179,7 +180,9 @@ enum Page {
 
 struct Moved {
     to: Spot,
+    /// What is here is not what is there: someone cleared, or this device cannot tell (`anew`).
     cleared: bool,
+    anew: bool,
     /// The histories part before the one this device is in, so what it had confirmed may be in neither.
     parted: Option<i64>,
     steps: Vec<Value>,
@@ -286,7 +289,7 @@ impl<P: Product> Account<P> {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "FULL")?;
         // Generation 0 is a device that has not met the server yet. `told`: clears the server knows of.
-        // `owed`: clears whose store is gone, still to be told.
+        // `swept`: clears that took what was put aside before them. `owed`: clears whose store is gone, still to be told.
         // `had`: everything of this history this device sent or read. `steps`: how it came to this one, for a
         // server that forgot.
         db.execute_batch(
@@ -295,6 +298,7 @@ impl<P: Product> Account<P> {
                  folder INTEGER NOT NULL, mark TEXT, key TEXT, step TEXT NOT NULL,
                  terms TEXT NOT NULL, server_terms TEXT);
              INSERT OR IGNORE INTO place VALUES (1, 0, 0, '', 1, NULL, NULL, '', '', NULL);
+             CREATE TABLE IF NOT EXISTS swept (clear TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS owed (clear TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS told (clear TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS confirmed (key TEXT PRIMARY KEY, digest TEXT NOT NULL) WITHOUT ROWID;
@@ -467,10 +471,7 @@ impl<P: Product> Account<P> {
         let (mut done, mut rounds, mut new_keys) = (Synced::default(), 0, 0);
         // Of what is kept beside the history: whether it was looked at, and what was taken in whole.
         let (mut looked, mut taken, mut made_room) = (false, Vec::new(), false);
-        let untold = self.untold()?;
-        if !untold.is_empty() {
-            self.forget_held_but(&untold)?;
-        }
+        self.sweep()?;
         if ring.key().is_some() && self.count("locked")? > 0 {
             // Unlocked since: what was passed over is read now.
             self.read_again()?;
@@ -540,6 +541,7 @@ impl<P: Product> Account<P> {
         done.damaged = self.count("damaged")?;
         done.locked = self.count("locked")? + self.unconfirmed()?.len();
         done.newer += self.count("newer")?;
+        done.older |= about.older && ring.key().is_none();
         done.deleting = about.deleting;
         Ok(done)
     }
@@ -559,13 +561,14 @@ impl<P: Product> Account<P> {
         done: &mut Synced,
     ) -> Result<Option<Vec<String>>, SyncError> {
         (done.older, done.newer) = (false, 0);
+        // Before anything is fetched, so that a clear made meanwhile is noticed.
+        let clears = self.clears()?;
         let mut taken = Vec::new();
         for old in self.olds(cloud, ring)? {
             let Some(contents) = old.contents else {
                 done.older = true;
                 continue;
             };
-            let clears = self.clears()?;
             let good: Vec<Vec<u8>> = contents.into_iter().map(|c| self.product.as_agreed(c)).collect();
             if old.cleared {
                 done.set_aside += self.hold(&format!("older-{}", old.id), &good)?;
@@ -578,6 +581,21 @@ impl<P: Product> Account<P> {
             }
         }
         Ok(Some(taken))
+    }
+
+    /// The person gives up what is beside the history that this device cannot open: they have no recovery
+    /// key, or want it gone. How much went.
+    pub fn let_go_of_older(&self, cloud: &mut dyn Cloud, ring: &Ring) -> Result<usize, SyncError> {
+        let mut gone = 0;
+        for old in self
+            .olds(cloud, ring)?
+            .into_iter()
+            .filter(|o| o.contents.is_none())
+        {
+            self.ask(cloud, "vault_old_done", json!({ "old_id": old.id }))?;
+            gone += 1;
+        }
+        Ok(gone)
     }
 
     fn olds(&self, cloud: &mut dyn Cloud, ring: &Ring) -> Result<Vec<Old>, SyncError> {
@@ -716,9 +734,9 @@ impl<P: Product> Account<P> {
             // how. After a clear of theirs this one is overtaken. After a rewrite it is still to be told, of
             // the history as it is now.
             let Some(moved) = moved else { continue };
-            let overtaken = moved.cleared || said["made"].is_i64();
-            return if overtaken {
-                self.start_from(&moved, Some(clear), done)
+            let overtaken = (moved.cleared && !moved.anew) || said["made"].is_i64();
+            return if overtaken || moved.anew {
+                self.start_from(&moved, overtaken.then_some(clear), done)
             } else {
                 self.move_on(&moved)
             };
@@ -757,6 +775,8 @@ impl<P: Product> Account<P> {
     /// first, whole, then a new empty history takes this one's place in one step, and only then does the
     /// old one go. `clear` is one made here that this overtook.
     fn start_from(&mut self, moved: &Moved, clear: Option<&str>, done: &mut Synced) -> Result<(), SyncError> {
+        let mut untold = self.untold()?;
+        untold.retain(|c| clear != Some(c.as_str()));
         let place = self.place()?;
         // After a restore this device may have been past where the person cleared, and what it has then is
         // theirs to decide on, all of it.
@@ -794,7 +814,12 @@ impl<P: Product> Account<P> {
             tx.execute("INSERT OR IGNORE INTO told VALUES (?1)", params![clear])?;
         }
         keep_steps(&tx, moved)?;
-        tx.execute_batch(FORGET_ALL)?;
+        // Nobody cleared, so a clear of this device's own is still to be told, of what the person had seen.
+        let owed = if moved.anew { untold } else { Vec::new() };
+        for clear in &owed {
+            tx.execute("INSERT OR IGNORE INTO owed VALUES (?1)", params![clear])?;
+        }
+        tx.execute_batch(if owed.is_empty() { FORGET_ALL } else { FORGET })?;
         tx.commit()?;
         self.product = next;
         fs::remove_dir_all(self.folder.join(format!("history-{}", place.folder)))?;
@@ -809,9 +834,7 @@ impl<P: Product> Account<P> {
         let aside: Vec<Vec<u8>> = whole.into_iter().map(|i| i.content).collect();
         let untold = self.untold()?;
         if !aside.is_empty() {
-            // A clear that waits takes what was put aside before it, and not this.
-            let name = untold.last().cloned();
-            self.hold(&name.unwrap_or(format!("here-{}", self.place()?.folder)), &aside)?;
+            self.hold(&format!("here-{}", self.place()?.folder), &aside)?;
         }
         let nowhere = Spot {
             generation: 0,
@@ -821,6 +844,7 @@ impl<P: Product> Account<P> {
         let moved = Moved {
             to: nowhere,
             cleared: true,
+            anew: true,
             parted: Some(0),
             steps: Vec::new(),
         };
@@ -1117,6 +1141,7 @@ impl<P: Product> Account<P> {
             Ok(Page::Moved(Moved {
                 to: there.clone(),
                 cleared: true,
+                anew: true,
                 parted,
                 steps: steps.to_vec(),
             }))
@@ -1181,6 +1206,7 @@ impl<P: Product> Account<P> {
         Ok(Page::Moved(Moved {
             to: there,
             cleared,
+            anew: false,
             parted,
             steps: steps.to_vec(),
         }))
@@ -1243,6 +1269,7 @@ impl<P: Product> Account<P> {
                         self.move_on(&Moved {
                             to: behind.spot,
                             cleared: false,
+                            anew: false,
                             parted,
                             steps: Vec::new(),
                         })?;
@@ -1329,7 +1356,11 @@ impl<P: Product> Account<P> {
             return Ok(());
         };
         let sealed = about.sealed_terms.as_deref().ok_or(SyncError::Nonsense)?;
-        let theirs = key.open_terms(there.generation, &there.step, sealed)?;
+        // Words that do not open say nothing, and what is known here is told instead. A device that was put
+        // out can have left such. A device that knows of no choice has notes stay here.
+        let theirs = key
+            .open_terms(there.generation, &there.step, sealed)
+            .unwrap_or_default();
         // What is known here and what is known there come together. Where the server lacks any of it, it is told.
         let all = self.place()?.terms.with(&theirs);
         self.db.execute(
@@ -1463,6 +1494,7 @@ impl<P: Product> Account<P> {
 
     /// Puts contents aside for `reason`, beside what is there for it, and says how many were not.
     fn hold(&self, reason: &str, contents: &[Vec<u8>]) -> Result<usize, SyncError> {
+        self.sweep()?;
         let file = self.folder.join(format!("held-{reason}.json"));
         let mut all = if file.exists() {
             read_held(&file)?
@@ -1482,17 +1514,23 @@ impl<P: Product> Account<P> {
         Ok(all.len() - before)
     }
 
-    /// Clear All Data takes what was put aside too, except what is put aside for that very clear.
-    fn forget_held_but(&self, clears: &[String]) -> Result<(), SyncError> {
-        for held in self.held()? {
-            let name = held
-                .file
-                .file_stem()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if !clears.iter().any(|clear| name == format!("held-{clear}")) {
+    /// Clear All Data takes what was put aside before it too, once. What is put aside afterwards, while the
+    /// server is told of it, is what the person had not seen and is not taken.
+    fn sweep(&self) -> Result<(), SyncError> {
+        let mut swept = self.db.prepare("SELECT 1 FROM swept WHERE clear = ?1")?;
+        let mut new = Vec::new();
+        for clear in self.untold()? {
+            if !swept.exists(params![clear])? {
+                new.push(clear);
+            }
+        }
+        if !new.is_empty() {
+            for held in self.held()? {
                 fs::remove_file(&held.file)?;
             }
+        }
+        for clear in new {
+            self.db.execute("INSERT INTO swept VALUES (?1)", params![clear])?;
         }
         Ok(())
     }

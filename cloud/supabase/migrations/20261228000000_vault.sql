@@ -26,7 +26,7 @@ create table vault_private.accounts (
   link text not null default '',
   bytes bigint not null default 0,
   -- What the person agreed to have here, sealed like everything else. It belongs to one generation.
-  terms text check (length(terms) <= 200000),
+  terms text check (length(terms) <= 16000),
   -- A device was revoked and the key it knew is still in use.
   rotate boolean not null default false,
   -- Asked for by someone who could not show they are trusted, and not stopped since.
@@ -222,7 +222,7 @@ begin
     raise exception 'device_not_allowed' using errcode = '42501';
   end if;
   if acc.closed then
-    raise exception 'account_closed' using errcode = '55000';
+    raise exception 'account_closed' using errcode = '22023';
   end if;
   return acc;
 end $$;
@@ -266,18 +266,27 @@ begin
     delete from vault_private.olds d where d.owner = who and d.old_id = o;
   elsif seqs is not null and (select sum(octet_length(c.body)) from vault_private.old_changes c where c.owner = who)
         > (select s.max_bytes from vault_private.settings s) then
-    raise exception 'full' using errcode = '53100';
+    if not set_aside.cleared then
+      raise exception 'full' using errcode = '53100';
+    end if;
+    -- A clear goes through. Of what the person is clearing, what was beside the history longest goes.
+    delete from vault_private.olds d where d.owner = who and d.old_id <> o;
   end if;
 end $$;
 
 -- A person does not clear or change keys five hundred times in a day. Steps and their rows in the ledger
 -- are not counted in the account's size, so this is what bounds them, and a device that was away for a
--- thousand steps starts over.
+-- thousand steps starts over. What counts is since the last revoke: a lost device that spent the day's
+-- steps does not hold off the new key, or a clear.
 create function vault_private.may_step(who uuid) returns void
 language plpgsql security definer set search_path = '' as $$
+declare steps bigint; size bigint;
 begin
-  if (select count(*) from vault_private.ledger l where l.owner = who and l.what = 'step' and l.at > now() - interval '1 day') >= 500 then
-    raise exception 'too_often' using errcode = '53400';
+  select count(*), coalesce(sum(octet_length(l.detail::text)), 0) into steps, size from vault_private.ledger l
+    where l.owner = who and l.what = 'step' and l.at > now() - interval '1 day'
+      and l.n > coalesce((select max(v.n) from vault_private.ledger v where v.owner = who and v.what = 'revoke'), 0);
+  if steps >= 500 or size > 5000000 then
+    raise exception 'too_often' using errcode = '22023';
   end if;
   delete from vault_private.step_keys w using vault_private.accounts a where w.owner = who and a.owner = who and w.generation <= a.generation - 1000;
   delete from vault_private.steps t using vault_private.accounts a where t.owner = who and a.owner = who and t.generation <= a.generation - 1000;
@@ -640,6 +649,10 @@ begin
         values (acc.owner, one.g, one.v ->> 'step_id', one.v ->> 'kind', one.v ->> 'key_id', one.v ->> 'proof', came_from)
         returning * into step;
       came_from := step.step_id;
+      -- The person cleared since. What is beside the history is from before that.
+      if step.kind = 'clear' then
+        update vault_private.olds o set cleared = true where o.owner = acc.owner;
+      end if;
       -- The ledger forgot it too, or it would have been there.
       insert into vault_private.ledger (owner, what, detail)
         select acc.owner, 'step', to_jsonb(step)
@@ -655,7 +668,7 @@ begin
     raise exception 'needs_a_new_key' using errcode = '22023';
   end if;
   if jsonb_array_length(coalesce(keep, '[]')) > 0 then
-    perform vault_private.set_aside(acc.owner, keep, false);
+    perform vault_private.set_aside(acc.owner, keep, coalesce(lost @> '[{"kind": "clear"}]', false));
   end if;
   if key is not null then
     update vault_private.keys k set key_id = key ->> 'key_id', recovery = key ->> 'recovery', card = key ->> 'card', proof_hash = key ->> 'proof_hash'
@@ -765,7 +778,7 @@ create function vault_private.delete_due() returns bigint
 language plpgsql security definer set search_path = '' as $$
 declare one record; done bigint := 0;
 begin
-  for one in select a.owner from vault_private.accounts a where a.delete_after <= now() for update loop
+  for one in select a.owner from vault_private.accounts a where a.delete_after <= now() and not a.closed for update loop
     perform vault_private.delete_now(one.owner);
     done := done + 1;
   end loop;
@@ -832,6 +845,7 @@ begin
         values (who, d ->> 'key_id', d ->> 'recovery', d ->> 'card', d ->> 'proof_hash', d ->> 'paper_hash') on conflict do nothing;
       get diagnostics here = row_count;
       update vault_private.accounts a set terms = d ->> 'terms' where a.owner = who and here = 1;
+      update vault_private.olds o set key_id = d ->> 'key_id', recovery = d ->> 'recovery' where o.owner = who and o.key_id is null;
     elsif one.what = 'revoke' then
       -- One that joined after the backup is not in it, and has to be known as put out all the same.
       insert into vault_private.devices as v (owner, device_id, session_id, public_key, word_hash, revoked_at)

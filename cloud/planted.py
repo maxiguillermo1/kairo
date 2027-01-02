@@ -37,7 +37,7 @@ FAULTS = [
     ("a rewrite with the old key settles a revoke", SQL, "if acc.rotate and key is null then", "if false then"),
     ("a password alone deletes at once", SQL, "or dev.proven or (not has_key and dev.device_id is not null and not exists", "or true or (not has_key and dev.device_id is not null and not exists"),
     ("asking again moves the day", SQL, "coalesce(a.delete_after, now() + interval '7 days')", "now() + interval '8 days'"),
-    ("the day comes and nothing happens", SQL, "where a.delete_after <= now() for update", "where false for update"),
+    ("the day comes and nothing happens", SQL, "where a.delete_after <= now() and not a.closed for update", "where false for update"),
     ("anyone can keep an account from being deleted", SQL, "declare acc vault_private.accounts := vault_private.caller(true, 'trusted'); begin if acc.delete_after is not null then", "declare acc vault_private.accounts := vault_private.caller(true, 'joined'); begin if acc.delete_after is not null then"),
     ("an old sign-in may delete the account", SQL, "extract(epoch from now()) - 600", "extract(epoch from now()) - 600000"),
     ("a deletion leaves the rest of the ledger", SQL, "delete from vault_private.ledger l where l.owner = who;", ""),
@@ -48,7 +48,7 @@ FAULTS = [
     ("a step nobody can prove is followed", ACC, 'if text("proof") != old.step_proof(generation - 1, text("kind"), text("step_id"), next) {', "if false {"),
     ("the server's word for the generation is enough", ACC, "let step = theirs.get(&generation).ok_or(SyncError::StepNotProven)?;", "let Some(step) = theirs.get(&generation) else { continue };"),
     ("a clear is followed by a phone that is locked", ACC, 'None if !P::ALL_PRIVATE && step["kind"] == "rewrite" => {}', "None if !P::ALL_PRIVATE => {}"),
-    ("a clear leaves what was put aside", ACC, "if !untold.is_empty() { self.forget_held_but", "if false { self.forget_held_but"),
+    ("a clear leaves what was put aside", ACC, "if !new.is_empty() {", "if false {"),
     ("what a phone had is forgotten at a new key", ACC, "const FORGET: &str = \"DELETE FROM confirmed;", "const FORGET: &str = \"DELETE FROM had; DELETE FROM confirmed;"),
     ("a clear before the first meeting clears the account", ACC, "if place.generation == 0 {", "if false {"),
     ("a server put back from a backup stops the phone", ACC, "if shared == there.generation {", "if false {"),
@@ -136,7 +136,7 @@ FAULTS = [
     ("the first key is not in the ledger", SQL, "elsif one.what = 'keys' then", "elsif one.what = 'no keys' then"),
     ("a backup is dropped and nobody told", SQL, "else perform vault_private.set_aside(who, null, false); end if;", "end if;"),
     ("what is beside the history is not counted", SQL, "elsif seqs is not null and (select sum", "elsif false and (select sum"),
-    ("steps without end", SQL, ">= 500 then", ">= 500000 then"),
+    ("steps without end", SQL, "if steps >= 500 or size > 5000000 then", "if size > 5000000 then"),
     ("old steps stay", SQL, "and t.generation <= a.generation - 1000", "and false"),
     ("a change lands in another history of the same number", SQL, "or (step is not null and step <> vault_private.here(acc.owner))", ""),
     ("a device in use loses its say to a new one", SQL, "or d.seen_at > now() - interval '30 days'", ""),
@@ -150,21 +150,41 @@ FAULTS = [
     ("a backup goes before its days are sent", ACC, "looked, taken) = (true, all); continue;", "looked, taken) = (true, all); while let Some(old) = taken.pop() { self.ask(cloud, \"vault_old_done\", json!({ \"old_id\": old }))?; } self.unconfirmed()?; return Ok(done);"),
     ("the paper key opens only the present key", SEAL, "ring.keep_older(older)?;", "drop(older);"),
     ("an older key is taken for the newest", SEAL, "keys.insert(0, key);", "keys.push(key);"),
-    ("a yes undoes a no it never heard of", SEAL, "if another.stand.contains_key(choice) || !another.made.contains(choice) {", "if another.stand.contains_key(choice) || another.made.len() < one.made.len() {"),
+    ("a yes undoes a no it never heard of", SEAL, "if another.stand.contains_key(choice) || !another.made.contains(choice) {", "if another.stand.contains_key(choice) || (!another.made.contains(choice) && !text.is_empty()) {"),
     ("of two choices the one that says more holds", SEAL, ".min_by_key(|t| (t.len(), *t))", ".max_by_key(|t| (t.len(), *t))"),
-    ("starting over forgets a clear", ACC, 'tx.execute("INSERT OR IGNORE INTO owed VALUES (?1)", params![clear])?;', "let _ = clear;"),
+    ("starting over forgets a clear", ACC, "for clear in &untold {", "for clear in untold.iter().take(0) {"),
     ("what was put aside is written over", ACC, "let mut all = if file.exists() { read_held(&file)? } else { Vec::new() };", "let mut all = Vec::new();"),
     ("a full log stays full", ACC, "if unlocked && !made_room && place.cursor", "if false && !made_room && place.cursor"),
     ("keys are made for ever", ACC, "if new_keys > MOST_NEW_KEYS {", "if false {"),
     ("a locked device stops at a restored server", ACC, "if !P::ALL_PRIVATE && !has_key && !behind.cleared {", "if false {"),
     ("a late phone does not learn the way", ACC, "for step in &about.steps {", "for step in about.steps.iter().take(0) {"),
+    # What the fourth reviewer found, or planted and saw missed
+    ("a clear while a backup is taken in is undone", ACC, "let good: Vec<Vec<u8>> = contents.into_iter()", "let clears = self.clears()?; let good: Vec<Vec<u8>> = contents.into_iter()"),
+    ("a clear the ledger lost is undone by what is beside the history", SQL, "if step.kind = 'clear' then", "if false then"),
+    ("what was put aside for a clear goes with the next sync", ACC, 'self.db.execute("INSERT INTO swept VALUES (?1)", params![clear])?;', "let _ = clear;"),
+    ("a clear is dropped when a phone is let in again", ACC, "let overtaken = (moved.cleared && !moved.anew)", "let overtaken = moved.cleared"),
+    ("words nobody can open stop every phone", ACC, "key.open_terms(there.generation, &there.step, sealed).unwrap_or_default();", "key.open_terms(there.generation, &there.step, sealed)?;"),
+    ("a lost phone holds off the new key", SQL, "and l.n > coalesce((select max(v.n) from vault_private.ledger v where v.owner = who and v.what = 'revoke'), 0);", ";"),
+    ("the ledger takes any size", SQL, "if steps >= 500 or size > 5000000 then", "if steps >= 500 then"),
+    ("a closed account is deleted when its day comes", SQL, "and not a.closed for update loop", "for update loop"),
+    ("results from before the key stay shut", SQL, "update vault_private.olds o set key_id = d ->> 'key_id', recovery = d ->> 'recovery' where o.owner = who and o.key_id is null;", ""),
+    ("a locked device calls itself synced", ACC, "done.older |= about.older && ring.key().is_none();", ""),
+    ("a clear is refused when there is no room", SQL, "if not set_aside.cleared then", "if true then"),
+    ("what was there at a clear comes back by itself", SQL, "update vault_private.olds o set cleared = true where o.owner = acc.owner; if jsonb_array_length", "if jsonb_array_length"),
+    ("days beside the history are cleared unseen", ACC, "for content in old.contents.into_iter().flatten() {", "for content in old.contents.into_iter().flatten().take(0) {"),
+    ("starting over offers back what was cleared on purpose", ACC, "tx.execute_batch(if untold.is_empty() { FORGET_ALL } else { FORGET })?;", "tx.execute_batch(FORGET_ALL)?;"),
+    ("bringing a server forward drops what a newer app wrote", ACC, "unread.extend(page.newer); if clearing {", "if clearing {"),
+    ("a replay trusts devices the new key was not given to", SQL, "update vault_private.devices v set proven = false, member = null, sealed_key = null where v.owner = who;", ""),
+    ("anyone takes away what is beside a history", SQL, "delete from vault_private.olds o where o.owner = acc.owner and o.old_id = vault_old_done.old_id;", "delete from vault_private.olds o where o.old_id = vault_old_done.old_id;"),
+    ("a no said again does not count", SEAL, "&& (full || !text.is_empty()) {", "{"),
+    ("an account that is closed looks like a lost answer", "cloud/vault/src/cloud.rs", '(_, "account_closed") => CloudError::Closed,', '(_, "account_closed") => CloudError::NoAnswer,'),
 ]
 
 def run_whole(command, **how):
     """Like subprocess.run, but one that never ends goes with everything it started."""
     p = subprocess.Popen(command, **how)
     try:
-        out, _ = p.communicate(timeout=400)
+        out, _ = p.communicate(timeout=900)
         return subprocess.CompletedProcess(command, p.returncode, out)
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGTERM)
@@ -215,7 +235,7 @@ def main():
                 p = run_whole(["cargo", "test", "-p", "kairo-core", "--lib", "carry"], cwd=copy / "native", **both)
                 if p.returncode:
                     return p.returncode, p.stdout
-            p = run_whole(["bash", str(copy / "cloud/lab.sh"), "-p", "vault", "-p", "kairo-cloud", "--lib", "--test", "edges", "--test", "promises", "--test", "two_kinds", "--test", "review", "--test", "journeys", "--test", "review2", "--test", "review3", "--test", "review3_kinds", "--test", "after_a_restore"], **both)
+            p = run_whole(["bash", str(copy / "cloud/lab.sh"), "-p", "vault", "-p", "kairo-cloud", "--lib", "--test", "edges", "--test", "promises", "--test", "two_kinds", "--test", "review", "--test", "journeys", "--test", "review2", "--test", "review3", "--test", "review3_kinds", "--test", "after_a_restore", "--test", "review4", "--test", "review4_kinds"], **both)
             return p.returncode, p.stdout
         run(True)
         status, out = run(True)
